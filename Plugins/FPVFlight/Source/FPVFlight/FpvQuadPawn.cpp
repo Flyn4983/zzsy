@@ -381,6 +381,8 @@ void AFpvQuadPawn::ResetToStart()
 	FlightTime = 0; Accum = 0; KbThrottle = 0; SettleTime = 0; TestTime = 0;
 	MouseStick = FVector2D::ZeroVector;
 	In = fpv::Inputs();
+	// P4§1: 复位同时复活机体 (测试/掉出世界路径; 库存经济在别处扣账)
+	bQuadDestroyed = false; HullHealth = HullHealthMax; LinkCutUntil = -100.0; bTestPin = false;
 	ApplyPose();
 }
 
@@ -467,6 +469,7 @@ float AFpvQuadPawn::ShapeStick(float S) const
 
 void AFpvQuadPawn::UpdateInputs(float Dt)
 {
+	if (bQuadDestroyed) return;   // P4§1: 击毁后输入锁死 (调用方已把 In 置零)
 	if (bTestFlight)   // -FpvTestFlight: 剧本化打杆 (起飞 / 巡航 / 转弯 / 翻筋斗 / 断油门), 每秒记录一次
 	{
 		const double t = TestTime += Dt;
@@ -526,6 +529,9 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	if (!PC && !bTestFlight) In = fpv::Inputs();
 
+	// P4§1: 被击毁后锁死输入 (disarm + 置零), 让机体无动力坠落
+	if (bQuadDestroyed) In = fpv::Inputs();
+
 	UpdateInputs(Dt);
 	// physics at a fixed rate; one broad-phase overlap per frame decides whether the contact traces are needed
 	const double T0 = FPlatformTime::Seconds();
@@ -554,6 +560,14 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 	if (Sim.pos.z < FromUe(StartCm).z - 200.0) ResetToStart();   // fell out of the world
 	UpdateProps(Dt);
 	ApplyPose();
+	// P4§4 冒烟钩子: 钉死悬停 (物理步后把 Actor 拉回钉位, 并每帧清零速度 —
+	// 否则高炮预测解读到自由落体的 Sim.vel, 会系统性瞄在机体下方而永远打不中)
+	if (bTestPin && !bQuadDestroyed)
+	{
+		SetActorLocation(TestPinLoc);
+		Sim.pos = FromUe(TestPinLoc);
+		Sim.vel = V3(0.0, 0.0, 0.0);
+	}
 	UpdateCameras(Dt);
 }
 
@@ -600,4 +614,65 @@ void AFpvQuadPawn::UpdateCameras(float Dt)
 	Body->SetVisibility(!bFpv || bPropsInView, true);
 	if (CamBlock) CamBlock->SetVisibility(!bFpv);
 	for (const FProp& P : Props) if (P.Spin && Body->IsVisible()) { const bool bS = Sim.motor[&P - Props] > 0.015; P.Blades->SetVisibility(!bS); P.Disc->SetVisibility(bS); }
+}
+
+// ------------------------------------------------------------------------------------------------ P4§1 可伤化 / 链路
+
+FFpvDamageResult AFpvQuadPawn::ApplyFpvDamage_Implementation(const FFpvDamageRequest& Request)
+{
+	FFpvDamageResult R;
+	if (bQuadDestroyed) { R.bBlocked = true; return R; }   // 残骸不再吃伤害
+
+	if (Request.Type == EFpvDamageType::EW)
+	{
+		// 电子战: 不扣血, 断链 N 秒 (输入保持置零, HUD 读 GetLinkQuality() 变红闪)
+		LinkCutUntil = (GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0) + 5.0;
+		R.AppliedAmount = 0.f;
+		Say(TEXT("链路干扰! RC LINK JAMMED"));
+		UE_LOG(LogTemp, Display, TEXT("[FPV] QUAD EW jam for 5s"));
+		return R;
+	}
+
+	HullHealth -= Request.Amount;
+	R.AppliedAmount = Request.Amount;
+	UE_LOG(LogTemp, Display, TEXT("[FPV] QUAD damaged hp=%.0f"), HullHealth);
+	if (HullHealth <= 0.f)
+	{
+		R.bDestroyed = true;
+		DestroyQuad();
+	}
+	return R;
+}
+
+void AFpvQuadPawn::DestroyQuad()
+{
+	if (bQuadDestroyed) return;
+	bQuadDestroyed = true;
+
+	// 强制 disarm + 复用 crashed 路径: Sim.crashed=true → 推力失效自由坠落;
+	// (QuadSim 在 in.armed=false 时会清 crashed 标志, 因此击毁事件在这里自行广播, 不等 OnCrashed)
+	In.armed = false; In.throttle = 0; In.roll = In.pitch = In.yaw = 0;
+	Sim.crashed = true;
+	Sim.crashImpact = FMath::Max(Sim.crashImpact, float(fpv::Len(Sim.vel)));
+	Say(TEXT("AIRFRAME LOST 机体 destroyed"));
+	UE_LOG(LogTemp, Display, TEXT("[FPV] QUAD DESTROYED"));
+	OnQuadDestroyed.Broadcast(this);
+}
+
+float AFpvQuadPawn::GetLinkQuality() const
+{
+	// 现阶段无 EW 区域体系: EW 断链计时内=0, 否则=1 (P5 再做区域衰减)
+	if (bQuadDestroyed) return 0.f;
+	const double Now = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0;
+	return Now < LinkCutUntil ? 0.f : 1.f;
+}
+
+float AFpvQuadPawn::GetHealthFraction_Implementation() const
+{
+	return HullHealthMax > 0.f ? FMath::Clamp(HullHealth / HullHealthMax, 0.f, 1.f) : 0.f;
+}
+
+bool AFpvQuadPawn::IsAliveFPV_Implementation() const
+{
+	return !bQuadDestroyed && HullHealth > 0.f;
 }

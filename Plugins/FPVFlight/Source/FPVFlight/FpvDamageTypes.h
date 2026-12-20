@@ -1,5 +1,7 @@
 // FPV War — 伤害系统公共类型与可伤害接口
 // 设计来源: ActionRoguelike 的 HealthComponent/TargetComponent 模式 + Zarevlia 的"部位损伤"概念(仅思想, GPL 隔离)。
+// P4§0: 由游戏模块下沉到 FPVFlight 插件 (依赖方向 游戏→插件): 玩家无人机 AFpvQuadPawn 也要实现 IFpvDamageable,
+//        成为可被高炮击伤的目标。导出宏相应改为 FPVFLIGHT_API。
 #pragma once
 
 #include "CoreMinimal.h"
@@ -18,7 +20,7 @@ enum class EFpvDamageType : uint8
 
 /** 一次伤害的请求载荷 */
 USTRUCT(BlueprintType)
-struct FPVWAR_API FFpvDamageRequest
+struct FPVFLIGHT_API FFpvDamageRequest
 {
 	GENERATED_BODY()
 
@@ -51,7 +53,7 @@ struct FPVWAR_API FFpvDamageRequest
 
 /** 受击结果, 由受击方回填 */
 USTRUCT(BlueprintType)
-struct FPVWAR_API FFpvDamageResult
+struct FPVFLIGHT_API FFpvDamageResult
 {
 	GENERATED_BODY()
 
@@ -77,7 +79,7 @@ class UFpvDamageable : public UInterface
 	GENERATED_BODY()
 };
 
-class FPVWAR_API IFpvDamageable
+class FPVFLIGHT_API IFpvDamageable
 {
 	GENERATED_BODY()
 

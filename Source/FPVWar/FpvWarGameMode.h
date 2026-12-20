@@ -1,4 +1,5 @@
-// FPV War — 战争 GameMode: 生成目标环带, 无人机坠毁→自杀战斗部起爆, 计分与全灭判定
+// FPV War — 战争 GameMode: 任务循环(§4: 目标环带+雷达站+高炮生成/出击/结算), 坠毁→自杀起爆, 库存经济联动
+// P4: 保留 P3 的 目标/坠毁/计分 骨架, 增加 BeginMission / 库存消耗 / 冒烟测试钩子; 优先扩展而非改写。
 #pragma once
 
 #include "CoreMinimal.h"
@@ -7,9 +8,22 @@
 
 class AFpvQuadPawn;
 class AFpvTargetActor;
+class AFpvRadarStation;
+class UFpvEconomySubsystem;
 
 /** 转交给 HUD 的击杀事件 (类别 + 分值) */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnWarKill, FName, Kind, int32, ScoreValue);
+
+/** P4 任务定义 (§4 代码内表; P5 数据化): 目标清单 + 起始库存 + 预算 credits */
+struct FFpvMissionDef
+{
+	FString Name;
+	int32 Armor = 3;          // 装甲目标数 (随机环带)
+	int32 RadarStations = 1;  // 雷达站数 (确定性布点, 亦计入目标清单)
+	int32 Guns = 1;           // 高炮数 (随雷达站布点, 预警网内)
+	int32 StartStock = 2;     // 首任务种子库存 (已有存档则跳过)
+	int32 StartCredits = 400; // 首任务种子预算
+};
 
 UCLASS()
 class FPVWAR_API AFpvWarGameMode : public AFpvFlightGameMode
@@ -26,18 +40,48 @@ public:
 	/** 当前总分 */
 	UPROPERTY(BlueprintReadOnly, Category = "FPV|War") int32 Score = 0;
 
+	// ---- P4 任务循环状态 (HUD 读取)
+	UPROPERTY(BlueprintReadOnly, Category = "FPV|War") int32 MissionIndex = 0;
+	UPROPERTY(BlueprintReadOnly, Category = "FPV|War") bool bMissionActive = false;
+	UPROPERTY(BlueprintReadOnly, Category = "FPV|War") bool bMissionFailed = false;
+	bool bMissionComplete = false;   // 当前任务已完成 (兼容 P3 字段名; HUD 状态行读取)
+	UPROPERTY(BlueprintReadOnly, Category = "FPV|War") bool bAirframeLost = false;      // 死亡瞬间横幅
+	UPROPERTY(BlueprintReadOnly, Category = "FPV|War") float AirframeLostTime = -100.f; // 横幅计时锚 (RealTime)
+	FString GetCurrentMissionName() const;
+	int32 CountAliveTargets() const;
+	UFpvEconomySubsystem* GetEconomy() const;
+
+	/** 备机出击 (B 键 / 库存回补后自动): 消耗 1 库存, 在起飞点重生无人机 */
+	void LaunchNextAirframe();
+
 private:
-	/** 场地中心 150~300m 圆环随机生成 N 个目标 */
-	void SpawnTargets();
-	/** 把场上所有未绑定的无人机绑到 OnCrashed (含后来重生的) */
+	FFpvMissionDef MissionDef(int32 Index) const;
+	void BeginMission(int32 Index);
+	FFpvMissionDef SpawnTargetsForMission(const FFpvMissionDef& Def);
+	/** 把场上所有未绑定的无人机绑到 OnCrashed/OnQuadDestroyed (含后来生成的) */
 	void ScanQuads();
+	void EnsureEconomyBound();
 	UFUNCTION() void HandleQuadCrashed(AFpvQuadPawn* Quad, float ImpactSpeedMps);
+	UFUNCTION() void HandleQuadDestroyed(AFpvQuadPawn* Quad);
 	UFUNCTION() void HandleTargetDestroyed(AActor* Target, int32 ScoreValue);
-	/** FPV_TEST_DETONATE 钩子: 对第一个目标结算 200 伤害 */
-	void TestDetonate();
+	UFUNCTION() void HandleEconomyChanged(FName What);
+	void CheckMissionState();
+	/** 场上是否还有活机体 (任意未击毁 AFpvQuadPawn) */
+	AFpvQuadPawn* GetLiveQuad() const;
+	/** 机体损失记账: [ECON] quad lost → 判定失败 / 自动派下一架 */
+	void HandleAirframeLoss();
+	// ---- 测试钩子
+	void TestDetonate();       // P3: FPV_TEST_DETONATE 对目标1结算 200 伤害
+	void TestTick();           // P4: FPV_TEST_AAA_SUICIDE / FPV_TEST_KILL_ALL 节拍钩子
 
 	UPROPERTY() TArray<TObjectPtr<AFpvTargetActor>> Targets;
 	UPROPERTY() TArray<TObjectPtr<AFpvQuadPawn>> BoundQuads;
-	FTimerHandle ScanTimer, TestTimer;
-	bool bMissionComplete = false;
+	FTimerHandle ScanTimer, TestTimer, NextTimer;
+	bool bEconomyBound = false;
+	bool bInLaunch = false;          // 出击重入护栏 (TryConsume 广播会回调 HandleEconomyChanged)
+
+	// 测试钩子状态
+	float TestElapsed = 0.f;
+	bool bSuicideHook = false, bSuicideDone = false;
+	bool bKillAllHook = false, bKillAllDone = false;
 };

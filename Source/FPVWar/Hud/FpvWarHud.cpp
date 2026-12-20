@@ -3,8 +3,10 @@
 #include "FpvWarHud.h"
 #include "../FpvWarGameMode.h"
 #include "../Combat/FpvTargetActor.h"
+#include "../Mission/FpvEconomySubsystem.h"
 #include "FpvQuadPawn.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/InputComponent.h"
 #include "Engine/Canvas.h"
 #include "CanvasItem.h"
 #include "Engine/Engine.h"
@@ -26,9 +28,36 @@ namespace
 void AFpvWarHud::BeginPlay()
 {
 	Super::BeginPlay();
-	// HUD 按 HUDClass 在 PC 流程里生成, GameMode 早已 BeginPlay; 兜底在 DrawHUD 里懒绑定
-	WarGM = GetWorld() ? GetWorld()->GetAuthGameMode<AFpvWarGameMode>() : nullptr;
-	if (WarGM.IsValid()) WarGM->OnKill.AddUniqueDynamic(this, &AFpvWarHud::HandleKill);
+	// HUD 按 HUDClass 在 PC 流程里生成, GameMode 早已 BeginPlay; 兜底在 DrawHUD 里懒绑定 (EnsureBound)
+	EnsureBound();
+}
+
+/** GameMode 击杀 feed + P4 B 键 (备机出击) 的一次性懒绑定 (HUD 可能先生成, InputComponent 也可能晚到) */
+void AFpvWarHud::EnsureBound()
+{
+	UWorld* W = GetWorld();
+	if (!W) return;
+	if (!WarGM.IsValid())
+	{
+		AFpvWarGameMode* GM = W->GetAuthGameMode<AFpvWarGameMode>();
+		if (GM) { WarGM = GM; GM->OnKill.AddUniqueDynamic(this, &AFpvWarHud::HandleKill); }
+	}
+	if (!bInputBound && WarGM.IsValid())
+	{
+		if (APlayerController* PC = GetOwningPlayerController())
+		{
+			if (UInputComponent* IC = PC->InputComponent)
+			{
+				IC->BindKey(EKeys::B, IE_Pressed, this, &AFpvWarHud::HandleDeployKey);
+				bInputBound = true;
+			}
+		}
+	}
+}
+
+void AFpvWarHud::HandleDeployKey()
+{
+	if (WarGM.IsValid()) WarGM->LaunchNextAirframe();
 }
 
 void AFpvWarHud::DrawHUD()
@@ -41,8 +70,12 @@ void AFpvWarHud::DrawHUD()
 		if ((*It)->bCleanView) return;
 
 	const float Sc = Canvas->SizeY / 1080.f;   // 1080p 基准缩放
+	EnsureBound();
 	DrawLocks(Sc);
 	DrawFeed(Sc);
+	DrawMissionPanel(Sc);
+	DrawSignalBar(Sc);
+	DrawAirframeLostBanner(Sc);
 }
 
 void AFpvWarHud::DrawLocks(float Sc)
@@ -162,4 +195,69 @@ void AFpvWarHud::DrawFeed(float Sc)
 		const float A = FMath::Clamp((5.f - (Now - L.Time)) / 1.5f, 0.f, 1.f);   // 尾段淡出
 		TxtLocal(Canvas, L.Text, X0 - 200.f * Sc, Y0 + i * 26.f * Sc, FLinearColor(1.f, 0.9f, 0.5f, A), 0.85f, false);
 	}
+}
+
+// ─────────────────────────────────────────────── P4§6 任务面板 / 信号条 / 死亡横幅
+
+void AFpvWarHud::DrawMissionPanel(float Sc)
+{
+	UWorld* W = GetWorld();
+	if (!W) return;
+	const AFpvWarGameMode* GM = WarGM.IsValid() ? WarGM.Get() : W->GetAuthGameMode<AFpvWarGameMode>();
+	UGameInstance* GI = W->GetGameInstance();
+	UFpvEconomySubsystem* Econ = GI ? GI->GetSubsystem<UFpvEconomySubsystem>() : nullptr;
+	if (!GM || !Econ) return;
+
+	const float X = 30.f * Sc, Y0 = 40.f * Sc;
+	const FLinearColor White(0.9f, 0.95f, 1.f, 0.95f), Amber(1.f, 0.8f, 0.35f, 0.95f);
+	FString Status;
+	if (GM->bMissionComplete) Status = TEXT("  — COMPLETE");
+	else if (GM->bMissionFailed) Status = TEXT("  — FAILED");
+	TxtLocal(Canvas, FString::Printf(TEXT("任务 #%d  %s%s"), GM->MissionIndex + 1, *GM->GetCurrentMissionName(), *Status),
+		X, Y0, Amber, 1.0f, false);
+	TxtLocal(Canvas, FString::Printf(TEXT("目标剩余 %d    得分 %d"), GM->CountAliveTargets(), GM->Score),
+		X, Y0 + 28.f * Sc, White, 0.85f, false);
+	TxtLocal(Canvas, FString::Printf(TEXT("备机 fpv_kamikaze ×%d    credits %d"),
+		Econ->GetStock(FName(TEXT("fpv_kamikaze"))), Econ->GetCredits()),
+		X, Y0 + 50.f * Sc, White, 0.85f, false);
+}
+
+void AFpvWarHud::DrawSignalBar(float Sc)
+{
+	const APlayerController* PC = GetOwningPlayerController();
+	AFpvQuadPawn* Q = PC ? Cast<AFpvQuadPawn>(PC->GetPawn()) : nullptr;
+	if (!Q)
+		for (TActorIterator<AFpvQuadPawn> It(GetWorld()); It; ++It)
+			if (!(*It)->IsQuadDestroyed()) { Q = *It; break; }   // 兜底: 占有切换瞬间取活机体
+	const float Link = Q ? Q->GetLinkQuality() : 0.f;
+
+	const float Bw = 180.f * Sc, X1 = Canvas->SizeX - 40.f * Sc - Bw, Y = 40.f * Sc;
+	const float Now = (float)GetWorld()->GetRealTimeSeconds();
+	const bool bBad = Link < 0.4f;
+	const bool bBlink = bBad && FMath::Fmod(Now, 0.5f) < 0.25f;
+	const FLinearColor BarCol = bBad ? (bBlink ? FLinearColor(1.f, 0.15f, 0.1f, 0.95f) : FLinearColor(0.4f, 0.05f, 0.05f, 0.8f))
+	                                 : FLinearColor(0.35f, 1.f, 0.45f, 0.9f);
+
+	TxtLocal(Canvas, TEXT("SIGNAL 链路质量"), X1, Y - 22.f * Sc, bBad ? FLinearColor(1.f, 0.2f, 0.15f) : FLinearColor(0.8f, 0.9f, 0.8f, 0.9f), 0.7f, false);
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), X1, Y, Bw, 12.f * Sc);
+	DrawRect(BarCol, X1, Y, Bw * FMath::Clamp(Link, 0.f, 1.f), 12.f * Sc);
+
+	// 干扰态: 红闪文案 + OSD 噪点提示 (§6)
+	if (bBad)
+	{
+		const FLinearColor Red = bBlink ? FLinearColor(1.f, 0.15f, 0.1f, 1.f) : FLinearColor(0.55f, 0.08f, 0.05f, 0.7f);
+		TxtLocal(Canvas, TEXT("LINK JAMMED 链路中断"), X1, Y + 20.f * Sc, Red, 0.85f, false);
+		TxtLocal(Canvas, TEXT("▓▒░ 信号噪声 ░▒▓ 飞向 EW 区域"), X1 - 60.f * Sc, Y + 42.f * Sc, FLinearColor(1.f, 1.f, 1.f, bBlink ? 0.5f : 0.25f), 0.7f, false);
+	}
+}
+
+void AFpvWarHud::DrawAirframeLostBanner(float Sc)
+{
+	if (!WarGM.IsValid() || !WarGM->bAirframeLost) return;
+	const float Age = (float)GetWorld()->GetRealTimeSeconds() - WarGM->AirframeLostTime;
+	if (Age > 6.f) return;
+	const float A = FMath::Clamp((6.f - Age) / 1.f, 0.f, 1.f);   // 尾段 1s 淡出
+	const float Cx = Canvas->SizeX * 0.5f, Cy = Canvas->SizeY * 0.42f;
+	TxtLocal(Canvas, TEXT("AIRFRAME LOST 机体损失"), Cx, Cy, FLinearColor(1.f, 0.2f, 0.12f, A), 2.6f, true);
+	TxtLocal(Canvas, TEXT("按 B 出击下一架 / 库存耗尽则任务失败"), Cx, Cy + 70.f * Sc, FLinearColor(1.f, 0.9f, 0.7f, A * 0.95f), 1.2f, true);
 }

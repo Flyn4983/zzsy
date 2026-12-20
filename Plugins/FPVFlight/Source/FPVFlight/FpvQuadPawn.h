@@ -18,6 +18,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
 #include "QuadSim.h"
+#include "FpvDamageTypes.h"   // P4§0: 伤害接口下沉到本插件, QuadPawn 实现 IFpvDamageable
 #include "FpvQuadPawn.generated.h"
 
 class UCameraComponent;
@@ -29,9 +30,11 @@ class AFpvFlightField;
 
 /** 撞击事件: crashed 由 false→true 的瞬间广播一次; ImpactSpeedMps = 撞击瞬间的法向冲击速度 (m/s) */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnQuadCrashed, AFpvQuadPawn*, Quad, float, ImpactSpeedMps);
+/** P4§1: 机体被击毁事件 (高炮/爆炸打死): 库存经济 [ECON] 监听扣库存 */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnQuadDestroyed, AFpvQuadPawn*, Quad);
 
 UCLASS()
-class FPVFLIGHT_API AFpvQuadPawn : public APawn
+class FPVFLIGHT_API AFpvQuadPawn : public APawn, public IFpvDamageable
 {
 	GENERATED_BODY()
 
@@ -107,6 +110,31 @@ public:
 
 	/** 撞击事件 (crashed false→true 转变瞬间广播一次): 战斗系统用它触发起爆 */
 	UPROPERTY(BlueprintAssignable, Category = "FPV|Combat") FOnQuadCrashed OnCrashed;
+	/** P4§1: 被击毁事件广播 (一次性): GameMode 据此扣库存 [ECON] */
+	UPROPERTY(BlueprintAssignable, Category = "FPV|Combat") FOnQuadDestroyed OnQuadDestroyed;
+
+	// ---- P4§1 可伤化: 机体结构血量 (高炮动能/爆炸扣血; 血量≤0 → 强制坠机)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Combat", meta = (ClampMin = "1.0"))
+	float HullHealthMax = 100.f;
+	UPROPERTY(BlueprintReadOnly, Category = "FPV|Combat")
+	float HullHealth = 100.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Combat", meta = (ClampMin = "0.5"))
+	float EwJamSeconds = 5.f;   // P4§1: EW 伤害的断链时长
+
+	/** P4§1: 链路质量 0..1 (0=被电子战断链); 现阶段 EW 区域未成体系, EW 伤害置断链计时, 无 EW=1 */
+	float GetLinkQuality() const;
+	/** P4§1: 机体是否已被击毁 (高炮/雷达选目标时排除) */
+	bool IsQuadDestroyed() const { return bQuadDestroyed; }
+	/** P4§1: 血量归零: 强制 disarm + 进入 crashed 态 (复用坠毁物理) + 广播 OnQuadDestroyed (幂等) */
+	void DestroyQuad();
+
+	/** P4§4 测试钩子: 冒烟脚本把本机钉在指定世界坐标"悬停" (nullptr=解除) */
+	void SetTestPin(bool bEnable, const FVector& PinLoc) { bTestPin = bEnable; if (bEnable) TestPinLoc = PinLoc; }
+
+	// ---- IFpvDamageable (P4§1)
+	virtual FFpvDamageResult ApplyFpvDamage_Implementation(const FFpvDamageRequest& Request) override;
+	virtual float GetHealthFraction_Implementation() const override;
+	virtual bool IsAliveFPV_Implementation() const override;
 
 protected:
 	virtual void BeginPlay() override;
@@ -166,4 +194,7 @@ private:
 	bool bCrashReported = false;                    // 本次 crashed 已广播过 OnCrashed (复位后重新允许)
 	FVector ChasePos = FVector::ZeroVector;
 	bool bTestFlight = false; double TestTime = 0;
+	bool bQuadDestroyed = false;                    // P4§1: 血量归零已击毁 (只广播一次 OnQuadDestroyed)
+	double LinkCutUntil = -100.0;                   // P4§1: EW 断链截止世界时刻 (s)
+	bool bTestPin = false; FVector TestPinLoc = FVector::ZeroVector;   // P4§4: 冒烟钉死悬停
 };

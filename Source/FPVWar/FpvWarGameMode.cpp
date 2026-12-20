@@ -1,13 +1,24 @@
-// FPV War — 战争 GameMode 实现
+// FPV War — 战争 GameMode 实现 (P4: 任务循环 + 库存经济联动)
 #include "FpvWarGameMode.h"
 #include "Combat/FpvDetonationComponent.h"
 #include "Combat/FpvTargetActor.h"
+#include "AI/FpvRadarStation.h"
+#include "AI/FpvAntiAirGun.h"
+#include "Mission/FpvEconomySubsystem.h"
+#include "Hud/FpvWarHud.h"
 #include "FpvQuadPawn.h"
 #include "FpvFlightField.h"
-#include "Hud/FpvWarHud.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
+
+namespace
+{
+	const FName StockKeyFpv(TEXT("fpv_kamikaze"));   // 自杀机库存类别
+	const int32 FpvPrice = 200;                      // §5 价格表
+	const int32 MaxSupplyPerMission = 4;             // 单任务补给后库存上限 (防囤)
+}
 
 AFpvWarGameMode::AFpvWarGameMode()
 {
@@ -19,27 +30,89 @@ void AFpvWarGameMode::BeginPlay()
 {
 	Super::BeginPlay();   // 天象/训练场/DefaultPawn/ "[FPV] GameMode ready"
 
-	SpawnTargets();
-	ScanQuads();   // 无人机在 DefaultPawn 流程里早已生成, 直接绑 OnCrashed
+	EnsureEconomyBound();
+	ScanQuads();   // 无人机在 DefaultPawn 流程里早已生成, 直接绑事件
 	GetWorldTimerManager().SetTimer(ScanTimer, this, &AFpvWarGameMode::ScanQuads, 1.f, true);   // 重生兜底
 
-	// 命令行/环境测试钩子: FPV_TEST_DETONATE=1 → 3s 后对第一个目标结算 200 伤害
+	// P4: 任务循环从存档任务号续起 (无存档=0); 目标/高炮生成并入 BeginMission
+	BeginMission(GetEconomy() ? GetEconomy()->GetSavedMissionIndex() : 0);
+
+	// 命令行/环境测试钩子: FPV_TEST_DETONATE=1 → 3s 后对第一个目标结算 200 伤害 (P3 兼容)
 	if (!FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_DETONATE")).IsEmpty())
 	{
 		UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: FPV_TEST_DETONATE on — 3s 后对目标1结算 200 伤害"));
 		GetWorldTimerManager().SetTimer(TestTimer, this, &AFpvWarGameMode::TestDetonate, 3.f, false);
 	}
+	// P4 冒烟钩子: FPV_TEST_AAA_SUICIDE / FPV_TEST_KILL_ALL → 0.2s 节拍脚本
+	bSuicideHook = !FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_AAA_SUICIDE")).IsEmpty();
+	bKillAllHook = !FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_KILL_ALL")).IsEmpty();
+	if (bSuicideHook || bKillAllHook)
+	{
+		UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: 测试钩子 on (suicide=%d kill_all=%d)"), bSuicideHook ? 1 : 0, bKillAllHook ? 1 : 0);
+		GetWorldTimerManager().SetTimer(TestTimer, this, &AFpvWarGameMode::TestTick, 0.2f, true);
+	}
 }
 
-void AFpvWarGameMode::SpawnTargets()
+FFpvMissionDef AFpvWarGameMode::MissionDef(int32 Index) const
+{
+	// 代码内表 (P5 数据化): 目标数+1 / 高炮+1 逐任务递增 (§4)
+	FFpvMissionDef D;
+	D.Name = FString::Printf(TEXT("铁砧-%d"), Index + 1);
+	D.Armor = 3 + Index;
+	D.RadarStations = 1;
+	D.Guns = 1 + Index;
+	D.StartStock = 2;
+	D.StartCredits = 400;
+	return D;
+}
+
+void AFpvWarGameMode::BeginMission(int32 Index)
 {
 	UWorld* W = GetWorld();
 	if (!W) return;
-	const FVector Center = Field ? Field->GetActorLocation() : FVector::ZeroVector;
+	MissionIndex = Index;
+	bMissionComplete = false;
+	bMissionFailed = false;
 
-	// N=4: 半径 150~300m 圆环随机方位, 随机朝向, kind 轮换 armor/radar
-	const int32 Count = 4;
-	for (int32 i = 0; i < Count; ++i)
+	const FFpvMissionDef Def = MissionDef(Index);
+
+	// ---- 经济: 首任务种子 + 每任务补给 (credits→库存, 钱不够不赊账)
+	if (UFpvEconomySubsystem* Econ = GetEconomy())
+	{
+		Econ->SeedIfEmpty(Def.StartStock, Def.StartCredits);
+		if (Econ->GetCredits() >= FpvPrice && Econ->GetStock(StockKeyFpv) < MaxSupplyPerMission)
+		{
+			Econ->SpendCredits(FpvPrice);
+			Econ->AddStock(StockKeyFpv, 1);
+			UE_LOG(LogTemp, Display, TEXT("[ECON] mission#%d 补给 %s +1 (-%d credits)"), Index, *StockKeyFpv.ToString(), FpvPrice);
+		}
+	}
+
+	// ---- 生成目标 (装甲随机环带 + 雷达站确定性布点) 与高炮群 (预警网半径内)
+	SpawnTargetsForMission(Def);
+
+	bMissionActive = true;
+	const int32 Stock = GetEconomy() ? GetEconomy()->GetStock(StockKeyFpv) : 0;
+	UE_LOG(LogTemp, Display, TEXT("[MISSION] #%d '%s' begin  targets=%d  guns=%d  stock=%d  credits=%d"),
+		Index, *Def.Name, CountAliveTargets(), Def.Guns, Stock, GetEconomy() ? GetEconomy()->GetCredits() : 0);
+
+	// 出击流程: 场上无活机体 → 消耗库存重生一台; 已有活机体 (插件预生成的首机/续飞) 也记账扣 1 库存
+	if (GetLiveQuad())
+	{
+		if (UFpvEconomySubsystem* Econ = GetEconomy()) Econ->TryConsume(StockKeyFpv);
+	}
+	else LaunchNextAirframe();
+}
+
+FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def)
+{
+	UWorld* W = GetWorld();
+	if (!W) return Def;
+	const FVector Center = Field ? Field->GetActorLocation() : FVector::ZeroVector;
+	Targets.Reset();
+
+	// ---- 装甲目标: 半径 150~300m 圆环随机方位 (P3 原逻辑), kind=armor
+	for (int32 i = 0; i < Def.Armor; ++i)
 	{
 		const float Ang = FMath::FRandRange(0.f, 360.f);
 		const float R = FMath::FRandRange(15000.f, 30000.f);   // 150~300 m → cm
@@ -48,17 +121,52 @@ void AFpvWarGameMode::SpawnTargets()
 		Loc.Z = (Field ? AFpvFlightField::GroundZ(Loc.X, Loc.Y) : 0.f) + 100.f;   // 车体半高 100cm
 		const FTransform Xf(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), Loc);
 
-		// 延迟生成: BeginPlay 之前写好 kind (涂装/日志都按类别来)
 		AFpvTargetActor* T = W->SpawnActorDeferred<AFpvTargetActor>(AFpvTargetActor::StaticClass(), Xf,
 			nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
 		if (!T) continue;
-		T->TargetKind = (i % 2 == 0) ? TEXT("armor") : TEXT("radar");
+		T->TargetKind = TEXT("armor");
 		UGameplayStatics::FinishSpawningActor(T, Xf);
 		T->OnTargetDestroyed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleTargetDestroyed);
 		Targets.Add(T);
 	}
+
+	// ---- 雷达站: 确定性布点 (方位 90°+40°i, 半径 300m) — 保证对起飞点 (原点) 500m 内且通视,
+	//      冒烟 A "静止无人机也应被 LOCK" 不依赖随机几何。
+	for (int32 i = 0; i < Def.RadarStations; ++i)
+	{
+		const float Ang = FMath::DegreesToRadians(90.f + 40.f * i);
+		FVector Loc(Center.X + 30000.f * FMath::Cos(Ang), Center.Y + 30000.f * FMath::Sin(Ang), 0.f);
+		Loc.Z = (Field ? AFpvFlightField::GroundZ(Loc.X, Loc.Y) : 0.f) + 100.f;
+		const FTransform Xf(FRotator(0.f, -90.f + 40.f * i, 0.f), Loc);   // 转杆朝向原点
+
+		AFpvRadarStation* R = W->SpawnActorDeferred<AFpvRadarStation>(AFpvRadarStation::StaticClass(), Xf,
+			nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+		if (!R) continue;   // kind 已在雷达站构造函数定死 ("radar")
+		UGameplayStatics::FinishSpawningActor(R, Xf);
+		R->OnTargetDestroyed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleTargetDestroyed);
+		Targets.Add(R);
+	}
+
+	// ---- 高炮群: 方位 = 首雷达方位 + 20°(g+1), 半径 295m — 对原点 ≤350m 自身可视,
+	//      且在任何雷达站 600m 预警网内。
+	for (int32 g = 0; g < Def.Guns; ++g)
+	{
+		const float Ang = FMath::DegreesToRadians(90.f + 20.f * (g + 1));
+		FVector Loc(Center.X + 29500.f * FMath::Cos(Ang), Center.Y + 29500.f * FMath::Sin(Ang), 0.f);
+		Loc.Z = Field ? AFpvFlightField::GroundZ(Loc.X, Loc.Y) : 0.f;
+		const FTransform Xf(FRotator(0.f, -90.f - 20.f * (g + 1), 0.f), Loc);   // 炮口朝原点方向
+		FActorSpawnParameters SP;
+		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+		AFpvAntiAirGun* Gun = W->SpawnActor<AFpvAntiAirGun>(Loc, Xf.Rotator(), SP);
+		if (Gun) UE_LOG(LogTemp, Display, TEXT("[AAA] gun #%d deployed @ %.0fm bearing %.0f°"), g,
+			295.f, 90.f + 20.f * (g + 1));
+	}
+
 	UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: targets=%d"), Targets.Num());
+	return Def;
 }
+
+// ════════════════════════════════════════ 无人机 / 目标 事件 ════════════════════════════════════════
 
 void AFpvWarGameMode::ScanQuads()
 {
@@ -66,8 +174,32 @@ void AFpvWarGameMode::ScanQuads()
 	{
 		if (BoundQuads.Contains(*It)) continue;
 		(*It)->OnCrashed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleQuadCrashed);
+		(*It)->OnQuadDestroyed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleQuadDestroyed);
 		BoundQuads.Add(*It);
 	}
+}
+
+void AFpvWarGameMode::EnsureEconomyBound()
+{
+	if (bEconomyBound) return;
+	UFpvEconomySubsystem* Econ = GetEconomy();
+	if (!Econ) return;
+	Econ->OnChanged.AddUniqueDynamic(this, &AFpvWarGameMode::HandleEconomyChanged);
+	bEconomyBound = true;
+}
+
+UFpvEconomySubsystem* AFpvWarGameMode::GetEconomy() const
+{
+	return GetGameInstance() ? GetGameInstance()->GetSubsystem<UFpvEconomySubsystem>() : nullptr;
+}
+
+AFpvQuadPawn* AFpvWarGameMode::GetLiveQuad() const
+{
+	UWorld* W = GetWorld();
+	if (!W) return nullptr;
+	for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)
+		if (!(*It)->IsQuadDestroyed() && (*It)->IsAliveFPV_Implementation()) return *It;
+	return nullptr;
 }
 
 void AFpvWarGameMode::HandleQuadCrashed(AFpvQuadPawn* Quad, float ImpactSpeedMps)
@@ -83,6 +215,84 @@ void AFpvWarGameMode::HandleQuadCrashed(AFpvQuadPawn* Quad, float ImpactSpeedMps
 	Warhead->RegisterComponent();
 	Warhead->TriggerDetonation(Quad->GetActorLocation(), Quad);
 	Warhead->DestroyComponent();
+
+	// P4: 坠机同样消耗机体 → 走统一的击毁记账 (若已被高炮打死则跳过, 防止双扣)
+	if (!Quad->IsQuadDestroyed()) Quad->DestroyQuad();
+}
+
+void AFpvWarGameMode::HandleQuadDestroyed(AFpvQuadPawn* Quad)
+{
+	if (!Quad) return;
+	UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: quad lost (airframe destroyed)"));
+
+	// 被击落 (非坠毁路径) 时补一个纯特效殉爆; 坠毁路径上面已起爆, 不重复
+	if (!Quad->IsCrashed())
+	{
+		UFpvDetonationComponent* FX = NewObject<UFpvDetonationComponent>(Quad);
+		if (FX)
+		{
+			FX->DamageRadiusCm = 400.f;
+			FX->MaxDamage = 0.f;   // 纯特效, 不误伤高炮群
+			FX->RegisterComponent();
+			FX->TriggerDetonation(Quad->GetActorLocation(), Quad);
+			FX->DestroyComponent();
+		}
+	}
+
+	// HUD 死亡横幅 (§6)
+	bAirframeLost = true;
+	AirframeLostTime = (float)(GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0);
+
+	HandleAirframeLoss();
+}
+
+void AFpvWarGameMode::HandleAirframeLoss()
+{
+	const int32 Stock = GetEconomy() ? GetEconomy()->GetStock(StockKeyFpv) : 0;
+	UE_LOG(LogTemp, Display, TEXT("[ECON] quad lost, stock=%d"), Stock);
+
+	CheckMissionState();   // 库存=0 且目标未清 → FAILED
+
+	// 库存>0: 自动派下一架 (§4 "首个自动进入 pawn"; B 键为手动路径)
+	if (bMissionActive && !bMissionFailed && Stock > 0) LaunchNextAirframe();
+}
+
+void AFpvWarGameMode::LaunchNextAirframe()
+{
+	if (bInLaunch) return;   // 防重入: TryConsume 广播会回调 HandleEconomyChanged
+	UWorld* W = GetWorld();
+	if (!W) return;
+
+	UFpvEconomySubsystem* Econ = GetEconomy();
+	if (!Econ || !Econ->TryConsume(StockKeyFpv))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[MISSION] 出击失败: 库存耗尽 (inventory=0)"));
+		return;
+	}
+	bInLaunch = true;
+
+	const FVector Start = Field ? Field->StartCm : FVector(0.f, 0.f, 1.f);
+	const float Yaw = Field ? Field->StartYawDeg : 0.f;
+	const FTransform Xf(FRotator(0.f, Yaw, 0.f), Start + FVector(0.f, 0.f, 2.f));
+	AFpvQuadPawn* Q = W->SpawnActorDeferred<AFpvQuadPawn>(AFpvQuadPawn::StaticClass(), Xf,
+		nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+	if (Q)
+	{
+		UGameplayStatics::FinishSpawningActor(Q, Xf);
+		ScanQuads();   // 立即绑事件 (不等 1s 兜底定时器)
+		if (APlayerController* PC = W->GetFirstPlayerController()) PC->Possess(Q);   // 进入 pawn
+	}
+	bInLaunch = false;
+
+	bAirframeLost = false;   // 新一架升空, 收横幅
+	UE_LOG(LogTemp, Display, TEXT("[MISSION] 出击 %s  stock=%d"), *GetNameSafe(Q), Econ->GetStock(StockKeyFpv));
+}
+
+void AFpvWarGameMode::HandleEconomyChanged(FName What)
+{
+	// 补给到账且场上没有活机体 (全灭/在库待命) → 自动出击
+	if (!bMissionActive || bMissionFailed || bInLaunch) return;
+	if (!GetLiveQuad() && GetEconomy() && GetEconomy()->GetStock(StockKeyFpv) > 0) LaunchNextAirframe();
 }
 
 void AFpvWarGameMode::HandleTargetDestroyed(AActor* Target, int32 ScoreValue)
@@ -91,16 +301,54 @@ void AFpvWarGameMode::HandleTargetDestroyed(AActor* Target, int32 ScoreValue)
 	UE_LOG(LogTemp, Display, TEXT("[FPV] SCORE=%d"), Score);
 	OnKill.Broadcast(Target && Target->IsA<AFpvTargetActor>() ? Cast<AFpvTargetActor>(Target)->TargetKind : NAME_None, ScoreValue);
 
-	// 全灭判定
-	bool bAnyAlive = false;
+	// §5: 击杀得分折 credits (×10)
+	if (UFpvEconomySubsystem* Econ = GetEconomy()) Econ->AddCredits(ScoreValue * 10);
+
+	CheckMissionState();
+}
+
+// ════════════════════════════════════════ 任务判定 ════════════════════════════════════════
+
+int32 AFpvWarGameMode::CountAliveTargets() const
+{
+	int32 N = 0;
 	for (const AFpvTargetActor* T : Targets)
-		if (T && T->IsAliveFPV_Implementation()) { bAnyAlive = true; break; }
-	if (!bAnyAlive && !bMissionComplete)
+		if (T && T->IsAliveFPV_Implementation()) ++N;
+	return N;
+}
+
+void AFpvWarGameMode::CheckMissionState()
+{
+	if (!bMissionActive || bMissionComplete || bMissionFailed) return;
+
+	// 全目标清除 → 结算 → 3s 后下一任务 (目标+1, 高炮+1)
+	if (CountAliveTargets() == 0)
 	{
+		bMissionActive = false;
 		bMissionComplete = true;
-		UE_LOG(LogTemp, Display, TEXT("[FPV] ALL TARGETS DESTROYED — MISSION COMPLETE"));
+		const int32 Credits = GetEconomy() ? GetEconomy()->GetCredits() : 0;
+		UE_LOG(LogTemp, Display, TEXT("[MISSION] #%d COMPLETE  score=%d  credits=%d"), MissionIndex, Score, Credits);
+		if (UFpvEconomySubsystem* Econ = GetEconomy()) Econ->Save(MissionIndex + 1);
+		GetWorldTimerManager().SetTimer(NextTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { BeginMission(MissionIndex + 1); }), 3.f, false);
+		return;
+	}
+
+	// 库存=0 且场上无活机体 且目标未清 → 任务失败
+	if (!GetLiveQuad() && GetEconomy() && GetEconomy()->GetStock(StockKeyFpv) == 0)
+	{
+		bMissionActive = false;
+		bMissionFailed = true;
+		UE_LOG(LogTemp, Display, TEXT("[MISSION] #%d FAILED  库存耗尽且目标未清 (score=%d)"), MissionIndex, Score);
+		if (UFpvEconomySubsystem* Econ = GetEconomy()) Econ->Save(MissionIndex);
 	}
 }
+
+FString AFpvWarGameMode::GetCurrentMissionName() const
+{
+	return MissionDef(MissionIndex).Name;
+}
+
+// ════════════════════════════════════════ 测试钩子 ════════════════════════════════════════
 
 void AFpvWarGameMode::TestDetonate()
 {
@@ -111,4 +359,63 @@ void AFpvWarGameMode::TestDetonate()
 	Req.Type = EFpvDamageType::Explosive;
 	Req.HitLocation = T->GetLockPoint();
 	IFpvDamageable::Execute_ApplyFpvDamage(T, Req);
+}
+
+void AFpvWarGameMode::TestTick()
+{
+	UWorld* W = GetWorld();
+	if (!W) return;
+	TestElapsed += 0.2f;
+
+	// FPV_TEST_AAA_SUICIDE: 把当前无人机传送到雷达 250m 悬停 (钉死), 直到被击毁
+	if (bSuicideHook && !bSuicideDone)
+	{
+		AFpvQuadPawn* Q = GetLiveQuad();
+		if (!Q)
+		{
+			bSuicideDone = true;   // 没有活机体了 (被击毁 / 已换机), 钩子完成
+		}
+		else
+		{
+			AFpvRadarStation* R = nullptr;
+			for (TActorIterator<AFpvRadarStation> It(W); It; ++It)
+				if (It->IsAliveFPV_Implementation()) { R = *It; break; }
+			if (R)
+			{
+				FVector Dir = FVector::ZeroVector - R->GetActorLocation();
+				Dir.Z = 0.f;
+				Dir = Dir.GetSafeNormal();
+				// 悬停点: 雷达 250m (朝起飞点方向) + 15m 高 — 足够高, 弹道与 LOS 都不贴地
+				const FVector Pin = R->GetActorLocation() + Dir * 25000.f
+					+ FVector(0.f, 0.f, 1500.f + 100.f * FMath::Sin(TestElapsed * 1.5f));
+				Q->TeleportTo(Pin, Q->GetActorRotation());
+				Q->SetTestPin(true, Pin);
+				// 同步写物理内核状态: Sim.pos 钉在挂点 / vel≈0 — 否则模拟自由落体,
+				// 高炮预测解 (读 Sim.vel) 会瞄向目标下方很多而永远打不到
+				Q->Sim.pos = fpv::V3(Pin.X * 0.01, -Pin.Y * 0.01, Pin.Z * 0.01);
+				Q->Sim.vel = fpv::V3(0.0, 0.0, 0.0);
+				Q->In.armed = true;   // 解锁 (throttle<0.05 → QuadSim 自动持平), 让状态像真悬停
+			}
+		}
+	}
+
+	// FPV_TEST_KILL_ALL: 5s 后对所有存活目标脚本化 999 伤害
+	if (bKillAllHook && !bKillAllDone && TestElapsed >= 5.f)
+	{
+		bKillAllDone = true;
+		UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: FPV_TEST_KILL_ALL — 对全部目标结算 999 伤害"));
+		for (AFpvTargetActor* T : Targets)
+		{
+			if (!T || !T->IsAliveFPV_Implementation()) continue;
+			FFpvDamageRequest Req;
+			Req.Amount = 999.f;
+			Req.Type = EFpvDamageType::Explosive;
+			Req.HitLocation = T->GetLockPoint();
+			IFpvDamageable::Execute_ApplyFpvDamage(T, Req);
+		}
+	}
+
+	// 钩子全部完成 → 关定时器省资源
+	if ((!bSuicideHook || bSuicideDone) && (!bKillAllHook || bKillAllDone))
+		GetWorldTimerManager().ClearTimer(TestTimer);
 }

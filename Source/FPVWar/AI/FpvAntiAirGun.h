@@ -1,0 +1,107 @@
+// FPV War — 高炮 (灰盒双管高射炮, §3): 预测命中点跟踪 + 曳光弹点射 + 雷达预警网共享目标
+// 弹道简化: 直线曳光弹 + 球形 Overlap (不用引擎 ProjectileComponent); 预测点 = T + Vt + ½g·t²。
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "FpvAntiAirAware.h"
+#include "FpvAntiAirGun.generated.h"
+
+class AFpvQuadPawn;
+class UStaticMeshComponent;
+class UPointLightComponent;
+
+/** 曳光弹: 小球(3cm)+点光曳光, 直线运动, 球形 Overlap 判定; 命中无人机 → ApplyFpvDamage(25, Kinetic) */
+UCLASS()
+class AFpvTracerProjectile : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AFpvTracerProjectile();
+	/** 发射初始化: 速度 cm/s, 伤害对象 (一般是 AFpvQuadPawn), 命中伤害 25/Kinetic */
+	void Init(const FVector& Start, const FVector& VelCmS, AActor* InTarget, float InDamage);
+	virtual void Tick(float Dt) override;
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Ball;    // 3cm 发光小球
+	UPROPERTY() TObjectPtr<UPointLightComponent> Light;   // 曳光点光
+	FVector Velocity = FVector::ZeroVector;   // cm/s
+	float Life = 1.5f;                        // 1.5s 未命中自毁
+	float MinDistCm = 1e9f;                   // 诊断: 本发弹到目标的最小距离
+	float RadiusCm = 3.f;                     // 曳光球半径
+	float HitRadiusCm = 20.f;                 // 球形 Overlap 判定半径 (对地形/障碍扫掠)
+	float TargetRadiusCm = 25.f;              // 无人机无碰撞体(物理靠线追踪), 对目标用解析球半径
+	UPROPERTY() TObjectPtr<AActor> Target = nullptr;
+	float Damage = 25.f;
+};
+
+/** 高炮状态机 */
+UENUM()
+enum class EFpvAaaState : uint8
+{
+	Idle,       // 无目标巡扫
+	Acquired,   // 已获目标, 跟踪/点射中
+	Reloading,  // 束间换弹 (仍跟踪)
+};
+
+UCLASS()
+class FPVWAR_API AFpvAntiAirGun : public AActor, public IFpvAntiAirAware
+{
+	GENERATED_BODY()
+
+public:
+	AFpvAntiAirGun();
+
+	// ---- 可调参数 (§3)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float SightRangeCm = 35000.f;  // 自身视距 350m
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float ProjSpeedCmS = 38000.f;  // 弹速 380 m/s
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float FireRateHz = 10.f;       // 射速 10/s
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") int32 BurstRounds = 5;         // 点射 5 发/束
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float ReloadSec = 1.8f;        // 换弹 1.8s
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float TraversalDps = 90.f;     // 炮塔匀速转速 90°/s
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float FireErrorDeg = 1.2f;     // 指向误差阈值
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float ConeHalfAngleDeg = 0.8f; // 束间散布锥基准半角
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float HitDamage = 25.f;        // 单发命中伤害
+
+	/** 雷达预警网: 共享目标 (优先级高于自身感知; null → 撤销) */
+	virtual void NotifyRadarTarget_Implementation(AFpvQuadPawn* Quad) override;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void Tick(float Dt) override;
+
+private:
+	void ScanAndAcquire();          // 自身感知: 视距 + LOS 找存活无人机
+	void AdvanceTracking(float Dt); // 跟踪: Yaw/Pitch 匀速转到预测命中点
+	void FireBurstTick(float Dt);   // 点射节拍 + 散布 + 生成曳光弹
+	FVector PredictedAimPoint(const AFpvQuadPawn& Q, float& OutFlightTime) const;
+	float AimErrorDeg() const;
+
+	UPROPERTY() TObjectPtr<USceneComponent> Root;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Chassis;      // 底盘 (Cube)
+	UPROPERTY() TObjectPtr<USceneComponent> Turret;            // 方位枢轴 (绕 Z)
+	UPROPERTY() TObjectPtr<USceneComponent> PitchArm;          // 俯仰臂枢轴 (绕 -Y)
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> ArmMesh;      // 俯仰臂本体 (Cube)
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> BarrelL;      // 左管 (Cylinder×2)
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> BarrelR;      // 右管
+	UPROPERTY() TObjectPtr<USceneComponent> MuzzleL;           // 左枪口点 (管端, 世界位置自动)
+	UPROPERTY() TObjectPtr<USceneComponent> MuzzleR;           // 右枪口点
+
+	EFpvAaaState State = EFpvAaaState::Idle;
+	UPROPERTY() TObjectPtr<AFpvQuadPawn> Target;               // 当前目标
+	bool bRadarFed = false;                                    // 目标是否来自雷达 (优先级高, 不受自身 LOS 影响)
+	float SlewDegPerS = 0.f;                                   // 当前跟踪角速度 (散布随跟踪速度放大)
+
+	float FireCooldown = 0.f;    // 发间冷却
+	int32 BurstLeft = 0;         // 本束剩余发数
+	float ReloadLeft = 0.f;      // 换弹剩余
+
+	float ScanCooldown = 0.f;    // 感知节拍
+	bool bDiag = false;          // 首轮扫描一次性诊断日志 (排障用)
+	float LosTimer = 0.f;        // 自身 LOS 阻塞累计 (雷达 fed 目标超 3s 阻塞则放弃)
+	float RadarFeedAge = 0.f;    // 雷达共享保鲜计时 (雷达站死/失联 1.5s → 退回自身感知)
+};

@@ -1,0 +1,166 @@
+// FPV War — 雷达站实现 (§2)
+#include "FpvRadarStation.h"
+#include "FpvAntiAirGun.h"
+#include "FpvAntiAirAware.h"
+#include "FpvQuadPawn.h"
+#include "FpvFlightField.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Materials/MaterialInstanceDynamic.h"
+
+AFpvRadarStation::AFpvRadarStation()
+{
+	PrimaryActorTick.bCanEverTick = true;   // 父类灰盒不 Tick, 雷达站要感知
+	// 构造期定死 kind/数值: 延迟生成路径 (SpawnDeferred→BeginPlay) 与编辑器直生都正确
+	TargetKind = TEXT("radar");
+	MaxHealth = 250.f;
+	ScoreValue = 150;
+
+	// 转杆: Cylinder 圆盘 3m 直径 × 30cm 厚, 架在桅杆顶 (父类车体+炮塔之上)
+	Dish = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Dish"));
+	Dish->SetupAttachment(RootComponent);
+	Dish->SetRelativeLocation(FVector(0.f, 0.f, 300.f));
+	Dish->SetRelativeScale3D(FVector(3.f, 3.f, 0.3f));
+	Dish->SetMobility(EComponentMobility::Movable);
+	Dish->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
+void AFpvRadarStation::BeginPlay()
+{
+	Super::BeginPlay();   // 车体/炮塔灰盒 (kind=radar → 沙灰涂装) + 自爆组件配置
+
+	// 转杆: Cylinder 圆盘 3m 直径 30cm 厚, 架在 3m 桅杆上
+	if (UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")))
+	{
+		Dish->SetStaticMesh(Cyl);
+	}
+	if (UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+	{
+		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(BaseMat, this);
+		M->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.55f, 0.55f, 0.52f));
+		Dish->SetMaterial(0, M);
+	}
+	UE_LOG(LogTemp, Display, TEXT("[RADAR] station online @ (%.0f,%.0f) range=%.0fm lock=%.1fs"),
+		GetActorLocation().X / 100.f, GetActorLocation().Y / 100.f, DetectRangeCm / 100.f, LockTimeSec);
+}
+
+AFpvQuadPawn* AFpvRadarStation::FindCandidate() const
+{
+	UWorld* W = GetWorld();
+	if (!W) return nullptr;
+	const FVector Eye = GetActorLocation() + FVector(0.f, 0.f, 300.f);   // 桅杆顶视线
+
+	AFpvQuadPawn* Best = nullptr;
+	float BestDist = DetectRangeCm;
+	int32 Seen = 0;
+	for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)
+	{
+		AFpvQuadPawn* Q = *It;
+		++Seen;
+		if (!Q || Q->IsQuadDestroyed() || !Q->IsAliveFPV_Implementation())
+		{
+			if (!bDiag) UE_LOG(LogTemp, Display, TEXT("[RADAR] scan-diag %s skipped: destroyed/dead"), *GetNameSafe(Q));
+			continue;
+		}
+		const FVector T = Q->GetActorLocation();
+		const float Dist = float((T - GetActorLocation()).Size());
+		if (Dist > BestDist)
+		{
+			if (!bDiag) UE_LOG(LogTemp, Display, TEXT("[RADAR] scan-diag %s out of range: %.0fm"), *Q->GetName(), Dist / 100.f);
+			continue;
+		}
+
+		// LOS (Visibility 通道): 无人机无碰撞体, 射线直接穿过 → "无阻挡"即通视; 命中其它实体则阻塞
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(FpvRadarLos), false, this);
+		Params.AddIgnoredActor(this);
+		if (bLosIgnoreTerrain)
+			for (TActorIterator<AFpvFlightField> FIt(W); FIt; ++FIt) Params.AddIgnoredActor(*FIt);
+		FHitResult Hit;
+		const bool bBlocked = W->LineTraceSingleByChannel(Hit, Eye, T, ECC_Visibility, Params) && Hit.GetActor() != Q;
+		if (!bDiag) UE_LOG(LogTemp, Display, TEXT("[RADAR] scan-diag %s dist=%.0fm los_blocked=%d blocker=%s"),
+			*Q->GetName(), Dist / 100.f, bBlocked ? 1 : 0, bBlocked ? *GetNameSafe(Hit.GetActor()) : TEXT("-"));
+		if (bBlocked) continue;
+
+		Best = Q; BestDist = Dist;
+	}
+	if (!bDiag) { UE_LOG(LogTemp, Display, TEXT("[RADAR] scan-diag quads_seen=%d best=%s"), Seen, *GetNameSafe(Best)); bDiag = true; }
+	return Best;
+}
+
+void AFpvRadarStation::ShareToGuns()
+{
+	UWorld* W = GetWorld();
+	if (!W) return;
+	const FVector Here = GetActorLocation();
+	for (TActorIterator<AFpvAntiAirGun> It(W); It; ++It)
+	{
+		if (float((It->GetActorLocation() - Here).Size()) > 60000.f) continue;   // 预警网半径 600m
+		IFpvAntiAirAware::Execute_NotifyRadarTarget(*It, LockedQuad);
+	}
+}
+
+void AFpvRadarStation::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	UWorld* W = GetWorld();
+	if (!W) return;
+
+	// 转杆匀速 12rpm = 72°/s (死了也继续转半秒无妨, 感知先关)
+	DishAngle = FMath::Fmod(DishAngle + 72.f * Dt, 360.f);
+	if (Dish) Dish->SetRelativeRotation(FRotator(0.f, DishAngle, 0.f));
+
+	// 站体被摧毁 (父类 Kill) → 感知停机
+	if (!IsAliveFPV_Implementation())
+	{
+		if (LockedQuad)
+		{
+			UE_LOG(LogTemp, Display, TEXT("[RADAR] LOST quad=%s (station destroyed)"), *GetNameSafe(LockedQuad));
+			LockedQuad = nullptr;
+			ShareToGuns();   // 撤走预警网共享
+		}
+		return;
+	}
+
+	// 感知节拍 0.25s
+	ScanCooldown -= Dt;
+	if (ScanCooldown > 0.f) return;
+	ScanCooldown = 0.25f;
+
+	AFpvQuadPawn* Cand = FindCandidate();
+	if (LockedQuad)
+	{
+		if (Cand == LockedQuad)
+		{
+			LostTimer = 0.f;
+		}
+		else
+		{
+			LostTimer += 0.25f;
+			if (LostTimer >= LosBreakSec)
+			{
+				UE_LOG(LogTemp, Display, TEXT("[RADAR] LOST quad=%s"), *GetNameSafe(LockedQuad));
+				LockedQuad = nullptr;
+			}
+		}
+	}
+	else
+	{
+		if (Cand)
+		{
+			LockProgress += 0.25f;
+			if (LockProgress >= LockTimeSec)
+			{
+				LockedQuad = Cand;
+				LockProgress = 0.f;
+				LostTimer = 0.f;
+				UE_LOG(LogTemp, Display, TEXT("[RADAR] LOCK quad=%s dist=%.0fm"), *Cand->GetName(),
+					float((Cand->GetActorLocation() - GetActorLocation()).Size()) / 100.f);
+			}
+		}
+		else LockProgress = 0.f;
+	}
+
+	ShareToGuns();
+}

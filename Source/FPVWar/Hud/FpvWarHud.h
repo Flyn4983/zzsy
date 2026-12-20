@@ -1,4 +1,4 @@
-// FPV War — 战争 HUD: 在插件 OSD 之上追加 目标锁定框 / 血条 / 屏幕外指向箭头 / 击杀 feed
+// FPV War — 战争 HUD: 插件 OSD 之上追加 锁定框/血条/箭头/击杀 feed + P4 任务面板/信号条/死亡横幅
 #pragma once
 
 #include "CoreMinimal.h"
@@ -19,11 +19,19 @@ public:
 private:
 	/** GameMode 击杀事件 → feed */
 	UFUNCTION() void HandleKill(FName Kind, int32 ScoreValue);
+	/** P4§4: B 键备机出击 */
+	UFUNCTION() void HandleDeployKey();
+	/** 懒绑定 GameMode (事件 + B 键), 一次性 */
+	void EnsureBound();
 
 	struct FFeedLine { FString Text; float Time = 0.f; };
 	TArray<FFeedLine> Feed;                        // 滚动击杀通知 (最多 3 行)
 	TWeakObjectPtr<AFpvWarGameMode> WarGM;         // 懒绑定 (HUD 可能先生成)
+	bool bInputBound = false;                      // B 键已绑
 
 	void DrawLocks(float Sc);
 	void DrawFeed(float Sc);
+	void DrawMissionPanel(float Sc);   // P4§6: 左上 任务/目标/库存/credits
+	void DrawSignalBar(float Sc);      // P4§6: 右上 链路质量条 (<0.4 红闪 + 噪点提示)
+	void DrawAirframeLostBanner(float Sc);   // P4§6: 死亡瞬间大字横幅
 };
