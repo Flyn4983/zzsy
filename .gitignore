@@ -1,0 +1,19 @@
+# UE 构建产物
+[Bb]inaries/
+[Ii]ntermediate/
+[Ss]aved/
+[Dd]eriveddatacache/
+acceleratedraytracingcache/
+cachedhal/
+*.uprojectlocals
+*.vsconfig
+# IDE
+.vs/
+.idea/
+.vscode/
+*.code-workspace
+# 第三方克隆的大文件资源
+third_party/**/
+!third_party/README.md
+# 平台
+.DS_Store
