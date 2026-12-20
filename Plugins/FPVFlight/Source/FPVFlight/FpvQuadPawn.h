@@ -27,6 +27,9 @@ class UMaterialInstanceDynamic;
 class UTexture2D;
 class AFpvFlightField;
 
+/** 撞击事件: crashed 由 false→true 的瞬间广播一次; ImpactSpeedMps = 撞击瞬间的法向冲击速度 (m/s) */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnQuadCrashed, AFpvQuadPawn*, Quad, float, ImpactSpeedMps);
+
 UCLASS()
 class FPVFLIGHT_API AFpvQuadPawn : public APawn
 {
