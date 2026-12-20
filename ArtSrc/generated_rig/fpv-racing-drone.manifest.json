@@ -1,0 +1,56 @@
+{
+ "source": "fpv-racing-drone.glb",
+ "skeleton": "SK_fpv-racing-drone",
+ "bones": [
+  {
+   "bone": "Rotor_FL",
+   "role": "rotor",
+   "parent": "root",
+   "head": [
+    0.08,
+    -0.082,
+    0.037
+   ]
+  },
+  {
+   "bone": "Rotor_FR",
+   "role": "rotor",
+   "parent": "root",
+   "head": [
+    -0.08,
+    -0.082,
+    0.037
+   ]
+  },
+  {
+   "bone": "Rotor_RL",
+   "role": "rotor",
+   "parent": "root",
+   "head": [
+    0.08,
+    0.082,
+    0.037
+   ]
+  },
+  {
+   "bone": "Rotor_RR",
+   "role": "rotor",
+   "parent": "root",
+   "head": [
+    -0.08,
+    0.082,
+    0.037
+   ]
+  },
+  {
+   "bone": "hull",
+   "role": "hull",
+   "parent": "root",
+   "head": [
+    0,
+    0,
+    0
+   ]
+  }
+ ]
+}

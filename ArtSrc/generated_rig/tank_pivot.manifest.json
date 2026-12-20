@@ -1,0 +1,96 @@
+{
+ "source": "tank_pivot.glb",
+ "skeleton": "SK_tank_pivot",
+ "bones": [
+  {
+   "bone": "Track_L",
+   "role": "track",
+   "parent": "root",
+   "head": [
+    0.0,
+    1.55,
+    0.3
+   ]
+  },
+  {
+   "bone": "Track_R",
+   "role": "track",
+   "parent": "root",
+   "head": [
+    0.0,
+    -1.55,
+    0.3
+   ]
+  },
+  {
+   "bone": "TurretRing",
+   "role": "turret",
+   "parent": "root",
+   "head": [
+    0.0,
+    0.0,
+    1.2
+   ]
+  },
+  {
+   "bone": "Wheel_FL",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    2.2,
+    1.55,
+    0.3
+   ]
+  },
+  {
+   "bone": "Wheel_FR",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    2.2,
+    -1.55,
+    0.3
+   ]
+  },
+  {
+   "bone": "Wheel_RL",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    -2.2,
+    1.55,
+    0.3
+   ]
+  },
+  {
+   "bone": "Wheel_RR",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    -2.2,
+    -1.55,
+    0.3
+   ]
+  },
+  {
+   "bone": "BarrelPivot",
+   "role": "barrel",
+   "parent": "root",
+   "head": [
+    1.35,
+    0.0,
+    0.55
+   ]
+  },
+  {
+   "bone": "hull",
+   "role": "hull",
+   "parent": "root",
+   "head": [
+    0,
+    0,
+    0
+   ]
+  }
+ ]
+}

@@ -1,0 +1,76 @@
+{
+ "source": "mrap-4x4.glb",
+ "skeleton": "SK_mrap-4x4",
+ "bones": [
+  {
+   "bone": "Turret",
+   "role": "turret",
+   "parent": "root",
+   "head": [
+    0.0,
+    0.75,
+    2.773
+   ]
+  },
+  {
+   "bone": "Wheel_BL",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    1.06,
+    1.95,
+    0.583
+   ]
+  },
+  {
+   "bone": "Wheel_BR",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    -1.06,
+    1.95,
+    0.583
+   ]
+  },
+  {
+   "bone": "Wheel_FL",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    1.06,
+    -2.45,
+    0.583
+   ]
+  },
+  {
+   "bone": "Wheel_FR",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    -1.06,
+    -2.45,
+    0.583
+   ]
+  },
+  {
+   "bone": "Gun",
+   "role": "barrel",
+   "parent": "root",
+   "head": [
+    0.0,
+    -0.25,
+    0.803
+   ]
+  },
+  {
+   "bone": "hull",
+   "role": "hull",
+   "parent": "root",
+   "head": [
+    0,
+    0,
+    0
+   ]
+  }
+ ]
+}

@@ -1,0 +1,76 @@
+{
+ "source": "cargo-truck-6x6.glb",
+ "skeleton": "SK_cargo-truck-6x6",
+ "bones": [
+  {
+   "bone": "Wheel_BL",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    1.0,
+    2.75,
+    0.533
+   ]
+  },
+  {
+   "bone": "Wheel_BR",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    -1.0,
+    2.75,
+    0.533
+   ]
+  },
+  {
+   "bone": "Wheel_FL",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    1.0,
+    -2.95,
+    0.533
+   ]
+  },
+  {
+   "bone": "Wheel_FR",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    -1.0,
+    -2.95,
+    0.533
+   ]
+  },
+  {
+   "bone": "Wheel_ML",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    1.0,
+    1.3,
+    0.533
+   ]
+  },
+  {
+   "bone": "Wheel_MR",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    -1.0,
+    1.3,
+    0.533
+   ]
+  },
+  {
+   "bone": "hull",
+   "role": "hull",
+   "parent": "root",
+   "head": [
+    0,
+    0,
+    0
+   ]
+  }
+ ]
+}

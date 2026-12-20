@@ -27,3 +27,9 @@
 ## 未使用但需持续追踪许可
 - Zarevlia-FPV (GPL-3.0) — 仅作设计参考, **零代码复用**, 无需署名但保持隔离
 - klayza/FPVRacer — 无 LICENSE, **零代码复用**
+
+## sim_env 集成批次 (2026-12-21, 见 docs/ASSET_INTEGRATION.md)
+- vinish.dev 军用模型 (CC BY 4.0): `"模型名" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0` — ArtSrc/vendor/vinish/
+- PolyHaven CC0: terrain_biomes PBR / kloofendal HDRI; Kenney Impact Sounds CC0: 爆炸音效; MAX7456 字形 CC0 子集: OSD
+- 数据: © OpenStreetMap contributors (ODbL); USGS 3DEP/GMTED2010/SRTM 地形 courtesy USGS; Esri 影像研究署名
+- AMVLAB mil_cc0 (cc0-assumed, 核实前不上正式关卡); realistic_dq 许可不明已隔离

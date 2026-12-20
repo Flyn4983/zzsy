@@ -1,0 +1,56 @@
+{
+ "source": "quadcopter-drone.glb",
+ "skeleton": "SK_quadcopter-drone",
+ "bones": [
+  {
+   "bone": "Rotor_FL",
+   "role": "rotor",
+   "parent": "root",
+   "head": [
+    0.165,
+    -0.165,
+    0.148
+   ]
+  },
+  {
+   "bone": "Rotor_FR",
+   "role": "rotor",
+   "parent": "root",
+   "head": [
+    -0.165,
+    -0.165,
+    0.148
+   ]
+  },
+  {
+   "bone": "Rotor_RL",
+   "role": "rotor",
+   "parent": "root",
+   "head": [
+    0.165,
+    0.165,
+    0.148
+   ]
+  },
+  {
+   "bone": "Rotor_RR",
+   "role": "rotor",
+   "parent": "root",
+   "head": [
+    -0.165,
+    0.165,
+    0.148
+   ]
+  },
+  {
+   "bone": "hull",
+   "role": "hull",
+   "parent": "root",
+   "head": [
+    0,
+    0,
+    0
+   ]
+  }
+ ]
+}

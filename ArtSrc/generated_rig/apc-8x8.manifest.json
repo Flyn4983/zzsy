@@ -1,0 +1,116 @@
+{
+ "source": "apc-8x8.glb",
+ "skeleton": "SK_apc-8x8",
+ "bones": [
+  {
+   "bone": "Turret",
+   "role": "turret",
+   "parent": "root",
+   "head": [
+    0.0,
+    0.4,
+    2.183
+   ]
+  },
+  {
+   "bone": "Wheel_1L",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    1.18,
+    -2.75,
+    0.563
+   ]
+  },
+  {
+   "bone": "Wheel_1R",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    -1.18,
+    -2.75,
+    0.563
+   ]
+  },
+  {
+   "bone": "Wheel_2L",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    1.18,
+    -1.35,
+    0.563
+   ]
+  },
+  {
+   "bone": "Wheel_2R",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    -1.18,
+    -1.35,
+    0.563
+   ]
+  },
+  {
+   "bone": "Wheel_3L",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    1.18,
+    0.85,
+    0.563
+   ]
+  },
+  {
+   "bone": "Wheel_3R",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    -1.18,
+    0.85,
+    0.563
+   ]
+  },
+  {
+   "bone": "Wheel_4L",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    1.18,
+    2.25,
+    0.563
+   ]
+  },
+  {
+   "bone": "Wheel_4R",
+   "role": "wheel",
+   "parent": "root",
+   "head": [
+    -1.18,
+    2.25,
+    0.563
+   ]
+  },
+  {
+   "bone": "Gun",
+   "role": "barrel",
+   "parent": "root",
+   "head": [
+    0.0,
+    -0.62,
+    0.283
+   ]
+  },
+  {
+   "bone": "hull",
+   "role": "hull",
+   "parent": "root",
+   "head": [
+    0,
+    0,
+    0
+   ]
+  }
+ ]
+}

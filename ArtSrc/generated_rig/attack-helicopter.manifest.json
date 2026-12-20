@@ -1,0 +1,36 @@
+{
+ "source": "attack-helicopter.glb",
+ "skeleton": "SK_attack-helicopter",
+ "bones": [
+  {
+   "bone": "Main_Rotor",
+   "role": "rotor",
+   "parent": "root",
+   "head": [
+    0.0,
+    1.6,
+    3.75
+   ]
+  },
+  {
+   "bone": "Tail_Rotor",
+   "role": "rotor",
+   "parent": "root",
+   "head": [
+    0.22,
+    8.45,
+    3.1
+   ]
+  },
+  {
+   "bone": "hull",
+   "role": "hull",
+   "parent": "root",
+   "head": [
+    0,
+    0,
+    0
+   ]
+  }
+ ]
+}
