@@ -1,0 +1,30 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "FPV Flight",
+	"Description": "Betaflight-style quadcopter flight model (2 kHz fixed-step physics), procedural training field and Betaflight OSD, ported from github.com/OwenTWebb/fpv-sim-unreal (MIT License). Linux-only: the upstream Windows-only gamepad backend and the external streaming-scenery module were removed.",
+	"Category": "Gameplay",
+	"CreatedBy": "Owen Webb (upstream author) / FPVWar",
+	"CreatedByURL": "https://github.com/OwenTWebb/fpv-sim-unreal",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"EnabledByDefault": true,
+	"CanContainContent": false,
+	"IsBetaVersion": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "FPVFlight",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "ProceduralMeshComponent",
+			"Enabled": true
+		}
+	]
+}

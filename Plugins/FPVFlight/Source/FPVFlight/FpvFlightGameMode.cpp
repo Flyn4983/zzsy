@@ -1,0 +1,87 @@
+// Copyright (c) 2026 Owen Webb — github.com/OwenTWebb/fpv-sim-unreal (MIT License)
+// Derived from OwenTWebb/fpv-sim-unreal (MIT), ported for FPVWar 2026-12
+//
+// 上游 AFpvGameMode 移植版: 天空/太阳/天光/雾/体积云/后处理 与训练场生成逻辑保持一致;
+// 删除了实景流式加载分支; 无人机改为 APawn, 由 DefaultPawnClass 生成并占有,
+// 本类只负责生成场地并把场地交给已存在的无人机 (若无人机晚于场地生成, 它会自己再找)。
+#include "FpvFlightGameMode.h"
+#include "FpvHUD.h"
+#include "FpvQuadPawn.h"
+#include "FpvFlightField.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/VolumetricCloudComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/SkyLight.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Engine/PostProcessVolume.h"
+#include "GameFramework/WorldSettings.h"
+#include "GameFramework/PlayerController.h"
+
+AFpvFlightGameMode::AFpvFlightGameMode()
+{
+	DefaultPawnClass = AFpvQuadPawn::StaticClass();   // 引擎生成并占有 → SetupPlayerInputComponent 生效
+	HUDClass = AFpvHUD::StaticClass();
+}
+
+void AFpvFlightGameMode::BeginPlay()
+{
+	Super::BeginPlay();
+	UWorld* W = GetWorld();
+	if (AWorldSettings* WS = W->GetWorldSettings()) WS->bEnableWorldBoundsChecks = false;
+
+	// sun + physical sky + real-time sky light + haze + clouds
+	if (ADirectionalLight* Sun = W->SpawnActor<ADirectionalLight>(FVector(0, 0, 10000), FRotator(-38.f, 35.f, 0.f)))
+	{
+		UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Sun->GetLightComponent());
+		L->SetMobility(EComponentMobility::Movable);
+		L->SetIntensity(9.f);
+		L->SetAtmosphereSunLight(true);
+		L->SetDynamicShadowDistanceMovableLight(30000.f);
+	}
+	W->SpawnActor<ASkyAtmosphere>(FVector::ZeroVector, FRotator::ZeroRotator);
+	if (ASkyLight* Sky = W->SpawnActor<ASkyLight>(FVector::ZeroVector, FRotator::ZeroRotator))
+	{
+		USkyLightComponent* S = Sky->GetLightComponent();
+		S->SetMobility(EComponentMobility::Movable);
+		S->SetRealTimeCapture(true);
+		S->RecaptureSky();
+	}
+	if (AExponentialHeightFog* Fog = W->SpawnActor<AExponentialHeightFog>(FVector::ZeroVector, FRotator::ZeroRotator))
+	{
+		UExponentialHeightFogComponent* F = Fog->GetComponent();
+		F->SetFogDensity(0.0015f); F->SetFogHeightFalloff(0.1f); F->SetStartDistance(5000.f); F->SetFogInscatteringColor(FLinearColor(0.42f, 0.52f, 0.68f));
+	}
+	if (AVolumetricCloud* Clouds = W->SpawnActor<AVolumetricCloud>(FVector::ZeroVector, FRotator::ZeroRotator))
+		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst")))
+			Clouds->FindComponentByClass<UVolumetricCloudComponent>()->SetMaterial(M);
+
+	if (APostProcessVolume* PP = W->SpawnActor<APostProcessVolume>(FVector::ZeroVector, FRotator::ZeroRotator))
+	{
+		PP->bUnbound = true;   // everywhere: a slightly darker, less washed-out look
+		PP->Settings.bOverride_AutoExposureBias = true; PP->Settings.AutoExposureBias = -0.5f;
+	}
+
+	// 程序化训练场, 然后把起飞点交给无人机
+	Field = W->SpawnActor<AFpvFlightField>(FVector::ZeroVector, FRotator::ZeroRotator);
+	Field->Build();
+
+	for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)   // 早于场地生成的无人机 (DefaultPawnClass 可能在 BeginPlay 前已生成)
+		It->ApplyField(Field);
+
+	if (APlayerController* PC = W->GetFirstPlayerController())
+	{
+		PC->bShowMouseCursor = false;
+		PC->SetInputMode(FInputModeGameOnly());
+		PC->ConsoleCommand(TEXT("DisableAllScreenMessages"));
+	}
+	// [FPV-P2 标记] 冒烟测试: 世界+输入就绪确认
+	int32 NumQuads = 0;
+	for (TActorIterator<AFpvQuadPawn> It(W); It; ++It) ++NumQuads;
+	UE_LOG(LogTemp, Display, TEXT("[FPV] GameMode ready: quads=%d pc=%s field=%s"),
+		NumQuads, W->GetFirstPlayerController() ? TEXT("ok") : TEXT("null"), Field ? TEXT("ok") : TEXT("null"));
+}

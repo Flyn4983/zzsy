@@ -30,8 +30,8 @@
 - [x] **P0a 环境确认** (2026-12-20)
 - [x] **P0b 开源调研** ✅ 三线全部完成 → `docs/RESEARCH.md`
 - [x] **P1 工程脚手架** ✅ FPVWarEditor Linux Development **BUILD_EXIT=0** (2026-12-20)
-- [ ] **P2 飞行MVP** 🔄 进行中：fixer 正把 MIT 飞控核心移植为 `Plugins/FPVFlight`（QuadSim 2kHz + 程序化训练场 + BF风格OSD + 键盘输入 Pawn + 无头物理harness）
-- [ ] **P3 爆炸与目标**（撞击→Niagara爆炸+径向伤害、可破坏目标、锁定 UI）
+- [ ] **P2 飞行MVP** ✅ 无头验收全绿(2026-12-21)：FPVFlight插件(MIT QuadSim移植)+键盘输入+程序化训练场+BF风格OSD，冒烟 quads=1/pc=ok/field=ok/0警告/无Fatal；harness实测：悬停油门28%、推重比8.4、600°/s响应t90≈30ms、俯冲138km/h、30m坠落触发解锁断开、turtle 0.33s翻正。**剩人工试飞确认手感**
+- [ ] **P3 爆炸目标** 🔄 开始（IFpvDamageable 已就位）：撞击→Niagara爆炸+径向伤害、可破坏目标、锁定 UI
 - [ ] **P4 防空 AI + 任务循环 + 库存经济**
 - [ ] **P5 写实打磨**（City Sample 战场、资产、音频、性能）
 
@@ -45,4 +45,11 @@
 
 ### 2026-12-20 — P2 启动
 - 派出 fixer 移植 FPVFlight 插件（验收：g++ harness 悬停稳定 + FPVWarEditor BUILD_EXIT=0 + 无 Radio/Cesium 残留）。
+
+### 2026-12-21 — P2 无头验收通过
+- fixer 交付 `Plugins/FPVFlight`(12源文件+MIT许可): QuadSim.h 逐字节保留; AFpvQuadPawn(APawn化,原生键位: W/S油门 R解锁 G翻正 V相机 H杆量); 程序化训练场; BF OSD。复核产物: 禁用词0命中, harness 亲跑通过(悬停/坠毁/turtle/电池模型数值全 sane)。
+- 我完成启动接线: MainLevel.umap(python commandlet 生成) + GlobalDefaultGameMode=FPVFlight.FpvFlightGameMode; DefaultGame.ini 非法枚举 PP_Development 已删(5.9 报 LoadConfig 错)。
+- 踩坑: ①UnrealEditor-Cmd 不继承 cwd → uproject 必须绝对路径 ②python 里 EditorAssetLibrary 是静态类不是子系统 ③ISM Static 挂 Movable Root 刷1001警告 → 场 Root 改 Static。
+- 冒烟(final): BUILD_EXIT=0 + "[FPV] GameMode ready: quads=1 pc=ok field=ok" + 无Fatal。
+- 人工试飞命令见下条汇报; 手感调参入口: Saved/fpv_settings.json + Pawn UPROPERTY。
 

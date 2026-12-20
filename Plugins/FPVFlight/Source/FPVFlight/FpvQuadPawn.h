@@ -1,0 +1,160 @@
+// Copyright (c) 2026 Owen Webb — github.com/OwenTWebb/fpv-sim-unreal (MIT License)
+// Derived from OwenTWebb/fpv-sim-unreal (MIT), ported for FPVWar 2026-12
+//
+// The quad: runs QuadSim at a fixed physics rate inside Tick, collides against the level with line traces,
+// draws a 5" freestyle quad (with modelled props that blur when they spin) and carries the FPV / chase /
+// line-of-sight cameras.
+//
+// 移植说明 (相对上游 FpvQuad.h/.cpp):
+//   - AActor -> APawn: 这样才能被 PlayerController 占有 (Possess) 并走 SetupPlayerInputComponent 输入流程。
+//   - 删除: 上游仅 Windows 可用的遥控器输入类 / 外部实景流式加载类及其 Places / TileDetail 辅助类型,
+//           以及游戏内设置菜单 FFpvMenuItem 与其绘制与交互。
+//   - 保留: 设置浮点字段 (CamUptiltDeg / CamFovDeg / PhysicsHz / DragScale / bPropsInView) 与 fpv_settings.json 读写,
+//           关键项标 UPROPERTY(EditAnywhere) 供关卡蓝图/细节面板调整。
+//   - 新增: 纯原始输入 (不依赖 Enhanced Input 资产): W/S 油门渐变, A/D 横滚, 鼠标 Y 或方向键 俯仰 (FPV 反向),
+//           Q/E 或鼠标 X 偏航角速率, 三个速率轴带死区 + 指数曲线; R 解锁/上锁, G 翻正复位。
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Pawn.h"
+#include "QuadSim.h"
+#include "FpvQuadPawn.generated.h"
+
+class UCameraComponent;
+class UStaticMeshComponent;
+class UProceduralMeshComponent;
+class UMaterialInstanceDynamic;
+class UTexture2D;
+class AFpvFlightField;
+
+UCLASS()
+class FPVFLIGHT_API AFpvQuadPawn : public APawn
+{
+	GENERATED_BODY()
+
+public:
+	AFpvQuadPawn();
+
+	// ---- 物理内核与输入 (HUD 直接读取遥测)
+	fpv::QuadSim Sim;
+	fpv::Inputs In;
+
+	// ---- 可调设置 (运行时 + fpv_settings.json, 菜单删除后仍保留 JSON 持久化便于调参)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Camera", meta = (ClampMin = "0.0", ClampMax = "70.0"))
+	double CamUptiltDeg = 25;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Camera", meta = (ClampMin = "60.0", ClampMax = "170.0"))
+	double CamFovDeg = 120;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Camera")
+	bool bPropsInView = true;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Physics", meta = (ClampMin = "500.0", ClampMax = "8000.0"))
+	double PhysicsHz = 2000;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Physics", meta = (ClampMin = "0.2", ClampMax = "4.0"))
+	double DragScale = 1;
+
+	// ---- 键盘/鼠标 (原始输入) 手感参数
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Input", meta = (ClampMin = "0.05", ClampMax = "4.0"))
+	float ThrottleRate = 0.8f;        // 油门每秒变化量 (按住 W/S)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Input", meta = (ClampMin = "0.05", ClampMax = "1.0"))
+	float KeyRate = 1.0f;             // 键盘方向键的满舵量
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Input", meta = (ClampMin = "0.0005", ClampMax = "0.05"))
+	float MouseGain = 0.0055f;        // 鼠标每像素 -> 虚拟杆量
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Input", meta = (ClampMin = "0.0", ClampMax = "20.0"))
+	float MouseRecenter = 4.0f;       // 鼠标停住后虚拟杆回中速度 (每秒)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Input", meta = (ClampMin = "0.0", ClampMax = "0.9"))
+	float StickExpo = 0.35f;          // 速率轴预曲线 (指数) 强度; 注意 QuadSim 内还有 Betaflight 自己的 expo
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Input", meta = (ClampMin = "0.0", ClampMax = "0.5"))
+	float Deadband = 0.05f;           // 速率轴死区
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Input")
+	bool bMouseEnabled = true;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Input")
+	bool bInvertMousePitch = false;   // 若运行时感觉俯仰反向, 打开这个
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Input")
+	bool bInvertMouseYaw = false;
+
+	// ---- 场地 (程序化训练场); GameMode 生成后调用 ApplyField(), 若本 Pawn 先生成则自行查找
+	UPROPERTY(BlueprintReadOnly, Category = "FPV|World") TObjectPtr<AFpvFlightField> Field;
+	void ApplyField(AFpvFlightField* InField);
+
+	enum ECam { CamFpv, CamChase, CamLos, NumCams };
+	int32 CamMode = CamFpv;
+
+	// ---- OSD 遥测
+	bool bShowSticks = true;
+	bool bCleanView = false;          // O: 录制模式, 无 OSD
+	double AirStartM = 0;             // 空中起步高度 (插件版通常为 0, HUD 用于算相对高度)
+	double FlightTime = 0;            // 解锁后飞行时间 s
+	float Fps = 0, PhysMs = 0;
+	FString Notice; double NoticeTime = -100;
+	FString SettingsPath;
+	FVector StartCm = FVector::ZeroVector; float StartYawDeg = 0.f;
+
+	void ResetToStart();
+	/** G 键: 翻正复位 —— 原地重新居中(水平姿态, 保留机头朝向)+ 短暂静止, 便于从翻车/挂树中恢复 */
+	void FlipReset();
+	void LoadSettings();
+	void SaveSettings();
+	void ResetSettings();
+	/** Re-derives everything that depends on the editable settings (inertia from mass, camera, prop visibility, ...). */
+	void ApplySettings();
+
+	bool IsFlying() const { return Sim.armed; }
+	bool IsCrashed() const { return Sim.crashed; }
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	/** 原始按键/轴绑定 (无 Enhanced Input 资产): 鼠标轴 + 离散按键; 需要"按住"状态的键在 Tick 里轮询 */
+	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+
+private:
+	// ---- 输入
+	void OnMouseYawAxis(float V);       // 鼠标 X -> 偏航虚拟杆
+	void OnMousePitchAxis(float V);     // 鼠标 Y -> 俯仰虚拟杆
+	void ToggleArm();
+	void CycleCamera();
+	void ToggleTurtle();
+	void ToggleSticks();
+	void ToggleCleanView();
+	void ReloadSettingsKey();
+	void SaveSettingsKey();
+	void UpdateInputs(float Dt);
+	/** 死区 + 指数曲线 (三个速率轴共用) */
+	float ShapeStick(float S) const;
+
+	void ApplyPose();
+	void UpdateProps(float Dt);
+	void UpdateCameras(float Dt);
+	void Say(const FString& S);
+	void BuildModel();
+	UStaticMeshComponent* Part(UStaticMesh* Mesh, const FVector& LocCm, const FRotator& Rot, const FVector& SizeCm, const FLinearColor& Color, float MeshSizeCm = 100.f);
+	AFpvFlightField* FindField() const;
+
+	UPROPERTY() TObjectPtr<USceneComponent> Root;
+	UPROPERTY() TObjectPtr<USceneComponent> Body;
+	UPROPERTY() TObjectPtr<UCameraComponent> FpvCam;
+	UPROPERTY() TObjectPtr<UCameraComponent> ChaseCam;
+	UPROPERTY() TObjectPtr<UCameraComponent> LosCam;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> CamBlock;
+	UPROPERTY() TObjectPtr<UTexture2D> BlurTex;
+
+	struct FProp
+	{
+		USceneComponent* Spin = nullptr;              // rotates about the motor axis
+		UProceduralMeshComponent* Blades = nullptr;   // the real blade shape: seen when stopped
+		UProceduralMeshComponent* Disc = nullptr;     // translucent blur: seen when spinning
+		UMaterialInstanceDynamic* DiscMat = nullptr;
+		double Angle = 0;
+	};
+	FProp Props[4];
+	UPROPERTY() TArray<TObjectPtr<UObject>> Keep;   // keeps the prop components / materials referenced
+
+	double Accum = 0;
+	float KbThrottle = 0;
+	FVector2D MouseStick = FVector2D::ZeroVector;   // 鼠标虚拟摇杆 (x=偏航, y=俯仰), -1..1
+	double LastMouseMove = -100;
+	float SettleTime = 0;                           // > 0: 翻正复位后的短暂静止 (冻结速度让接触稳定)
+	bool bTurtleKey = false;                        // T 切换 turtle 模式 (对应上游遥控器上的 turtle 开关)
+	bool bWaitingForField = false;                  // 场地还没生成: 冻结物理
+	FVector ChasePos = FVector::ZeroVector;
+	bool bTestFlight = false; double TestTime = 0;
+};
