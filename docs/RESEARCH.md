@@ -65,8 +65,31 @@
 ### HUD 字体 (全部 OFL)
 - DSEG(数字段码 github keshikan/DSEG) + Saira Stencil One / Allerta Stencil(军用模板字) + VT323(弱信号终端字)
 
-## A线 — 飞控物理 (⏳进行中)
-待 ses_d6c0353ecffeQ41kpwHqjGeJJx 返回。已知线索：donify(MIT)、fpv-sim-unreal(MIT)、AirSim(归档)、PX4 SITL。
+## A线 — 飞控物理 (已完成 ✅ 2026-12-20)
+
+### 最终裁决: 自研壳 + vendor MIT 核心，绝不用 AirSim 系做玩家机
+| 排名 | 仓库 | 许可证 | 结论 |
+|---|---|---|---|
+| 🥇 | `OwenTWebb/fpv-sim-unreal` (UE5.8, 纯C++, ~2.4k LOC, 2026-11) | MIT | **直接 vendor**：`Source/FpvSim/QuadSim.h`(375行, 引擎无关, Betaflight手感) + 电池/接触/速率环核心 |
+| 🥈 | `Indr1d-C0ld/Zarevlia-FPV` (UE5.6, "开源版FPV War") | GPL-3.0(+UE链接例外, 会传染) | **概念移植禁止拷码**：地效/温变电池/部位损伤/自杀战斗部解锁/数据链电子战/任务简报 |
+| 🥉 | `klayza/FPVRacer` (UE5.9! 1kHz飞控+模拟FPV缺陷+OSD+物理单测) | **无LICENSE** | 仅参考；可请作者补MIT |
+| 4 | `Evols/DroneSimulator` (UE5插件) | GPL-3.0 | BEMT旋翼气动表管线概念参考 |
+| 5 | `iamaisim/ProjectAirSim` (AirSim官方后继, MIT) | MIT | **上架备用**：NPC军用机/雷达传感器仿真用 |
+| - | AirSim(MIT,4.27归档)/Colosseum(归档)/Cosys-AirSim(MIT,5.8)/flight_forge(BSD-3) | — | 历史/架构参考 |
+
+### 已到手的核心公式 (OwenTWebb QuadSim, MIT, 将 vendor)
+- 旋翼: `T_i = maxT·w·(w − vAx/62)` (入流修正ω²; maxT=13.5N/电机 5" 三叶 6S 0.65kg)
+- 偏航反扭含旋翼加速踢尾: `Tz=−s·0.012·T − s·I_rotor·dω/dt·...`; 电机滞后 τ↑22ms/τ↓30ms, 怠速5.5%
+- 阻力: 逐轴二次 `−diag(CdA)·v·½ρ|v|` (0.009/0.0115/0.032 m²) + 线性H力 + 角阻尼 + propwash噪声
+- 刚体: 半隐式Euler **2kHz定步长**, 四元数姿态, 对角惯量(0.0018/0.0020/0.0034 kg·m²)
+- 接触(kamikaze关键): 8角+中心扫掠 trace, `>11m/s → crashed 解除保险`
+- 电池: 诱导功率 `P=ΣT^1.5/√(2ρA)`, η=0.40, OCV(SoC)多项式, V=OCV−I·0.018Ω → vSag 反馈推力
+- 控制: Betaflight克隆速率PID(D-on-gyro LPF90Hz+FF,  gyro LPF120Hz, I-clamp)+rpm空间混控+airmode
+- 待扩展: 旋翼陀螺进动项、地效(Zarevlia概念)、温变电池
+
+### 红线
+无LICENSE仓库(FPVRacer/Mastn1kth/drone-sim)=禁拷; GPL系(Zarevlia/Evols/Betaflight/Hackflight)=仅概念。
+
 
 ## 五件套"零成本起步包" (C线报告原结论)
 城市=City Sample+Quixel瓦砾/战壕; 机型=CC-BY TB2/Shahed/Orlan+Fab军用四轴; 装甲=Kokten包+BMD-4; 特效=DeepBlues+VDB+CRT+DynamicLens; 声音=Sonniss GDC2026+CC0转子/爆炸; 字体=DSEG+Saira Stencil。
