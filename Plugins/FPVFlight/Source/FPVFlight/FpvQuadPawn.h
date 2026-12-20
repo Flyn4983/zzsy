@@ -102,6 +102,11 @@ public:
 
 	bool IsFlying() const { return Sim.armed; }
 	bool IsCrashed() const { return Sim.crashed; }
+	/** 当前速度 (m/s), 读物理内核 */
+	float GetSpeedMps() const { return float(fpv::Len(Sim.vel)); }
+
+	/** 撞击事件 (crashed false→true 转变瞬间广播一次): 战斗系统用它触发起爆 */
+	UPROPERTY(BlueprintAssignable, Category = "FPV|Combat") FOnQuadCrashed OnCrashed;
 
 protected:
 	virtual void BeginPlay() override;
@@ -158,6 +163,7 @@ private:
 	float SettleTime = 0;                           // > 0: 翻正复位后的短暂静止 (冻结速度让接触稳定)
 	bool bTurtleKey = false;                        // T 切换 turtle 模式 (对应上游遥控器上的 turtle 开关)
 	bool bWaitingForField = false;                  // 场地还没生成: 冻结物理
+	bool bCrashReported = false;                    // 本次 crashed 已广播过 OnCrashed (复位后重新允许)
 	FVector ChasePos = FVector::ZeroVector;
 	bool bTestFlight = false; double TestTime = 0;
 };

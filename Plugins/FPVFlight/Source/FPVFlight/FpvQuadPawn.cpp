@@ -543,6 +543,13 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 	}
 	PhysMs = FMath::Lerp(PhysMs, float((FPlatformTime::Seconds() - T0) * 1e3), 0.05f);
 	if (Sim.crashed && !bWasCrashed) Say(FString::Printf(TEXT("CRASH  撞击 %.0f km/h — 按 R 上锁再解锁, G 复位"), Sim.crashImpact * 3.6));
+	// P3: crashed false→true 转变时向战斗系统广播一次 (撞击瞬间速度 = crashImpact), 每次坠毁只报一次
+	if (Sim.crashed && !bCrashReported)
+	{
+		bCrashReported = true;
+		OnCrashed.Broadcast(this, float(Sim.crashImpact));
+	}
+	if (!Sim.crashed) bCrashReported = false;   // 复位/上锁清除 crashed 后允许下一次广播
 	if (Sim.armed) FlightTime += Dt;
 	if (Sim.pos.z < FromUe(StartCm).z - 200.0) ResetToStart();   // fell out of the world
 	UpdateProps(Dt);
