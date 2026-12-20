@@ -31,8 +31,8 @@
 - [x] **P0b 开源调研** ✅ 三线全部完成 → `docs/RESEARCH.md`
 - [x] **P1 工程脚手架** ✅ FPVWarEditor Linux Development **BUILD_EXIT=0** (2026-12-20)
 - [ ] **P2 飞行MVP** ✅ 无头验收全绿(2026-12-21)：FPVFlight插件(MIT QuadSim移植)+键盘输入+程序化训练场+BF风格OSD，冒烟 quads=1/pc=ok/field=ok/0警告/无Fatal；harness实测：悬停油门28%、推重比8.4、600°/s响应t90≈30ms、俯冲138km/h、30m坠落触发解锁断开、turtle 0.33s翻正。**剩人工试飞确认手感**
-- [ ] **P3 爆炸目标** 🔄 开始（IFpvDamageable 已就位）：撞击→Niagara爆炸+径向伤害、可破坏目标、锁定 UI
-- [ ] **P4 防空 AI + 任务循环 + 库存经济**
+- [ ] **P3 爆炸目标** ✅ 复核通过(2026-12-21)：UFpvDetonationComponent(灰盒兜底光+破片+径向衰减伤害+冲量) / AFpvTargetActor(部位kind+自爆+OnTargetDestroyed) / AFpvWarGameMode(4目标+自杀战斗部600伤/10m半径+计分) / AFpvWarHud(四角锁定框+边缘箭头+击杀feed)。冒烟: WAR:targets=4, DETONATE测试 hp=100 精确, 无Fatal
+- [ ] **P4 防空AI+任务+经济** 🔄 规格 `docs/P4_SPEC.md`（含伤害类型下沉到插件的前置重构），即将派 fixer
 - [ ] **P5 写实打磨**（City Sample 战场、资产、音频、性能）
 
 ## 4. 阶段日志

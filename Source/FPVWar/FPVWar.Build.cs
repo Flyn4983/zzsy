@@ -1,4 +1,5 @@
 // FPV War 游戏模块依赖声明
+using System.IO;
 using UnrealBuildTool;
 
 public class FPVWar : ModuleRules
@@ -18,8 +19,12 @@ public class FPVWar : ModuleRules
 			"GameplayAbilities",
 			"GameplayTags",
 			"GameplayTasks",
-			"Niagara"
+			"Niagara",
+			"FPVFlight"                // P3: 继承 AFpvFlightGameMode/AFpvHUD/AFpvQuadPawn (插件模块)
 		});
+
+		// FPVFlight 插件模块头文件 (插件源码未分 Public/ 目录, 需显式加入搜索路径)
+		PublicIncludePaths.Add(Path.GetFullPath(Path.Combine(ModuleDirectory, "..", "..", "Plugins", "FPVFlight", "Source", "FPVFlight")));
 
 		// 私有依赖: UI (Slate) — HUD/OSD 系统
 		PrivateDependencyModuleNames.AddRange(new string[]
