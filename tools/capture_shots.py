@@ -156,13 +156,15 @@ class ShotPipeline:
 
     # ── tick ──
     def _schedule(self):
+        # P5-b: 新材质 shader 首帧现编需数十秒 → 全时间线后移, 首图 t=35s 等编译落定
+        # (此前 t=2s 抢拍 = WGM 棋盘/DefaultMaterial 灰面回退态; 顺带 FlyHold 已爬至 15m)
         self.tasks = [
-            (2.0, "spawn_view", lambda: self._shoot("spawn_view")),
-            (4.0, "cam_ovh",    self._cam_ovh),
-            (4.6, "shot_ovh",   lambda: self._shoot("overhead45")),
-            (6.5, "cam_gun",    self._cam_gun),
-            (7.2, "shot_gun",   lambda: self._shoot("aaa_close")),
-            (9.0, "quit",       self._quit),
+            (35.0, "spawn_view", lambda: self._shoot("spawn_view")),
+            (40.0, "cam_ovh",    self._cam_ovh),
+            (41.0, "shot_ovh",   lambda: self._shoot("overhead45")),
+            (44.0, "cam_gun",    self._cam_gun),
+            (45.0, "shot_gun",   lambda: self._shoot("aaa_close")),
+            (50.0, "quit",       self._quit),
         ]
 
     def on_tick(self, dt):
