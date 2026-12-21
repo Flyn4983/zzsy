@@ -35,3 +35,11 @@
 - AMVLAB mil_cc0 (cc0-assumed, 核实前不上正式关卡); realistic_dq 许可不明已隔离
 - articulated/tank_pivot.glb — **uavsim 自研程序装配**（同法务实体内部复用，无第三方许可， provenance 记录于此）
 - 自建 Blender 程序化套件 (ArtSrc/generated*, tools/) 与自建迷彩材质: 本仓库原创, 无第三方义务
+
+## P5-b 地表写实资产 (2026-12-21)
+| 资产 | 来源 | 许可证 | 用途 |
+|---|---|---|---|
+| farm_soil 2K PBR 全套 (7图) | Poly Haven dl.polyhaven.org | CC0-1.0 | M_Ground_Farm → CityBattle 背景地 |
+| grass_ground 2K PBR 全套 (7图) | Poly Haven | CC0-1.0 | M_Ground_Grass → CityBattle 城面 + MountainBattle landscape×64 |
+| dirt 2K PBR 全套 (7图) | Poly Haven | CC0-1.0 | M_Ground_Dirt → 备用 (泥路) |
+| 下载模式 | api.polyhaven.com/files/{id} → dl 直链, 无 token | — | tools/make_pbr_ground.py 幂等导入 |
