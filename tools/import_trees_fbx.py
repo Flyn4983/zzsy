@@ -1,12 +1,12 @@
 # P5-c 真树 v2: Poly Haven FBX 1k (带 twig_alpha PNG, gltf 1k 缺 alpha 的官方缺陷绕行)
 # fir_tree_01/pine_tree_01/searsia_lucida/shrub_01/pine_sapling_small → /Game/Art/Trees2
 # 导入后普查: StaticMesh bounds/tris + 材质 blend_mode/双面/opacity mask 是否被 FBX 自动接上。
-import unreal
+import unreal, os
 
 W = unreal.log_warning
-SRC = "/tmp/opencode/trees_fbx"
+SRC = os.path.expanduser("~/fpv-assets/trees_fbx")
 DST = "/Game/Art/Trees2"
-AIDS = ("fir_tree_01", "pine_tree_01", "searsia_lucida", "shrub_01", "pine_sapling_small")
+AIDS = ("fir_tree_01", "pine_tree_01", "searsia_lucida", "shrub_01")
 
 for aid in AIDS:
     src = f"{SRC}/{aid}/{aid}_1k.fbx"
