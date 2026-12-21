@@ -168,14 +168,16 @@ void UFpvPartsDriver::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 		switch (B.Role)
 		{
 		case EPfvPartRole::Rotor:
-			Rot = FRotator(0.0, 0.0, FMath::RadiansToDegrees(RotorAngleRad));  // 绕组件 +Z (ASSET_INTEGRATION §2 约定)
+			// 绕组件 +Z = FRotator 的 Yaw 槽 (B3 原写第三槽=绕X Roll, 与注释相悖; B4 角度日志暴露后修正)
+			Rot = FRotator(0.0, FMath::RadiansToDegrees(RotorAngleRad), 0.0);
 			break;
 		case EPfvPartRole::Wheel:
 			// 轮速 = 速度/半径 (rad) → 绕 +Y 滚动: 正 pitch 使轮顶前移 = 前进方向
 			Rot = FRotator(FMath::RadiansToDegrees(TravelCm / FMath::Max(static_cast<double>(B.RadiusCm), 1.0)), 0.0, 0.0);
 			break;
 		case EPfvPartRole::Turret:
-			Rot = FRotator(0.0, 0.0, FMath::RadiansToDegrees(TurretYawRad));
+			// 炮塔偏航绕组件 +Z = Yaw 槽 (同 Rotor, B3 槽位笔误修正; barrel 分支的 yaw 槽本来就对)
+			Rot = FRotator(0.0, FMath::RadiansToDegrees(TurretYawRad), 0.0);
 			break;
 		case EPfvPartRole::Barrel:
 			// tank 的 BarrelPivot 不是 turret 子骨 (manifest 里两骨都挂 root) → 绝对旋转必须自带 yaw:

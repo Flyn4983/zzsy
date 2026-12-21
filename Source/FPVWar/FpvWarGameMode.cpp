@@ -9,9 +9,11 @@
 #include "FpvQuadPawn.h"
 #include "FpvFlightField.h"
 #include "EngineUtils.h"
+#include "Engine/SkeletalMesh.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
+#include "UObject/SoftObjectPath.h"
 
 namespace
 {
@@ -111,6 +113,19 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 	const FVector Center = Field ? Field->GetActorLocation() : FVector::ZeroVector;
 	Targets.Reset();
 
+	// ---- B4 部件冒烟接线: FPV_TEST_PARTS=1 时给首个装甲目标挂 tank_pivot 分体骨骼.
+	// 资产只能运行期软引用加载 (开关在运行期, ConstructorHelpers::FObjectFinder 不适用);
+	// UE5.9 漂移注: FSoftObjectPath 已无 LoadSynchronous() (仅 FSoftObjectPtr 保留), 路径版用 TryLoad().
+	USkeletalMesh* RigMesh = nullptr;
+	if (!FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_PARTS")).IsEmpty())
+	{
+		RigMesh = Cast<USkeletalMesh>(
+			FSoftObjectPath(TEXT("/Game/Art/FPVWarRig/tank_pivot.tank_pivot")).TryLoad());
+		if (!RigMesh)
+			UE_LOG(LogTemp, Warning, TEXT("[PARTS] tank_pivot 资产加载失败 (/Game/Art/FPVWarRig/tank_pivot)"));
+	}
+	int32 PartsApplied = 0;
+
 	// ---- 装甲目标: 半径 150~300m 圆环随机方位 (P3 原逻辑), kind=armor
 	for (int32 i = 0; i < Def.Armor; ++i)
 	{
@@ -125,6 +140,31 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 			nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
 		if (!T) continue;
 		T->TargetKind = TEXT("armor");
+
+		// 只挂 1 辆坦克 (扫描演示与 [PARTS] 角度断言定时器都在 TargetActor 内按同一开关自启)
+		if (RigMesh && PartsApplied == 0)
+		{
+			// 骨骼名取 ArtSrc/generated_rig/tank_pivot.manifest.json 真名 (任务书写的 "Turret" 实际是
+			// TurretRing); 轮滚动半径按 manifest 轮位取整 50cm; Track_L/R(track, UV 层不转骨) 与 hull 不绑
+			TArray<FPtrPartBinding> Bindings;
+			auto AddBinding = [&Bindings](EPfvPartRole Role, const TCHAR* Bone, float RadiusCm = 35.f)
+			{
+				FPtrPartBinding B;
+				B.Role = Role;
+				B.BoneName = FName(Bone);
+				B.RadiusCm = RadiusCm;
+				Bindings.Add(B);
+			};
+			AddBinding(EPfvPartRole::Turret, TEXT("TurretRing"));
+			AddBinding(EPfvPartRole::Barrel, TEXT("BarrelPivot"));
+			AddBinding(EPfvPartRole::Wheel, TEXT("Wheel_FL"), 50.f);
+			AddBinding(EPfvPartRole::Wheel, TEXT("Wheel_FR"), 50.f);
+			AddBinding(EPfvPartRole::Wheel, TEXT("Wheel_RL"), 50.f);
+			AddBinding(EPfvPartRole::Wheel, TEXT("Wheel_RR"), 50.f);
+			T->SetupParts(RigMesh, MoveTemp(Bindings));   // 延迟生成期接线: 早于 BeginPlay, Tick/定时器由其内部处理
+			++PartsApplied;
+		}
+
 		UGameplayStatics::FinishSpawningActor(T, Xf);
 		T->OnTargetDestroyed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleTargetDestroyed);
 		Targets.Add(T);
