@@ -54,7 +54,7 @@ void AFpvFlightGameMode::BeginPlay()
 	if (AExponentialHeightFog* Fog = W->SpawnActor<AExponentialHeightFog>(FVector::ZeroVector, FRotator::ZeroRotator))
 	{
 		UExponentialHeightFogComponent* F = Fog->GetComponent();
-		F->SetFogDensity(0.0009f); F->SetFogHeightFalloff(0.1f); F->SetStartDistance(10000.f); F->SetFogInscatteringColor(FLinearColor(0.56f, 0.66f, 0.82f));   // P5-b: 减淡+偏天蓝, 治远景灰蓝平涂
+		F->SetFogDensity(0.000007f); F->SetFogHeightFalloff(0.12f); F->SetStartDistance(0.f); F->SetFogInscatteringColor(FLinearColor(0.55f, 0.68f, 0.86f));   // P5-b: 战场实拍实锤 0.0009/cm=25m吃光地面, 降到 7e-6 让 350m 交战视距透明, 远淡出交给 SkyAtmosphere
 	}
 	if (AVolumetricCloud* Clouds = W->SpawnActor<AVolumetricCloud>(FVector::ZeroVector, FRotator::ZeroRotator))
 		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst")))
