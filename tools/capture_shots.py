@@ -25,7 +25,11 @@ RES = "1920x1080"
 
 # ── 与 Source/FPVWar/FpvWarGameMode.cpp SelectDeploySet() 同步的坐标表 (cm) ──
 DEPLOY = {
-    "CityBattle":     {"center": unreal.Vector(4200., -17500., 0.), "yaw": 97.2},
+    # 机位真值来自 tools/capture_shots.py 配套探针(dump CityBattle bounds): 建筑 actor 根全塌原点、
+    # 几何在 mesh 偏移里; 天际线在南(y≈-581 有 155m 塔), 最密簇在北(26,838)。旧机位朝东拍空地。
+    "CityBattle":     {"center": unreal.Vector(4200., -17500., 0.), "yaw": 97.2,
+                       "ovh": (unreal.Vector(4200., -17500., 12000.), unreal.Rotator(pitch=-18., yaw=-90.)),
+                       "gun": (unreal.Vector(0., -1500., 300.),  unreal.Rotator(pitch=-3., yaw=90.))},
     "MountainBattle": {"center": unreal.Vector(0., 0., 0.),         "yaw": -49.4},
     "MainLevel":      {"center": unreal.Vector(0., 0., 0.),         "yaw": 0.},
 }
@@ -120,10 +124,14 @@ class ShotPipeline:
         if not cam:
             W("机位2 失败: 无相机分量"); return
         c = next((v for k, v in DEPLOY.items() if k in self.map), DEPLOY["MainLevel"])
-        loc = unreal.Vector(c["center"].x, c["center"].y, c["center"].z + 4000.)
-        self.forced = (loc, unreal.Rotator(-45., c["yaw"], 0.))
+        if "ovh" in c:
+            loc, rot = c["ovh"]
+        else:
+            loc = unreal.Vector(c["center"].x, c["center"].y, c["center"].z + 4000.)
+            rot = unreal.Rotator(pitch=-45., yaw=c["yaw"])
+        self.forced = (loc, rot)
         self._cam_set(cam)
-        W(f"机位2: 环带上方40m ({loc.x/100:.0f},{loc.y/100:.0f},{loc.z/100:.0f})m pitch=-45")
+        W(f"机位2: ({loc.x/100:.0f},{loc.y/100:.0f},{loc.z/100:.0f})m pitch={rot.pitch:.0f} yaw={rot.yaw:.0f}")
 
     def _cam_gun(self):
         w, pawn = self._pawn()
@@ -132,10 +140,12 @@ class ShotPipeline:
         if not cam or not gun:
             W("机位3 失败: 无相机或场景无 FpvAntiAirGun"); return
         g = gun.get_actor_location()
-        self.forced = (unreal.Vector(g.x - 1200., g.y, g.z + 250.),
-                       unreal.Rotator(-12., 0., 0.))
+        c = next((v for k, v in DEPLOY.items() if k in self.map), DEPLOY["MainLevel"])
+        off, rot = c.get("gun", (unreal.Vector(-1200., 0., 250.), unreal.Rotator(pitch=-12., yaw=0.)))
+        self.forced = (unreal.Vector(g.x + off.x, g.y + off.y, g.z + off.z), rot)
         self._cam_set(cam)
-        W(f"机位3: 高炮@({g.x/100:.0f},{g.y/100:.0f},{g.z/100:.0f})m 相机其-X 12m")
+        W(f"机位3: 高炮@({g.x/100:.0f},{g.y/100:.0f},{g.z/100:.0f})m "
+          f"偏移({off.x/100:.0f},{off.y/100:.0f},{off.z/100:.0f})m pitch={rot.pitch:.0f} yaw={rot.yaw:.0f}")
 
     def _quit(self):
         if self.pendings:
