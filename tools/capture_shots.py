@@ -166,6 +166,8 @@ class ShotPipeline:
             (45.0, "shot_gun",   lambda: self._shoot("aaa_close")),
             (50.0, "quit",       self._quit),
         ]
+        if os.environ.get("FPV_SHOTPROBE") == "1":   # 只普查不出图 (nullrhi 可跑)
+            self.tasks = [(1.5, "probe", self._probe), (8.0, "quit", self._quit)]
 
     def on_tick(self, dt):
         # 休眠/卡顿跳变防御: 引擎 _dt 异常大 → 重新锚定时间轴, 顺延全部任务
@@ -223,6 +225,50 @@ class ShotPipeline:
                 fn()
             except Exception:
                 W(f"任务 {tag} 异常:\n" + traceback.format_exc())
+
+    def _probe(self):
+        # FPV_SHOTPROBE=1: 运行时世界普查 (紫盘/灰面元凶定位)
+        w, pawn = self._pawn()
+        got = unreal.GameplayStatics.get_all_actors_of_class(w, unreal.Actor)
+        for a in (got[1] if isinstance(got, tuple) else got):
+            cn = a.get_class().get_name()
+            try:
+                org, ext = a.get_actor_bounds(False)
+                big = ext and max(abs(ext.x), abs(ext.y), abs(ext.z)) > 1500
+            except Exception:
+                org, ext, big = None, None, False
+            key = any(k in cn for k in ("Fog", "Light", "Cloud", "PostProcess"))
+            if not (key or big):
+                continue
+            loc = a.get_actor_location()
+            W(f"[PRB] {cn} '{a.get_actor_label()}' @({loc.x:.0f},{loc.y:.0f},{loc.z:.0f}) ext=({ext.x:.0f},{ext.y:.0f},{ext.z:.0f})" if ext else f"[PRB] {cn} '{a.get_actor_label()}'")
+            if "ExponentialHeightFog" in cn:
+                c = a.get_component_by_class(unreal.ExponentialHeightFogComponent)
+                if c:
+                    for p in ("fog_density", "fog_height_falloff", "start_distance", "fog_inscattering_color"):
+                        try:
+                            W(f"[PRB]  Fog.{p} = {c.get_editor_property(p)}")
+                        except Exception:
+                            pass
+            if "LocalFogVolume" in cn:
+                try:
+                    W(f"[PRB]  LocalFog密度={a.get_editor_property('majoration')} 材质={a.get_editor_property('material').get_name()}")
+                except Exception as e:
+                    W(f"[PRB]  LocalFog属性: {e}")
+            for lc in ("DirectionalLight", "SkyLight", "ExponentialSkyLight"):
+                if lc in cn:
+                    try:
+                        W(f"[PRB]  {cn}.color={a.get_light_color()} 强度={a.get_intensity()} 实时捕获={a.get_editor_property('real_time_capture')}")
+                    except Exception as e:
+                        W(f"[PRB]  {cn}属性: {e}")
+        # 地面材质真值
+        for want in ("MegaGround", "SimGround"):
+            for a in (got[1] if isinstance(got, tuple) else got):
+                if a.get_actor_label() != want:
+                    continue
+                for smc in a.get_components_by_class(unreal.StaticMeshComponent):
+                    m = smc.get_material(0)
+                    W(f"[PRB] {want} 材质槽0 = {m.get_name() if m else 'None'}")
 
     def stage_done(self):
         return self.t0 is not None and not self.tasks and not self.pendings

@@ -5,6 +5,7 @@
 // 删除了实景流式加载分支; 无人机改为 APawn, 由 DefaultPawnClass 生成并占有,
 // 本类只负责生成场地并把场地交给已存在的无人机 (若无人机晚于场地生成, 它会自己再找)。
 #include "FpvFlightGameMode.h"
+#include "Misc/Parse.h"
 #include "FpvHUD.h"
 #include "FpvQuadPawn.h"
 #include "FpvFlightField.h"
@@ -51,14 +52,23 @@ void AFpvFlightGameMode::BeginPlay()
 		S->SetRealTimeCapture(true);
 		S->RecaptureSky();
 	}
-	if (AExponentialHeightFog* Fog = W->SpawnActor<AExponentialHeightFog>(FVector::ZeroVector, FRotator::ZeroRotator))
+	// A/B 排查门: -FPVNOFOG / -FPVNOCLOUD 跳过对应天空件 (紫盘/灰面元凶定位)
+	const bool bNoFog = FParse::Param(FCommandLine::Get(), TEXT("FPVNOFOG"));
+	const bool bNoCloud = FParse::Param(FCommandLine::Get(), TEXT("FPVNOCLOUD"));
+	if (!bNoFog)
 	{
-		UExponentialHeightFogComponent* F = Fog->GetComponent();
-		F->SetFogDensity(0.000007f); F->SetFogHeightFalloff(0.12f); F->SetStartDistance(0.f); F->SetFogInscatteringColor(FLinearColor(0.55f, 0.68f, 0.86f));   // P5-b: 战场实拍实锤 0.0009/cm=25m吃光地面, 降到 7e-6 让 350m 交战视距透明, 远淡出交给 SkyAtmosphere
+		if (AExponentialHeightFog* Fog = W->SpawnActor<AExponentialHeightFog>(FVector::ZeroVector, FRotator::ZeroRotator))
+		{
+			UExponentialHeightFogComponent* F = Fog->GetComponent();
+			F->SetFogDensity(0.000007f); F->SetFogHeightFalloff(0.12f); F->SetStartDistance(0.f); F->SetFogInscatteringColor(FLinearColor(0.55f, 0.68f, 0.86f));   // P5-b: 战场实拍实锤 0.0009/cm=25m吃光地面, 降到 7e-6 让 350m 交战视距透明, 远淡出交给 SkyAtmosphere
+		}
 	}
-	if (AVolumetricCloud* Clouds = W->SpawnActor<AVolumetricCloud>(FVector::ZeroVector, FRotator::ZeroRotator))
-		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst")))
-			Clouds->FindComponentByClass<UVolumetricCloudComponent>()->SetMaterial(M);
+	if (!bNoCloud)
+	{
+		if (AVolumetricCloud* Clouds = W->SpawnActor<AVolumetricCloud>(FVector::ZeroVector, FRotator::ZeroRotator))
+			if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst")))
+				Clouds->FindComponentByClass<UVolumetricCloudComponent>()->SetMaterial(M);
+	}
 
 	if (APostProcessVolume* PP = W->SpawnActor<APostProcessVolume>(FVector::ZeroVector, FRotator::ZeroRotator))
 	{
