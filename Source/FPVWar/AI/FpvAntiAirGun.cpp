@@ -35,27 +35,12 @@ AFpvTracerProjectile::AFpvTracerProjectile()
 	Light->SetLightColor(FLinearColor(1.f, 0.75f, 0.3f));
 }
 
-namespace
-{
-	int32 GTrcDiag = 0;      // 曳光弹"终点类"一次性诊断额度 (过期/被挡)
-	int32 GTrcDiagInit = 0;  // 曳光弹"发射类"一次性诊断额度
-}
-
 void AFpvTracerProjectile::Init(const FVector& Start, const FVector& VelCmS, AActor* InTarget, float InDamage)
 {
 	SetActorLocation(Start);
 	Velocity = VelCmS;
 	Target = InTarget;
 	Damage = InDamage;
-	if (GTrcDiagInit < 2)
-	{
-		++GTrcDiagInit;
-		UE_LOG(LogTemp, Display, TEXT("[TRC] init#%d spawn=(%.0f,%.0f,%.0f) vel=%.0fm/s target=%s T=(%.0f,%.0f,%.0f) dist=%.0fm"),
-			GTrcDiagInit, Start.X / 100.f, Start.Y / 100.f, Start.Z / 100.f, Velocity.Size() / 100.f,
-			*GetNameSafe(InTarget), InTarget ? InTarget->GetActorLocation().X / 100.f : 0.f,
-			InTarget ? InTarget->GetActorLocation().Y / 100.f : 0.f, InTarget ? InTarget->GetActorLocation().Z / 100.f : 0.f,
-			InTarget ? float((InTarget->GetActorLocation() - Start).Size()) / 100.f : 0.f);
-	}
 }
 
 void AFpvTracerProjectile::BeginPlay()
@@ -75,16 +60,7 @@ void AFpvTracerProjectile::Tick(float Dt)
 	UWorld* W = GetWorld();
 	if (!W) return;
 	Life -= Dt;
-	if (Life <= 0.f)
-	{
-		if (GTrcDiag < 3 && IsValid(Target))
-		{
-			++GTrcDiag;
-			UE_LOG(LogTemp, Display, TEXT("[TRC] #%d expired pos=(%.0f,%.0f,%.0f) min-dist-to-target=%.0fcm"),
-				GTrcDiag, GetActorLocation().X / 100.f, GetActorLocation().Y / 100.f, GetActorLocation().Z / 100.f, MinDistCm);
-		}
-		Destroy(); return;
-	}
+	if (Life <= 0.f) { Destroy(); return; }
 
 	const FVector From = GetActorLocation();
 	Velocity.Z -= 981.f * Dt;   // 弹道重力 (与高炮 ½gt² 抬高预测自洽)
@@ -94,12 +70,16 @@ void AFpvTracerProjectile::Tick(float Dt)
 	//    所以用 "线段-球" 距离: 目标中心到本帧位移线段的最短距离 < 判定半径 → 命中。
 	if (IsValid(Target) && Target->GetClass()->ImplementsInterface(UFpvDamageable::StaticClass()))
 	{
+		// 目标已被打爆: 在途弹药直接回收, 不再对"残骸"结算 (避免 FAILED 之后再冒 HIT 日志)
+		if (const AFpvQuadPawn* Q = Cast<AFpvQuadPawn>(Target))
+		{
+			if (Q->IsQuadDestroyed()) { Destroy(); return; }
+		}
 		const FVector T = Target->GetActorLocation();
 		const FVector Seg = To - From;
 		const float Len2 = Seg.SizeSquared();
 		const float S = Len2 > 1e-6f ? FMath::Clamp(FVector::DotProduct(T - From, Seg) / Len2, 0.f, 1.f) : 0.f;
 		const FVector Closest = From + Seg * S;
-		MinDistCm = FMath::Min(MinDistCm, float((Closest - T).Size()));
 		if ((Closest - T).Size() <= HitRadiusCm + TargetRadiusCm)
 		{
 			UE_LOG(LogTemp, Display, TEXT("[AAA] HIT %s"), *GetNameSafe(Target));
@@ -122,13 +102,6 @@ void AFpvTracerProjectile::Tick(float Dt)
 	if (W->SweepSingleByChannel(Hit, From, To, FQuat::Identity, ECC_Visibility,
 		FCollisionShape::MakeSphere(HitRadiusCm), Params) && Hit.bBlockingHit)
 	{
-		if (GTrcDiag < 3)
-		{
-			++GTrcDiag;
-			UE_LOG(LogTemp, Display, TEXT("[TRC] #%d BLOCKED by %s at (%.0f,%.0f,%.0f) min-dist=%.0fcm"),
-				GTrcDiag, *GetNameSafe(Hit.GetActor()), Hit.ImpactPoint.X / 100.f, Hit.ImpactPoint.Y / 100.f,
-				Hit.ImpactPoint.Z / 100.f, MinDistCm);
-		}
 		SetActorLocation(Hit.ImpactPoint);
 		if (Light) Light->SetIntensity(0.f);
 		PrimaryActorTick.bCanEverTick = false;
@@ -288,11 +261,19 @@ void AFpvAntiAirGun::ScanAndAcquire()
 	}
 }
 
+FVector AFpvAntiAirGun::FireOrigin() const
+{
+	// 真实出膛点: 左右枪口中点 (两管横向间距 ~30cm, 远小于 45cm 判定半径, 可共用一条解算线)
+	if (MuzzleL && MuzzleR)
+		return (MuzzleL->GetComponentLocation() + MuzzleR->GetComponentLocation()) * 0.5f;
+	return PitchArm ? PitchArm->GetComponentLocation() : GetActorLocation();
+}
+
 FVector AFpvAntiAirGun::PredictedAimPoint(const AFpvQuadPawn& Q, float& OutFlightTime) const
 {
 	// t_flight ≈ dist / 弹速; 预测点 = 目标未来位置 + 弹道抬高量 (曳光弹带重力下落,
 	// 瞄准线必须抬 ½·g·t² 弹丸才落在目标上 — 对 spec "预测点 +0.5·g·t²" 的自洽实现)
-	const FVector Base = PitchArm ? PitchArm->GetComponentLocation() : GetActorLocation();
+	const FVector Base = FireOrigin();
 	const FVector T = Q.GetActorLocation();
 	// QuadSim 世界 (x 前 y 左 z 上, m) → UE (x 前 y 右 z 上, cm)
 	const FVector V(float(Q.Sim.vel.x) * 100.0, -float(Q.Sim.vel.y) * 100.0, float(Q.Sim.vel.z) * 100.0);
@@ -318,7 +299,7 @@ void AFpvAntiAirGun::AdvanceTracking(float Dt)
 
 	float Tf = 0.f;
 	const FVector Aim = PredictedAimPoint(*Target, Tf);
-	const FVector Base = PitchArm->GetComponentLocation();
+	const FVector Base = FireOrigin();
 	const FVector D = Aim - Base;
 	if (D.IsNearlyZero()) return;
 	const float WantYaw = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
@@ -341,7 +322,7 @@ float AFpvAntiAirGun::AimErrorDeg() const
 	if (!PitchArm || !Target) return 360.f;
 	float Tf = 0.f;
 	const FVector Aim = PredictedAimPoint(*Target, Tf);
-	const FVector D = (Aim - PitchArm->GetComponentLocation()).GetSafeNormal();
+	const FVector D = (Aim - FireOrigin()).GetSafeNormal();
 	const FRotator AimRot = Turret->GetRelativeRotation();   // yaw 部分
 	const float CurYaw = AimRot.Yaw;
 	const float CurPitch = PitchArm->GetRelativeRotation().Pitch;
@@ -397,15 +378,6 @@ void AFpvAntiAirGun::FireBurstTick(float Dt)
 	AFpvTracerProjectile* Tr = W->SpawnActor<AFpvTracerProjectile>(MuzzleLoc, FRotator::ZeroRotator, SP);
 	if (!Tr) return;
 	Tr->Init(MuzzleLoc, Dir * ProjSpeedCmS, Target, HitDamage);
-	if (GTrcDiagInit < 6)
-	{
-		++GTrcDiagInit;
-		UE_LOG(LogTemp, Display, TEXT("[AAA] shot-diag err=%.2f slew=%.1f spread=%.2f pitch=%.2f yaw=%.2f T=(%.0f,%.0f,%.0f) muzzle=(%.0f,%.0f,%.0f)"),
-			AimErrorDeg(), SlewDegPerS, SpreadDeg,
-			PitchArm->GetRelativeRotation().Pitch, Turret->GetRelativeRotation().Yaw,
-			Target->GetActorLocation().X / 100.f, Target->GetActorLocation().Y / 100.f, Target->GetActorLocation().Z / 100.f,
-			MuzzleLoc.X / 100.f, MuzzleLoc.Y / 100.f, MuzzleLoc.Z / 100.f);
-	}
 	UE_LOG(LogTemp, Display, TEXT("[AAA] fire muzzle=%c burst_left=%d err=%.1f"), bUseL ? 'L' : 'R', BurstLeft, AimErrorDeg());
 }
 

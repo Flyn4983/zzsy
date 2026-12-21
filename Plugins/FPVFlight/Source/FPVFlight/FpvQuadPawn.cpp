@@ -560,13 +560,16 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 	if (Sim.pos.z < FromUe(StartCm).z - 200.0) ResetToStart();   // fell out of the world
 	UpdateProps(Dt);
 	ApplyPose();
-	// P4§4 冒烟钩子: 钉死悬停 (物理步后把 Actor 拉回钉位, 并每帧清零速度 —
-	// 否则高炮预测解读到自由落体的 Sim.vel, 会系统性瞄在机体下方而永远打不中)
+	// P4§4 冒烟钩子: 钉死悬停 (物理步后把 Actor 拉回钉位)。小幅 bob 在本块内按帧解析式
+	// 生成, Sim.vel 写成它的导数 — 高炮速度预测才能对准; 若用 0.2s 阶跃 bob, 预测器
+	// 读到恒零速度, 命中测试永远差半拍 (曳光弹最小距离 ~0.5m > 判定 0.45m)。
 	if (bTestPin && !bQuadDestroyed)
 	{
-		SetActorLocation(TestPinLoc);
-		Sim.pos = FromUe(TestPinLoc);
-		Sim.vel = V3(0.0, 0.0, 0.0);
+		TestPinClock += Dt;
+		const FVector Loc = TestPinLoc + FVector(0.f, 0.f, 100.f * FMath::Sin(TestPinClock * 1.5f));
+		SetActorLocation(Loc);
+		Sim.pos = FromUe(Loc);
+		Sim.vel = V3(0.0, 0.0, 1.5 * FMath::Cos(TestPinClock * 1.5));   // bob 解析导数 (m/s)
 	}
 	UpdateCameras(Dt);
 }

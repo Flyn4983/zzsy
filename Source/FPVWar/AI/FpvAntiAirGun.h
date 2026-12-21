@@ -31,7 +31,6 @@ private:
 	UPROPERTY() TObjectPtr<UPointLightComponent> Light;   // 曳光点光
 	FVector Velocity = FVector::ZeroVector;   // cm/s
 	float Life = 1.5f;                        // 1.5s 未命中自毁
-	float MinDistCm = 1e9f;                   // 诊断: 本发弹到目标的最小距离
 	float RadiusCm = 3.f;                     // 曳光球半径
 	float HitRadiusCm = 20.f;                 // 球形 Overlap 判定半径 (对地形/障碍扫掠)
 	float TargetRadiusCm = 25.f;              // 无人机无碰撞体(物理靠线追踪), 对目标用解析球半径
@@ -80,6 +79,8 @@ private:
 	void FireBurstTick(float Dt);   // 点射节拍 + 散布 + 生成曳光弹
 	FVector PredictedAimPoint(const AFpvQuadPawn& Q, float& OutFlightTime) const;
 	float AimErrorDeg() const;
+	/** 射击解算原点 = 左右枪口世界位置中点 (与曳光弹真实出膛点一致, 消除枢轴→枪口视差) */
+	FVector FireOrigin() const;
 
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Chassis;      // 底盘 (Cube)

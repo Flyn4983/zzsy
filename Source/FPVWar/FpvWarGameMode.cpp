@@ -259,17 +259,18 @@ void AFpvWarGameMode::HandleAirframeLoss()
 
 void AFpvWarGameMode::LaunchNextAirframe()
 {
-	if (bInLaunch) return;   // 防重入: TryConsume 广播会回调 HandleEconomyChanged
+	if (bInLaunch) return;   // 防重入: TryConsume 内部同步广播 OnChanged 会回调 HandleEconomyChanged
+	bInLaunch = true;        // 必须先置位再扣库存 (广播发生在 TryConsume 内部)
 	UWorld* W = GetWorld();
-	if (!W) return;
+	if (!W) { bInLaunch = false; return; }
 
 	UFpvEconomySubsystem* Econ = GetEconomy();
 	if (!Econ || !Econ->TryConsume(StockKeyFpv))
 	{
 		UE_LOG(LogTemp, Warning, TEXT("[MISSION] 出击失败: 库存耗尽 (inventory=0)"));
+		bInLaunch = false;
 		return;
 	}
-	bInLaunch = true;
 
 	const FVector Start = Field ? Field->StartCm : FVector(0.f, 0.f, 1.f);
 	const float Yaw = Field ? Field->StartYawDeg : 0.f;
@@ -386,8 +387,9 @@ void AFpvWarGameMode::TestTick()
 				Dir.Z = 0.f;
 				Dir = Dir.GetSafeNormal();
 				// 悬停点: 雷达 250m (朝起飞点方向) + 15m 高 — 足够高, 弹道与 LOS 都不贴地
+				// (±1m bob 由 QuadPawn 钉死块按帧解析生成, 这里只给静态基座)
 				const FVector Pin = R->GetActorLocation() + Dir * 25000.f
-					+ FVector(0.f, 0.f, 1500.f + 100.f * FMath::Sin(TestElapsed * 1.5f));
+					+ FVector(0.f, 0.f, 1500.f);
 				Q->TeleportTo(Pin, Q->GetActorRotation());
 				Q->SetTestPin(true, Pin);
 				// 同步写物理内核状态: Sim.pos 钉在挂点 / vel≈0 — 否则模拟自由落体,

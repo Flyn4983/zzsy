@@ -32,7 +32,7 @@
 - [x] **P1 工程脚手架** ✅ FPVWarEditor Linux Development **BUILD_EXIT=0** (2026-12-20)
 - [ ] **P2 飞行MVP** ✅ 无头验收全绿(2026-12-21)：FPVFlight插件(MIT QuadSim移植)+键盘输入+程序化训练场+BF风格OSD，冒烟 quads=1/pc=ok/field=ok/0警告/无Fatal；harness实测：悬停油门28%、推重比8.4、600°/s响应t90≈30ms、俯冲138km/h、30m坠落触发解锁断开、turtle 0.33s翻正。**剩人工试飞确认手感**
 - [ ] **P3 爆炸目标** ✅ 复核通过(2026-12-21)：UFpvDetonationComponent(灰盒兜底光+破片+径向衰减伤害+冲量) / AFpvTargetActor(部位kind+自爆+OnTargetDestroyed) / AFpvWarGameMode(4目标+自杀战斗部600伤/10m半径+计分) / AFpvWarHud(四角锁定框+边缘箭头+击杀feed)。冒烟: WAR:targets=4, DETONATE测试 hp=100 精确, 无Fatal
-- [ ] **P4 防空AI+任务+经济** 🔄 规格 `docs/P4_SPEC.md`（含伤害类型下沉到插件的前置重构），即将派 fixer
+- [x] **P4 防空AI+任务+经济** ✅ 复核通过(2026-12-21)：雷达站LOCK/高炮预测拦截(曳光弹+½gt²抬高+枪口FireOrigin视差修正)/任务循环(库存→FAILED/清目标→COMPLETE→存档→下一任务)/库存经济(补给扣款+credits结算)/伤害类型下沉FPVFlight插件。我亲跑: BUILD=0 HARNESS=0 冒烟A(静止机被锁被射fire×107)/B(自杀:HIT×12,stock 3→0递减,FAILED)/C(+4700→COMPLETE→#1 begin)。注意: **冒烟前必须 rm -rf Saved/SaveGames**(存档会串台, 读档后任务号/库存非初始态)
 - [ ] **P5 写实打磨**（City Sample 战场、资产、音频、性能）
 
 ## 4. 阶段日志
@@ -53,3 +53,10 @@
 - 冒烟(final): BUILD_EXIT=0 + "[FPV] GameMode ready: quads=1 pc=ok field=ok" + 无Fatal。
 - 人工试飞命令见下条汇报; 手感调参入口: Saved/fpv_settings.json + Pawn UPROPERTY。
 
+
+### 2026-12-21 — P4 完成（fixer 施工 + 独立复核全绿）
+- 交付: 雷达站(探测锁定300m)/AFpvAntiAirGun(跟踪预测+FireOrigin枪口解算+3管齐射)/AFpvTracerProjectile(重力弹道+线段-球解析命中)/UFpvEconomy+UFpvEconSave(SaveGameToSlot存档)/AFpvMission(生成器+FAILED/COMPLETE循环)/FpvDamageTypes.h 下沉插件(FPVFLIGHT_API)。
+- 高炮命不中的根因链(6): 地形挡LOS→电子探测忽略场地; 抬高符号反→+½gt²; **视差**: 解算锚PitchArm而弹出6m外枪口→恒定1.4°偏差→FireOrigin统一三处; 阶跃bob速度恒零→解析bob+Sim.vel导数; TryConsume回调再入双倍扣库存→bInLaunch先置位; 在途弹打残骸→目标destroyed回收。
+- 我亲跑证据: build_p4verify.log Result:Succeeded(0 error) / harness EXIT=0 数值sane / 冒烟A v_a2.log(#0'铁砧-1'begin+LOCK 300m+fire×107) / B v_b.log(HIT×12, quad lost 2→1→0 单发递减, FAILED) / C v_c.log(+1000×3+1500→COMPLETE score=450→#1 begin 自动补给)。
+- 冒烟纪律(新踩坑): 存档落 Saved/SaveGames/FPVSave.sav 会跨会话串台 → **每轮冒烟前 rm -rf Saved/SaveGames**。
+- 偏差记录: UE5.9 安装版无 RequestMainMenuSaveGame→SaveGameToSlot; EW 仅断链语义; 曳光对无人机=解析线段-球(机体无碰撞体)。
