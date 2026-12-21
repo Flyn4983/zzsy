@@ -7,6 +7,7 @@
 #include "FpvDetonationComponent.generated.h"
 
 class UNiagaraSystem;
+class USoundBase;
 
 /** 一次爆炸的全部参数与执行逻辑 */
 UCLASS(ClassGroup = (FPV), meta = (BlueprintSpawnableComponent))
@@ -42,6 +43,11 @@ public:
 	/** 爆炸特效模板; 空 → 灰盒兜底 (点光闪 + 刚体破片) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Detonation")
 	TSoftObjectPtr<UNiagaraSystem> NiagaraTemplate;
+
+	/** 爆炸音效库: 起爆时随机播一发。空 → 运行期(非构造函数)从兜底软路径 LoadSynchronous
+	 *  /Game/Audio 导入产物; 仍取不到 (灰盒/资产未导入) → 静默跳过, 零回归 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Detonation")
+	TArray<TObjectPtr<USoundBase>> ExplosionSounds;
 
 	/** 不反噬: 伤害与冲量都跳过这个 Actor (目标自爆时设为自身) */
 	UPROPERTY(BlueprintReadWrite, Category = "FPV|Detonation")

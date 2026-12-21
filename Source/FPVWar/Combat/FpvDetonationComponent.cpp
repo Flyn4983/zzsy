@@ -14,11 +14,41 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "TimerManager.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "Misc/PackageName.h"
+
+// 兜底软路径 (tools/import_audio_kit.py 的导入产物): 只在首次起爆时惰性尝试一次。
+// 用 DoesPackageExist 先探包 — TryLoad 对不存在的包会刷 LogStreaming 报错, 灰盒阶段要绝对安静。
+static const FSoftObjectPath GDetonationFallbackSounds[] = {
+	FSoftObjectPath(TEXT("/Game/Audio/S_Explosion_Heavy.S_Explosion_Heavy")),
+	FSoftObjectPath(TEXT("/Game/Audio/S_Impact_Heavy.S_Impact_Heavy")),
+};
 
 void UFpvDetonationComponent::TriggerDetonation(const FVector& Loc, AActor* CauseInstigator)
 {
 	UWorld* World = GetWorld();
 	if (!World) return;
+
+	// ──────────────────────────────── 0) 音效: 随机一发 + 微随机变调 (-nullrhi 走 Null 音频设备, 不崩)
+	static bool bFallbackTried = false;
+	if (ExplosionSounds.IsEmpty() && !bFallbackTried)
+	{
+		bFallbackTried = true;
+		for (const FSoftObjectPath& Stp : GDetonationFallbackSounds)
+		{
+			if (!FPackageName::DoesPackageExist(Stp.GetLongPackageName())) continue;   // UE5.9: 无 GetPackagePath, 用 LongPackageName
+			if (USoundBase* S = Cast<USoundBase>(Stp.TryLoad())) ExplosionSounds.Add(S);
+		}
+		// 每进程仅一次, 冒烟可核对加载数; 资产缺失时 N=0 也保持无报错
+		UE_LOG(LogTemp, Display, TEXT("[SFX] detonation fallback loaded=%d"), ExplosionSounds.Num());
+	}
+	if (!ExplosionSounds.IsEmpty())
+	{
+		USoundBase* S = ExplosionSounds[FMath::RandRange(0, ExplosionSounds.Num() - 1)];
+		if (S) UGameplayStatics::PlaySoundAtLocation(World, S, Loc, FRotator::ZeroRotator,
+			1.5f, FMath::FRandRange(0.92f, 1.08f));
+	}
 
 	// ──────────────────────────────── 1) 特效
 	if (UNiagaraSystem* FX = NiagaraTemplate.LoadSynchronous())
