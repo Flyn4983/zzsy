@@ -94,3 +94,10 @@
 - **免生成机位方案**: 搬 Pawn 自带 FpvCam 世界变换(slate post-tick 每帧重申), 零 Actor 生成、零挂接枚举。
 - **截图抓出的真缺陷(均已修 60f706d)**: ①HUD 左上叠字——插件 OSD 电池两行(FpvHUD.cpp M=40U 起)与任务面板(Y0=40)撞列 → Y0=115, 快验图四行清爽 ②CityBattle 机位3 高炮被树锥挡 → 东南 (20,-25,7)m 回望 pitch-12。
 - **写实度诚实评估**: 技术管线已无瓶颈(锁定框/血条/罗盘/小地图/fps/烟雾全数在屏); 差距=**内容资产**(锥体树、平涂农田、landscape 棋盘格、skybox 色带) → 立 **P5-b 内容写实化**(CC0/Megascans PBR 植被地表、天空球)。git 链: 5a9115c→4e9ca89→c0e23b1→60f706d。
+
+### 2026-12-21 — P5-b 视觉闭环 ✅（第11轮出图人眼验收，六小时九连破案）
+- **终态**: City/Mountain 双战场 spawn_view/overhead45/aaa_close 全干净——单大气蓝白天+体积云、粉紫环灭、Mountain 黑屏灭(太阳已照地)、木箱/高炮落地、HUD ALT 24.1m、91-132fps。屏底粉色弧=QuadPawn 粉色半透桨盘(FPV POV 固有, 判为真机感保留)。
+- **根因链九连**(每个都曾伪装成"材质/雾"问题): ①训练场平台盖住真地面 ②天顶巨板挡天空 ③地表局部UV被平面拉伸→改世界坐标UV ④新shader首编抢拍灰面→时间线35-50s ⑤FlyHold 单位错(QuadSim米制vs UE厘米) ⑥地图本身没地(Mountain仅252m²角落landscape补丁/City 400m²平面)→MegaGround 20km补地 ⑦模板烘焙雾0.02/cm+KeyLight/RimLight彩点光→7e-6+灭光 ⑧插件与烘焙天空件双份叠加(双SkyAtmosphere/太阳/天光)→TActorIterator缺啥补啥 ⑨Mountain烘焙太阳pitch+30°朝天上照(前几轮全靠插件补光续命)→运行时统一矫正姿态(-38,35)。
+- **血泪坑**: ①编辑器python set_actor_rotation 后 save_dirty_packages 对该图'DirectionalLight'**静默不落盘**(City同代码落盘)——改后必用二次编辑器探针读磁盘真值, 关键参数宁可运行时强制 ②UE地图自带烘焙天空件时代码再Spawn=双大气粉紫光环 ③C++ FPlatformProcess::GetEnvVariable 5.9已删→FParse::Param ④python运行时get_editor_property属性名漂移要逐属性try ⑤Poly Haven files API 格式键在顶层(非files子键), 小体量树: fir_sapling/pine_sapling_small/shrub_01 gltf 1k≈20-27MB。
+- 工具沉淀: tools/fix_sun.py(太阳姿态)、tools/dress_fog.py(烘焙雾/彩光)、tools/expand_ground.py(MegaGround)、capture_shots.py v4+FPV_SHOTPROBE运行时普查(PRB/PRB-NEAR/材质槽真值)、probe_lights/probe_rot编辑器探针。
+- **遗留(不闭环)**: ①MegaGround↔landscape 接缝低空可见(aaa_close左上直线缝)→树阶段加 skirt/降缝 ②草地细节远看平(密格纹)→TileScale/法线强度调 ③Mountain 目标半埋landscape边缘→散布重排 ④旋翼loop音、Nanite性能、人工试飞在队。
