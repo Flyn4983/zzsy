@@ -33,7 +33,7 @@
 - [ ] **P2 飞行MVP** ✅ 无头验收全绿(2026-12-21)：FPVFlight插件(MIT QuadSim移植)+键盘输入+程序化训练场+BF风格OSD，冒烟 quads=1/pc=ok/field=ok/0警告/无Fatal；harness实测：悬停油门28%、推重比8.4、600°/s响应t90≈30ms、俯冲138km/h、30m坠落触发解锁断开、turtle 0.33s翻正。**剩人工试飞确认手感**
 - [ ] **P3 爆炸目标** ✅ 复核通过(2026-12-21)：UFpvDetonationComponent(灰盒兜底光+破片+径向衰减伤害+冲量) / AFpvTargetActor(部位kind+自爆+OnTargetDestroyed) / AFpvWarGameMode(4目标+自杀战斗部600伤/10m半径+计分) / AFpvWarHud(四角锁定框+边缘箭头+击杀feed)。冒烟: WAR:targets=4, DETONATE测试 hp=100 精确, 无Fatal
 - [x] **P4 防空AI+任务+经济** ✅ 复核通过(2026-12-21)：雷达站LOCK/高炮预测拦截(曳光弹+½gt²抬高+枪口FireOrigin视差修正)/任务循环(库存→FAILED/清目标→COMPLETE→存档→下一任务)/库存经济(补给扣款+credits结算)/伤害类型下沉FPVFlight插件。我亲跑: BUILD=0 HARNESS=0 冒烟A(静止机被锁被射fire×107)/B(自杀:HIT×12,stock 3→0递减,FAILED)/C(+4700→COMPLETE→#1 begin)。注意: **冒烟前必须 rm -rf Saved/SaveGames**(存档会串台, 读档后任务号/库存非初始态)
-- [ ] **P5 写实打磨**（资产换实网 B4→城市布防 B5→山地 B6、音频、性能）🔄 B1✅B2✅B3✅B4✅B5✅B6✅(2026-12-21, B5 CityBattle+B6 MountainBattle 见 ASSET_INTEGRATION.md 落地记录)
+- [ ] **P5 写实打磨**（资产换实网 B4→城市布防 B5→山地 B6、音频、性能）🔄 B1✅B2✅B3✅B4✅B5✅B6✅(2026-12-21, 见 ASSET_INTEGRATION.md) 截图管线✅(同日 P5-s) 余: 旋翼loop音/内容写实化(P5-b)/Nanite性能/人工试飞
 
 ## 4. 阶段日志
 ### 2026-12-20 — P0b + P1 完成
@@ -85,3 +85,12 @@
 ### 2026-12-21 — P5-a 收口：爆炸音频✅ + 截图管线✅待显存窗口
 - 音频(5ce663a): Kenney→48k wav→/Game/Audio 2件; DetonationComponent 惰性兜底加载+随机变调播放; 亲跑 FPV_TEST_KILL_ALL=1 → `[SFX] detonation fallback loaded=2` 起爆点全链+COMPLETE 正常。旋翼 loop 音缺素材(不硬凑)。
 - 截图管线: tools/capture_shots.py 三点机位(CameraActor 方案, QuadPawn 姿态被 QuadSim 每帧接管不可传送)+FpvShotProbe 只读探针。**出图被显存硬阻塞**(strata 推理引擎=AI自身宿主占46.85GB, 极限参数下16MB分配仍VK OOM, 非UE问题)。用户已选"手动窗口"方案: 显存空闲>2GB(建议≥6GB)时跑 capture_shots.py 头注释那条命令。
+
+### 2026-12-21 — P5-s 截图管线收口：全自动显存周期 + 9图人眼验收
+- **通道定案**（-game python 三通道实测）: ini `StartupScripts`+`FPV_SHOTS=1` 门控是唯一可用加载路; `-ExecutePythonScript` 脚本毕即强退引擎, `-ExecCmds` python 晚于 BeginPlay 静默丢。
+- **全自动周期**: `run_shots.sh`/`run_shot_city.sh` = manage.sh stop qwen38 腾显存 → systemd-inhibit 防休眠 → 三图 -RenderOffscreen → 自动拉起; 进度落 /tmp/opencode/run_*.status; 9/9 张 2-4MB 真渲染 77-113fps, 产物 /tmp/opencode/shots。
+- **UE5.9 python 陷阱(本轮血泪)**: ①`unreal.Rotator(a,b,c)` 位置参数序=**(roll,pitch,yaw)**(非文档 pitch,yaw,roll)——v3 俯拍实际 pitch=+97 朝天 ②`get_actor_bounds` 返回 `(origin,box_extent)` 两 Vector ③`GameplayStatics.exec_console_command`/`spawn_actor_from_class` 已删→`SystemLibrary.execute_console_command` ④`set_is_active`→`set_active`; `set_world_location/rotation` 多 teleport 参。
+- **布局真值教训**: sim_env 建筑 actor 根全塌 (0,0,0), 几何在 mesh 偏移 → 位置真值必须取 **bounds origin**; 沉淀 `tools/city_layout_probe.py`(任意地图一条命令出簇心/直方图/最近邻)。CityBattle 真值: 天际线在南(155m 塔), 密簇在北, 旧机位朝东拍空地。
+- **免生成机位方案**: 搬 Pawn 自带 FpvCam 世界变换(slate post-tick 每帧重申), 零 Actor 生成、零挂接枚举。
+- **截图抓出的真缺陷(均已修 60f706d)**: ①HUD 左上叠字——插件 OSD 电池两行(FpvHUD.cpp M=40U 起)与任务面板(Y0=40)撞列 → Y0=115, 快验图四行清爽 ②CityBattle 机位3 高炮被树锥挡 → 东南 (20,-25,7)m 回望 pitch-12。
+- **写实度诚实评估**: 技术管线已无瓶颈(锁定框/血条/罗盘/小地图/fps/烟雾全数在屏); 差距=**内容资产**(锥体树、平涂农田、landscape 棋盘格、skybox 色带) → 立 **P5-b 内容写实化**(CC0/Megascans PBR 植被地表、天空球)。git 链: 5a9115c→4e9ca89→c0e23b1→60f706d。
