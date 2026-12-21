@@ -23,6 +23,7 @@
 
 class UCameraComponent;
 class UStaticMeshComponent;
+class UFpvPartsDriver;   // B3: 部件驱动 (骨骼化资产旋翼/轮/炮塔; 同插件 Components/)
 class UProceduralMeshComponent;
 class UMaterialInstanceDynamic;
 class UTexture2D;
@@ -80,6 +81,9 @@ public:
 	// ---- 场地 (程序化训练场); GameMode 生成后调用 ApplyField(), 若本 Pawn 先生成则自行查找
 	UPROPERTY(BlueprintReadOnly, Category = "FPV|World") TObjectPtr<AFpvFlightField> Field;
 	void ApplyField(AFpvFlightField* InField);
+
+	// ---- B3: 部件驱动组件 (挂骨骼化 SK_* 资产时按 manifest 配 PartBindings; 默认空 = 灰盒行为不变)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "FPV|Parts") TObjectPtr<UFpvPartsDriver> PartsDriver;
 
 	enum ECam { CamFpv, CamChase, CamLos, NumCams };
 	int32 CamMode = CamFpv;

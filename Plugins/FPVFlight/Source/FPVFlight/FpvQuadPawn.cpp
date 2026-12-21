@@ -24,6 +24,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "HAL/PlatformTime.h"
+#include "Components/FpvPartsDriver.h"
 #include "FpvFlightField.h"
 #if WITH_EDITOR
 #include "Materials/Material.h"
@@ -175,6 +176,8 @@ AFpvQuadPawn::AFpvQuadPawn()
 	RootComponent = Root;
 	Body = CreateDefaultSubobject<USceneComponent>(TEXT("Body"));
 	Body->SetupAttachment(Root);
+	// B3: 部件驱动组件 — 默认不配任何绑定/网格, 灰盒行为零变化; 挂 SK_* 资产后再配 PartBindings
+	PartsDriver = CreateDefaultSubobject<UFpvPartsDriver>(TEXT("PartsDriver"));
 	FpvCam = CreateDefaultSubobject<UCameraComponent>(TEXT("FpvCam"));
 	FpvCam->SetupAttachment(Root);
 	FpvCam->SetRelativeLocation(LensCm);
@@ -559,6 +562,8 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 	if (Sim.armed) FlightTime += Dt;
 	if (Sim.pos.z < FromUe(StartCm).z - 200.0) ResetToStart();   // fell out of the world
 	UpdateProps(Dt);
+	// B3: 把现成油门量喂给部件驱动 (未解锁=0, 旋翼按 rpm_visual 降转; 默认无绑定时该调用零成本)
+	if (PartsDriver) PartsDriver->SetThrottle(Sim.armed ? float(In.throttle) : 0.f);
 	ApplyPose();
 	// P4§4 冒烟钩子: 钉死悬停 (物理步后把 Actor 拉回钉位)。小幅 bob 在本块内按帧解析式
 	// 生成, Sim.vel 写成它的导数 — 高炮速度预测才能对准; 若用 0.2s 阶跃 bob, 预测器
