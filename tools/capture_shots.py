@@ -1,20 +1,21 @@
 # FPV War — P5a 无头渲染截图管线 (写实度视觉证据链)
-# 用法 (UE5.9 本构建带 UE59_COMPAT 补丁, -game 下 -ExecutePythonScript 可用,
-#       见 Engine/.../EditorUtilities/EditorPythonExecuter.cpp:189):
-#   timeout 120 UnrealEditor-Cmd <uproject> /Game/Maps/CityBattle -game -RenderOffscreen \
-#       -unattended -nopause -nosplash -ExecutePythonScript=<abs>/tools/capture_shots.py
-#   先决: nvidia-smi 确认空闲显存 > 2GB (与本地推理引擎抢 VRAM 会 Vulkan transient heap OOM 崩溃)
+# 用法 (v2 根因修正): 加载通道 = ini StartupScripts。UE5.9 下三条通道实测结论:
+#   1) -ExecutePythonScript: -game 无编辑器 → 脚本同步跑完即 RequestEngineExit
+#      (EditorPythonExecuter.cpp:155, !GEditor 分支), 2s 截图定时器永远追不上 → 弃用
+#   2) -ExecCmds="python.file": Python 模块加载晚于游戏 BeginPlay (实测 56.3 > 55.5),
+#      命令尚未注册, 静默丢弃 → 弃用
+#   3) [/Script/PythonScriptPlugin.PythonScriptPluginSettings] +StartupScripts (DefaultEngine.ini):
+#      在世界已建立后的引擎初始化尾段运行, 无退出副作用 ✅ 本文件即靠它加载
+#   门控: 环境变量 FPV_SHOTS=1 才激活 (ini 对编辑器等一切进程生效, 无门控会污染日常使用)
 #
-# [SCREENSHOT-PENDING-VRAM] 2026-12-21 实测: RTX A6000 被 strata 推理引擎占 46.9/47.9GB 时,
-#   极限省显存参数 (-ResX=640 -ResY=360 + ScreenPercentage 50 + 关影/Lumen/AO/SSR/RT +
-#   RHI.TransientAllocator.MinimumHeapSize=2 + r.Streaming.PoolSize=32) 仍 Vulkan OOM
-#   (16MB 分配都失败, VK budget 仅剩 ~420MB)。游戏逻辑本身已验证到 BeginPlay/[MISSION]#0。
-#   → 待显存空出 (建议空闲 ≥6GB) 后, 一条命令直接跑:
-#       timeout 150 /home/shy/UnrealEngine/Engine/Binaries/Linux/UnrealEditor-Cmd \
+# 全自动周期 (无需人工, orchestrator 维护): /tmp/opencode/run_shots.sh
+#   = 停 qwen38 腾显存 → 三图截图 → 自动拉起 qwen38; 进度 /tmp/opencode/run_shots.status
+# 手动一条命令 (先决: 空闲显存 ≥6GB; strata 引擎常驻 46.9GB 时 Vulkan transient heap OOM,
+#   极限省显存参数亦无解, 2026-12-21 实测):
+#       FPV_SHOTS=1 timeout 180 /home/shy/UnrealEngine/Engine/Binaries/Linux/UnrealEditor-Cmd \
 #         "/home/shy/桌面/fpv-development/FPVWar.uproject" /Game/Maps/CityBattle \
-#         -game -RenderOffscreen -unattended -nopause -nosplash -ResX=1280 -ResY=720 \
-#         -ExecutePythonScript=/home/shy/桌面/fpv-development/tools/capture_shots.py
-#   (MainLevel 同理换地图名; 产物: /tmp/opencode/shots/<Map>_<tag>.png ≥2 张/城战, 1 张/Main)
+#         -game -RenderOffscreen -unattended -nopause -nosplash -ResX=1280 -ResY=720 -stdout
+#   (其它图同理换地图名; 产物 /tmp/opencode/shots/<Map>_<tag>.png; 截完 t≥9s 自动 quit_game)
 #
 # 机位方案 (为什么不传送 Pawn): AFpvQuadPawn 每 Tick 用 QuadSim 内核姿态 ApplyPose 覆盖 Actor
 #   transform, python 的 set_actor_location 下一帧即被冲掉; 且 Pawn 受高炮威胁机位不可复现。
@@ -154,6 +155,7 @@ class ShotPipeline:
             unreal.log_warning("[SHOT] 收尾: quit_game")
             unreal.SystemLibrary.quit_game()
 
-PIPE = ShotPipeline()
-unreal.register_slate_post_tick_callback(PIPE.on_tick)
-unreal.log_warning("[SHOT] capture_shots.py 已加载 (slate post-tick 驱动)")
+if os.environ.get("FPV_SHOTS") == "1":
+    PIPE = ShotPipeline()
+    unreal.register_slate_post_tick_callback(PIPE.on_tick)
+    unreal.log_warning("[SHOT] capture_shots.py 已加载 (StartupScripts 通道, slate post-tick 驱动)")
