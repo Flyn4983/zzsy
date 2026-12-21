@@ -1,31 +1,24 @@
-# FPV War — P5a 无头渲染截图管线 (写实度视觉证据链)
-# 用法 (v2 根因修正): 加载通道 = ini StartupScripts。UE5.9 下三条通道实测结论:
-#   1) -ExecutePythonScript: -game 无编辑器 → 脚本同步跑完即 RequestEngineExit
-#      (EditorPythonExecuter.cpp:155, !GEditor 分支), 2s 截图定时器永远追不上 → 弃用
-#   2) -ExecCmds="python.file": Python 模块加载晚于游戏 BeginPlay (实测 56.3 > 55.5),
-#      命令尚未注册, 静默丢弃 → 弃用
-#   3) [/Script/PythonScriptPlugin.PythonScriptPluginSettings] +StartupScripts (DefaultEngine.ini):
-#      在世界已建立后的引擎初始化尾段运行, 无退出副作用 ✅ 本文件即靠它加载
-#   门控: 环境变量 FPV_SHOTS=1 才激活 (ini 对编辑器等一切进程生效, 无门控会污染日常使用)
+# FPV War — P5 无头渲染截图管线 v3 (写实度视觉证据链)
+# 加载通道: DefaultEngine.ini [/Script/PythonScriptPlugin.PythonScriptPluginSettings]
+#   +StartupScripts。环境变量 FPV_SHOTS=1 门控(无门控会污染日常编辑器)。
 #
-# 全自动周期 (无需人工, orchestrator 维护): /tmp/opencode/run_shots.sh
-#   = 停 qwen38 腾显存 → 三图截图 → 自动拉起 qwen38; 进度 /tmp/opencode/run_shots.status
-# 手动一条命令 (先决: 空闲显存 ≥6GB; strata 引擎常驻 46.9GB 时 Vulkan transient heap OOM,
-#   极限省显存参数亦无解, 2026-12-21 实测):
-#       FPV_SHOTS=1 timeout 180 /home/shy/UnrealEngine/Engine/Binaries/Linux/UnrealEditor-Cmd \
-#         "/home/shy/桌面/fpv-development/FPVWar.uproject" /Game/Maps/CityBattle \
-#         -game -RenderOffscreen -unattended -nopause -nosplash -ResX=1280 -ResY=720 -stdout
-#   (其它图同理换地图名; 产物 /tmp/opencode/shots/<Map>_<tag>.png; 截完 t≥9s 自动 quit_game)
+# UE5.9 -game 运行时 python API 实测结论(三轮探针 + 一轮真渲染取证):
+#   × -ExecutePythonScript: 脚本跑完即 RequestEngineExit(EditorPythonExecuter.cpp:155)
+#   × -ExecCmds="python.file": Python 模块晚于游戏 BeginPlay, 静默丢
+#   × GameplayStatics.exec_console_command / spawn_actor_from_class: 5.9 已移除
+#   ✓ SystemLibrary.execute_console_command
+#   ✓ CameraComponent.set_world_location/rotation + set_is_active —— 直接搬 Pawn 自带
+#     FpvCam 的 world 变换当自由机位(QuadSim 只每帧覆盖 Pawn 根, 不动相机分量),
+#     零生成、零附着规则枚举, 三台相机(FpvCam/ChaseCam/LosCam)中锁 FpvCam。
 #
-# 机位方案 (为什么不传送 Pawn): AFpvQuadPawn 每 Tick 用 QuadSim 内核姿态 ApplyPose 覆盖 Actor
-#   transform, python 的 set_actor_location 下一帧即被冲掉; 且 Pawn 受高炮威胁机位不可复现。
-#   → 改用 CameraActor + set_view_target_with_blend 三点机位, 零侵入游戏逻辑:
-#     t=2s  spawn 视角 (FPV 相机原样)
-#     t=4s  目标环带中心上方 40m, 俯角 45° (坐标表与 FpvWarGameMode::SelectDeploySet 同步)
-#     t=6s  高炮近景 (运行期按类名 FpvAntiAirGun 找实例, 相机在其 -X 12m 上方 2.5m)
-#   world 入口: UFpvShotProbe.get_game_world() (纯只读探针, 见 Source/FPVWar/FpvShotProbe.h)
-# 每张 HighResShot 1920x1080 → Saved/Screenshots/ → 差分定位新 PNG → 拷贝改名 /tmp/opencode/shots/。
-import unreal, os, time, shutil
+# 用法(先决: 空闲显存 ≥6GB; strata 推理引擎常驻 46.9GB 时 Vulkan transient heap OOM):
+#   FPV_SHOTS=1 timeout 180 /home/shy/UnrealEngine/Engine/Binaries/Linux/UnrealEditor-Cmd \
+#     "/home/shy/桌面/fpv-development/FPVWar.uproject" /Game/Maps/CityBattle \
+#     -game -RenderOffscreen -unattended -nopause -nosplash -ResX=1280 -ResY=720 -stdout
+# 全自动周期(orchestrator 维护): /tmp/opencode/run_shots.sh
+#   停 qwen38 腾显存 → systemd-inhibit 防休眠 → 三图 → 自动拉起 qwen38
+# 产物: /tmp/opencode/shots/<Map>_<tag>.png; 每任务带 try/except 全量 traceback 日志。
+import unreal, os, sys, time, shutil, traceback
 
 SHOTS_DIR = "/tmp/opencode/shots"
 RES = "1920x1080"
@@ -36,6 +29,8 @@ DEPLOY = {
     "MountainBattle": {"center": unreal.Vector(0., 0., 0.),         "yaw": -49.4},
     "MainLevel":      {"center": unreal.Vector(0., 0., 0.),         "yaw": 0.},
 }
+
+def W(s): unreal.log_warning(f"[SHOT] {s}")
 
 def _screenshots_root():
     try:
@@ -56,37 +51,40 @@ def _png_snapshot(root):
     return out
 
 class ShotPipeline:
+    """任务表调度: (到期时刻, 动作)。相机一旦搬设(forced), 每 tick 重申防被覆盖。"""
+
     def __init__(self):
-        self.t0 = None        # Pawn 出现 = BeginPlay 完成基准
-        self.stage = 0        # 0待spawn 1待俯拍 2待近景 3待退出 4完毕
+        self.t0 = None
+        self.tasks = []          # [(due, tag_done_flag, fn)]
+        self.pendings = []       # [(目标文件名, 快照, 计划拷贝时刻)]
         self.map = "Map"
         self.cam = None
-        self.pending = None   # (目标文件名, 截图前快照, 计划拷贝时刻)
+        self.forced = None       # (loc, rot) 每 tick 重申
+
+    # ── 基础动作 ──
+    def _pawn(self):
+        w = unreal.FpvShotProbe.get_game_world()
+        return w, (unreal.GameplayStatics.get_player_pawn(w, 0) if w else None)
+
+    def _get_fpv_cam(self, pawn):
+        if self.cam:
+            return self.cam
+        got = pawn.get_components_by_class(unreal.CameraComponent)
+        comps = got[1] if isinstance(got, tuple) else got
+        self.cam = next((c for c in comps if c.get_name() == "FpvCam"),
+                        comps[0] if comps else None)
+        return self.cam
 
     def _shoot(self, tag):
-        w = unreal.FpvShotProbe.get_game_world()
+        w, pc_world = self._pawn()
         pc = unreal.GameplayStatics.get_player_controller(w, 0) if w else None
         if not pc:
-            unreal.log_warning(f"[SHOT] {tag} 跳过: 无 PlayerController")
+            W(f"{tag} 跳过: 无 PlayerController")
             return
         before = _png_snapshot(_screenshots_root())
-        unreal.GameplayStatics.exec_console_command(pc, f"HighResShot {RES}")
-        self.pending = (f"{self.map}_{tag}.png", before, time.time() + 1.5)
-        unreal.log_warning(f"[SHOT] {tag} HighResShot {RES} 已触发")
-
-    def _move_cam(self, loc, rot):
-        if not self.cam:
-            w = unreal.FpvShotProbe.get_game_world()
-            self.cam = unreal.GameplayStatics.spawn_actor_from_class(
-                w, unreal.CameraActor, loc, rot)
-            pc = unreal.GameplayStatics.get_player_controller(w, 0)
-            # UFUNCTION 无默认值透传 → 全部参数显式给
-            pc.set_view_target_with_blend(
-                self.cam, 0.0, unreal.ViewTargetBlendFunction.VT_BLEND_LINEAR, 0.0, False)
-            unreal.log_warning("[SHOT] 机位切换: CameraActor + set_view_target_with_blend")
-        else:
-            self.cam.set_actor_location(loc, False, False)
-            self.cam.set_actor_rotation(rot, False)
+        unreal.SystemLibrary.execute_console_command(pc, f"HighResShot {RES}")
+        self.pendings.append((f"{self.map}_{tag}.png", before, time.time() + 1.5))
+        W(f"{tag} HighResShot {RES} 已触发 (快照时已有 {len(before)} png)")
 
     def _find_gun(self, w):
         got = unreal.GameplayStatics.get_all_actors_of_class(w, unreal.Actor)
@@ -99,13 +97,91 @@ class ShotPipeline:
                 continue
         return None
 
-    def on_tick(self, _dt):
-        if self.stage >= 4:
+    def _cam_set(self, cam):
+        """5.9 漂移防御: set_is_active→set_active; set_world_* 多了 teleport 参数"""
+        setter = getattr(cam, "set_active", None) or getattr(cam, "set_is_active", None)
+        if setter:
+            setter(True)
+
+    @staticmethod
+    def _world(loc, rot, cam):
+        try:
+            cam.set_world_location(loc, False, True)
+        except TypeError:
+            cam.set_world_location(loc, False)
+        try:
+            cam.set_world_rotation(rot, False, True)
+        except TypeError:
+            cam.set_world_rotation(rot, False)
+
+    def _cam_ovh(self):
+        _w, pawn = self._pawn()
+        cam = self._get_fpv_cam(pawn)
+        if not cam:
+            W("机位2 失败: 无相机分量"); return
+        c = next((v for k, v in DEPLOY.items() if k in self.map), DEPLOY["MainLevel"])
+        loc = unreal.Vector(c["center"].x, c["center"].y, c["center"].z + 4000.)
+        self.forced = (loc, unreal.Rotator(-45., c["yaw"], 0.))
+        self._cam_set(cam)
+        W(f"机位2: 环带上方40m ({loc.x/100:.0f},{loc.y/100:.0f},{loc.z/100:.0f})m pitch=-45")
+
+    def _cam_gun(self):
+        w, pawn = self._pawn()
+        cam = self._get_fpv_cam(pawn)
+        gun = self._find_gun(w)
+        if not cam or not gun:
+            W("机位3 失败: 无相机或场景无 FpvAntiAirGun"); return
+        g = gun.get_actor_location()
+        self.forced = (unreal.Vector(g.x - 1200., g.y, g.z + 250.),
+                       unreal.Rotator(-12., 0., 0.))
+        self._cam_set(cam)
+        W(f"机位3: 高炮@({g.x/100:.0f},{g.y/100:.0f},{g.z/100:.0f})m 相机其-X 12m")
+
+    def _quit(self):
+        if self.pendings:
+            self.tasks.append((time.time() - self.t0 + 1.0, "quit", self._quit))
             return
-        # 上一发 HighResShot 异步落盘 → 差分拷贝改名
-        if self.pending and time.time() >= self.pending[2]:
-            name, before, _ = self.pending
-            self.pending = None
+        W("收尾: quit_game")
+        unreal.SystemLibrary.quit_game()
+
+    # ── tick ──
+    def _schedule(self):
+        self.tasks = [
+            (2.0, "spawn_view", lambda: self._shoot("spawn_view")),
+            (4.0, "cam_ovh",    self._cam_ovh),
+            (4.6, "shot_ovh",   lambda: self._shoot("overhead45")),
+            (6.5, "cam_gun",    self._cam_gun),
+            (7.2, "shot_gun",   lambda: self._shoot("aaa_close")),
+            (9.0, "quit",       self._quit),
+        ]
+
+    def on_tick(self, dt):
+        # 休眠/卡顿跳变防御: 引擎 _dt 异常大 → 重新锚定时间轴, 顺延全部任务
+        if self.t0 is not None and dt > 2.0:
+            jump = dt
+            self.t0 = time.time()
+            self.tasks = [(d + jump, f, fn) for d, f, fn in self.tasks]
+            W(f"检测到 {_dt_fmt(jump)} 大跳变(疑似休眠), 时间轴已重新锚定")
+        if self.stage_done():
+            return
+        # 相机重申(防任何逻辑每帧覆盖 world 变换); 连续失败 5 次即停, 防错误刷屏
+        if self.forced:
+            _w, pawn = self._pawn()
+            cam = self._get_fpv_cam(pawn) if pawn else None
+            if cam:
+                try:
+                    self._world(self.forced[0], self.forced[1], cam)
+                    self.enforce_fails = 0
+                except Exception:
+                    self.enforce_fails = getattr(self, "enforce_fails", 0) + 1
+                    if self.enforce_fails == 5:
+                        W("相机重申连续失败, 放弃: \n" + traceback.format_exc())
+                        self.forced = None
+        # HighResShot 异步落盘 → 差分拷贝
+        still = []
+        for name, before, when in self.pendings:
+            if time.time() < when:
+                still.append((name, before, when)); continue
             newest, newest_t = None, 0.0
             for p, mt in _png_snapshot(_screenshots_root()).items():
                 if p not in before and mt > newest_t:
@@ -114,48 +190,34 @@ class ShotPipeline:
                 os.makedirs(SHOTS_DIR, exist_ok=True)
                 dst = os.path.join(SHOTS_DIR, name)
                 shutil.copyfile(newest, dst)
-                unreal.log_warning(f"[SHOT] 已存 {dst} ({os.path.getsize(dst)//1024} KB)")
+                W(f"已存 {dst} ({os.path.getsize(dst)//1024} KB)")
             else:
-                unreal.log_warning(f"[SHOT] 警告: {name} 未见新 PNG (渲染未出帧?)")
-
-        w = unreal.FpvShotProbe.get_game_world()
-        pawn = unreal.GameplayStatics.get_player_pawn(w, 0) if w else None
+                W(f"警告: {name} 未见新 PNG (渲染未出帧?)")
+        self.pendings = still
+        # 任务表
+        _w, pawn = self._pawn()
         if not pawn:
-            return                      # BeginPlay 未完成
+            return                                   # BeginPlay 未完成
         if self.t0 is None:
             self.t0 = time.time()
             self.map = unreal.FpvShotProbe.get_game_map_name().rsplit(".", 1)[-1]
-            unreal.log_warning(f"[SHOT] 管线就绪 map={self.map} (BeginPlay 后开始计时)")
+            self._schedule()
+            W(f"管线就绪 map={self.map} (BeginPlay 后开始计时)")
             return
         t = time.time() - self.t0
-        if self.stage == 0 and t >= 2.0:
-            self.stage = 1
-            self._shoot("spawn_view")
-        elif self.stage == 1 and t >= 4.0:
-            self.stage = 2
-            c = next((v for k, v in DEPLOY.items() if k in self.map),
-                     {"center": unreal.Vector(0., 0., 0.), "yaw": 0.})
-            loc = unreal.Vector(c["center"].x, c["center"].y, c["center"].z + 4000.)
-            self._move_cam(loc, unreal.Rotator(-45., c["yaw"], 0.))
-            unreal.log_warning(f"[SHOT] 机位2: 环带中心上方40m ({loc.x/100:.0f},{loc.y/100:.0f},{loc.z/100:.0f})m pitch=-45")
-            self._shoot("overhead45")
-        elif self.stage == 2 and t >= 6.0:
-            self.stage = 3
-            gun = self._find_gun(w)
-            if gun:
-                g = gun.get_actor_location()
-                self._move_cam(unreal.Vector(g.x - 1200., g.y, g.z + 250.),
-                               unreal.Rotator(-12., 0., 0.))
-                unreal.log_warning(f"[SHOT] 机位3: 高炮@({g.x/100:.0f},{g.y/100:.0f},{g.z/100:.0f})m 相机其-X 12m")
-                self._shoot("aaa_close")
-            else:
-                unreal.log_warning("[SHOT] 机位3 跳过: 场景无 FpvAntiAirGun")
-        elif self.stage == 3 and t >= 9.0:
-            self.stage = 4
-            unreal.log_warning("[SHOT] 收尾: quit_game")
-            unreal.SystemLibrary.quit_game()
+        due, self.tasks = [x for x in self.tasks if x[0] <= t], [x for x in self.tasks if x[0] > t]
+        for _, tag, fn in due:
+            try:
+                fn()
+            except Exception:
+                W(f"任务 {tag} 异常:\n" + traceback.format_exc())
+
+    def stage_done(self):
+        return self.t0 is not None and not self.tasks and not self.pendings
+
+def _dt_fmt(s): return f"{s:.1f}s"
 
 if os.environ.get("FPV_SHOTS") == "1":
     PIPE = ShotPipeline()
     unreal.register_slate_post_tick_callback(PIPE.on_tick)
-    unreal.log_warning("[SHOT] capture_shots.py 已加载 (StartupScripts 通道, slate post-tick 驱动)")
+    W("capture_shots.py v3 已加载 (StartupScripts 通道)")
