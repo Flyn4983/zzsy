@@ -57,6 +57,8 @@ public:
 
 	// ---- 可调参数 (§3)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float SightRangeCm = 35000.f;  // 自身视距 350m
+	/** P5-b 起飞保护窗 (s): 机体出生 N 秒内不锁定不射击 (新机体贴地/爬升期免挨打, 出网后再交战) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float SpawnProtectS = 12.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float ProjSpeedCmS = 38000.f;  // 弹速 380 m/s
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float FireRateHz = 10.f;       // 射速 10/s
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") int32 BurstRounds = 5;         // 点射 5 发/束

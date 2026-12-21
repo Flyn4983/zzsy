@@ -272,6 +272,7 @@ void AFpvQuadPawn::BeginPlay()
 	LoadSettings();
 
 	// 场地可能比本机晚一帧生成 (GameMode::BeginPlay 里才 Spawn): 先冻结物理, 找到后再复位到起飞点
+	LaunchGameTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	Field = FindField();
 	if (Field) { StartCm = Field->StartCm; StartYawDeg = Field->StartYawDeg; }
 	else bWaitingForField = true;
@@ -280,6 +281,7 @@ void AFpvQuadPawn::BeginPlay()
 	ChasePos = GetActorLocation() - FVector(250, 0, -80);
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->ConsoleCommand(TEXT("r.SetNearClipPlane 0.5"));
 	bTestFlight = FParse::Param(FCommandLine::Get(), TEXT("FpvTestFlight"));   // -FpvTestFlight: 剧本化打杆, 自动化验证用
+	bFlyHold = FParse::Param(FCommandLine::Get(), TEXT("FPVFlyHold"));         // -FPVFlyHold: 永恒悬停 (截图/展示: 爬至15m定点)
 	FParse::Value(FCommandLine::Get(), TEXT("FpvCam="), CamMode); CamMode = FMath::Clamp(CamMode, 0, int32(NumCams) - 1);
 }
 
@@ -312,6 +314,8 @@ void AFpvQuadPawn::ReleaseToStart(const FVector& StartLocCm, float YawDeg)
 	StartCm = StartLocCm; StartYawDeg = YawDeg;
 	ResetToStart();
 	ChasePos = StartCm + FVector(-250, 0, 80);
+	UE_LOG(LogTemp, Warning, TEXT("[START] 战场释放: (%.0f,%.0f,%.0f)cm yaw=%.1f"),
+		StartLocCm.X, StartLocCm.Y, StartLocCm.Z, YawDeg);
 }
 
 void AFpvQuadPawn::ApplySettings()
@@ -495,6 +499,19 @@ void AFpvQuadPawn::UpdateInputs(float Dt)
 		if (FMath::FloorToInt(t) != FMath::FloorToInt(t - Dt))
 			UE_LOG(LogTemp, Display, TEXT("FPV test t=%.0f pos=(%.1f %.1f %.1f) m  %.0f km/h  pitch %.0f roll %.0f  armed %d crashed %d impact %.1f"), t, Sim.pos.x, Sim.pos.y, Sim.pos.z,
 				fpv::Len(Sim.vel) * 3.6, Sim.PitchDeg(), Sim.RollDeg(), Sim.armed, Sim.crashed, Sim.crashImpact);
+		return;
+	}
+
+	// -FPVFlyHold: 永恒悬停 (截图/展示模式)。解锁爬升至 15m, 高度 P 控制定点, 永不落地
+	if (bFlyHold)
+	{
+		const double t = TestTime += Dt;
+		In = fpv::Inputs(); In.armed = true;
+		if (t >= 1.0)
+		{
+			const double AltM = Sim.pos.z / 100.0;
+			In.throttle = double(FMath::Clamp(0.42f + float(15.0 - AltM) * 0.015f, 0.0f, 0.7f));
+		}
 		return;
 	}
 

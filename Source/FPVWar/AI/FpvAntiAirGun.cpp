@@ -191,8 +191,10 @@ void AFpvAntiAirGun::BeginPlay()
 		Tint(BarrelL, FLinearColor(0.05f, 0.05f, 0.055f));
 		Tint(BarrelR, FLinearColor(0.05f, 0.05f, 0.055f));
 	}
-	UE_LOG(LogTemp, Display, TEXT("[AAA] gun online @ (%.0f,%.0f) sight=%.0fm"),
-		GetActorLocation().X / 100.f, GetActorLocation().Y / 100.f, SightRangeCm / 100.f);
+	// 截图/展示专用后门: -FPVNoAAA → 保护窗无限大 (仅自动化取证用, 不碰默认值)
+	if (FParse::Param(FCommandLine::Get(), TEXT("FPVNoAAA"))) SpawnProtectS = 1e9f;
+	UE_LOG(LogTemp, Display, TEXT("[AAA] gun online @ (%.0f,%.0f) sight=%.0fm protect=%.0fs"),
+		GetActorLocation().X / 100.f, GetActorLocation().Y / 100.f, SightRangeCm / 100.f, SpawnProtectS);
 }
 
 void AFpvAntiAirGun::NotifyRadarTarget_Implementation(AFpvQuadPawn* Quad)
@@ -203,6 +205,9 @@ void AFpvAntiAirGun::NotifyRadarTarget_Implementation(AFpvQuadPawn* Quad)
 		return;
 	}
 	if (Quad->IsQuadDestroyed()) return;
+	// P5-b 起飞保护窗内不接管雷达目标
+	UWorld* RW = GetWorld();
+	if (RW && RW->GetTimeSeconds() - Quad->LaunchGameTime < SpawnProtectS) return;
 	if (Target != Quad)
 	{
 		Target = Quad;
@@ -233,6 +238,8 @@ void AFpvAntiAirGun::ScanAndAcquire()
 			if (!bDiag) UE_LOG(LogTemp, Display, TEXT("[AAA] scan-diag %s skipped: destroyed/dead"), *GetNameSafe(Q));
 			continue;
 		}
+		if (W->GetTimeSeconds() - Q->LaunchGameTime < SpawnProtectS)   // P5-b 起飞保护窗
+			continue;
 		const FVector T = Q->GetActorLocation();
 		const float Dist = float((T - Base).Size());
 		if (Dist > BestDist)

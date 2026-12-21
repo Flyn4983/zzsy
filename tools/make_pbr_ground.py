@@ -104,6 +104,7 @@ def inst(name, textures):
     for pname, tex_base in textures.items():
         unreal.MaterialEditingLibrary.set_material_instance_texture_parameter_value(
             mic, pname, eal.load_asset(f"{PKG}/{tex_base}_{pname}"))
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mic, "TileScale", 2.0)   # 2m/铺 (landscape 1uv=1m)
     try:
         unreal.MaterialEditingLibrary.recompile_material(mic)
     except Exception:

@@ -83,6 +83,10 @@ public:
 	void ApplyField(AFpvFlightField* InField);
 	/** P5-b 战场图(无训练场): 解除等待场地的物理冻结, 起飞点改由部署坐标接管 */
 	void ReleaseToStart(const FVector& StartLocCm, float YawDeg);
+	/** 是否仍在等场地 (GameMode 据此只释放一次, 不拽回已放飞机体) */
+	bool IsWaitingForField() const { return bWaitingForField; }
+	/** 本机 BeginPlay 时刻 (s): 防空据此执行起飞保护窗, 新出击机体不秒lock */
+	double LaunchGameTime = 0.0;
 
 	// ---- B3: 部件驱动组件 (挂骨骼化 SK_* 资产时按 manifest 配 PartBindings; 默认空 = 灰盒行为不变)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "FPV|Parts") TObjectPtr<UFpvPartsDriver> PartsDriver;
@@ -200,6 +204,7 @@ private:
 	bool bCrashReported = false;                    // 本次 crashed 已广播过 OnCrashed (复位后重新允许)
 	FVector ChasePos = FVector::ZeroVector;
 	bool bTestFlight = false; double TestTime = 0;
+	bool bFlyHold = false;                       // -FPVFlyHold: 截图悬停模式
 	bool bQuadDestroyed = false;                    // P4§1: 血量归零已击毁 (只广播一次 OnQuadDestroyed)
 	double LinkCutUntil = -100.0;                   // P4§1: EW 断链截止世界时刻 (s)
 	bool bTestPin = false; FVector TestPinLoc = FVector::ZeroVector;   // P4§4: 冒烟钉死悬停

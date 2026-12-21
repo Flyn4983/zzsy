@@ -118,7 +118,15 @@ void AFpvWarGameMode::SelectDeploySet()
 	}
 	else
 	{
-		bCustomStart = false;   // 默认: 沿用 Field 坐标 (MainLevel 回归特征行零变更)
+		bCustomStart = false;   // 默认: 沿用 Field 坐标 (MainLevel 回归特征线零变更)
+	}
+
+	// P5-b: 战场出生点贴真地面 +40cm 释放 (disarmed 无推力贴地, 远低于 11m/s 撞击阈值;
+	// 旧固定 Z=1.5~2m 会悬半空被预警网内高炮当靶打 — 16:28 截图快验实锤)
+	if (bCustomStart)
+	{
+		DeployStart.Z = GroundZAt(DeployStart) + 40.f;
+		UE_LOG(LogTemp, Warning, TEXT("[DEPLOY] 贴地修正: start Z → %.0f cm (射线地面+40)"), DeployStart.Z);
 	}
 }
 
@@ -149,6 +157,8 @@ void AFpvWarGameMode::BeginMission(int32 Index)
 	UWorld* W = GetWorld();
 	if (!W) return;
 	SelectDeploySet();   // B5/B6: 按地图名选定部署坐标集 (默认分支与原坐标一致)
+	// P5-b: 此刻 bCustomStart 才为真 → 立即放行插件预生成的首机 (等 1s 兜底会被高炮先打)
+	ScanQuads();
 	MissionIndex = Index;
 	bMissionComplete = false;
 	bMissionFailed = false;
@@ -291,13 +301,14 @@ void AFpvWarGameMode::ScanQuads()
 {
 	for (TActorIterator<AFpvQuadPawn> It(GetWorld()); It; ++It)
 	{
+		// P5-b: 战场图无训练场, 无人机 bWaitingForField 永不自解 → 先释放再谈绑定。
+		// 只放"仍在等待"的 (IsWaitingForField), 已放飞机体不受影响; 必须先于 Bound 短路
+		if (bCustomStart && !(*It)->Field && (*It)->IsWaitingForField())
+			(*It)->ReleaseToStart(DeployStart, DeployYaw);
 		if (BoundQuads.Contains(*It)) continue;
 		(*It)->OnCrashed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleQuadCrashed);
 		(*It)->OnQuadDestroyed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleQuadDestroyed);
 		BoundQuads.Add(*It);
-		// P5-b: 战场图无训练场, 无人机 bWaitingForField 永不自解 → 绑定即释放到部署点
-		if (bCustomStart && !(*It)->Field)
-			(*It)->ReleaseToStart(DeployStart, DeployYaw);
 	}
 }
 
