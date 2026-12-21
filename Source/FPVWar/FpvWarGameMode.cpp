@@ -12,6 +12,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
@@ -165,21 +166,22 @@ void AFpvWarGameMode::ScatterScenery()
 	const bool bMtn  = Map.Contains(TEXT("MountainBattle"));
 	if (!bCity && !bMtn) return;
 
-	// 资产池 (fir a/b/c + pine a/b/c; shrub 另计)
-	TArray<UStaticMesh*> Pool;
-	static const TCHAR* MeshPaths[] = {
-		TEXT("/Game/Art/Trees/fir_sapling_1k/StaticMeshes/fir_sapling_a.fir_sapling_a"),
-		TEXT("/Game/Art/Trees/fir_sapling_1k/StaticMeshes/fir_sapling_b.fir_sapling_b"),
-		TEXT("/Game/Art/Trees/fir_sapling_1k/StaticMeshes/fir_sapling_c.fir_sapling_c"),
-		TEXT("/Game/Art/Trees/pine_sapling_small_1k/StaticMeshes/pine_sapling_small_a.pine_sapling_small_a"),
-		TEXT("/Game/Art/Trees/pine_sapling_small_1k/StaticMeshes/pine_sapling_small_b.pine_sapling_small_b"),
-		TEXT("/Game/Art/Trees/pine_sapling_small_1k/StaticMeshes/pine_sapling_small_c.pine_sapling_small_c"),
-	};
-	for (const TCHAR* P : MeshPaths)
-		if (UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, P)) Pool.Add(M);
-	UStaticMesh* Shrub = LoadObject<UStaticMesh>(nullptr,
-		TEXT("/Game/Art/Trees/shrub_01_1k/StaticMeshes/shrub_01_1k.shrub_01_1k"));
-	if (Pool.Num() == 0) { UE_LOG(LogTemp, Warning, TEXT("[SCENERY] 树资产全载不到, 放弃")); return; }
+	// P5-c v2: 真树池 (Trees2=Poly Haven FBX 1k 带alpha), 资产注册表自发现免硬编码路径;
+	// 名含 shrub/searsia → 灌木池。缩放按原生 bounds 高度自适应 (换树种零调参)
+	TArray<UStaticMesh*> Pool, BushPool;
+	{
+		FAssetRegistryModule& ARM = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+		TArray<FAssetData> Assets;
+		ARM.Get().GetAssetsByPath(FName(TEXT("/Game/Art/Trees2")), Assets, /*bRecursive=*/true);
+		for (const FAssetData& A : Assets)
+		{
+			if (!A.AssetClassPath.GetAssetName().IsEqual(TEXT("StaticMesh"))) continue;
+			UStaticMesh* M = Cast<UStaticMesh>(A.GetAsset());
+			if (!M) continue;
+			(M->GetName().Contains(TEXT("shrub")) || M->GetName().Contains(TEXT("searsia")) ? BushPool : Pool).Add(M);
+		}
+	}
+	if (Pool.Num() == 0) { UE_LOG(LogTemp, Warning, TEXT("[SCENERY] 真树池空 (/Game/Art/Trees2), 放弃")); return; }
 
 	// 禁區: 目标/高炮/雷达 + 出生点 (交战区与起飞视野留净空)
 	TArray<FVector> KeepOut;
@@ -213,20 +215,23 @@ void AFpvWarGameMode::ScatterScenery()
 		if (!bKeep) for (const FVector& Q : Placed) if (FVector::Dist2D(P, Q) < 600.f) { bKeep = true; break; }
 		if (bKeep) { ++nSkipKeep; continue; }
 
-		const bool bBush = Shrub && Rng.GetFraction() < 0.25f;
-		UStaticMesh* M = bBush ? Shrub : Pool[Rng.RandRange(0, Pool.Num() - 1)];
+		const bool bBush = BushPool.Num() > 0 && Rng.GetFraction() < 0.25f;
+		UStaticMesh* M = bBush ? BushPool[Rng.RandRange(0, BushPool.Num() - 1)]
+		                       : Pool[Rng.RandRange(0, Pool.Num() - 1)];
 		FActorSpawnParameters Sp; Sp.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		AStaticMeshActor* T = W->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(),
 			P, FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), Sp);
 		if (!T) { ++nSkipGround; continue; }
 		T->GetStaticMeshComponent()->SetStaticMesh(M);
-		// 树苗原生高1.3m/灌木高0.4m → 5.5~10x=7~13m 针叶林, 灌木 2~3.5x=宽5~9m 灌丛
-		T->SetActorScale3D(FVector(bBush ? Rng.FRandRange(2.0f, 3.5f) : Rng.FRandRange(5.5f, 10.f)));
+		// 自适应缩放: 按网格原生 bounds 高 → 乔木 7~14m / 灌木 1.2~3.0m
+		const float NativeH = FMath::Max(2.f * M->GetBounds().BoxExtent.Z, 10.f);
+		const float TargetH = bBush ? Rng.FRandRange(120.f, 300.f) : Rng.FRandRange(700.f, 1400.f);
+		T->SetActorScale3D(FVector(TargetH / NativeH));
 		Placed.Add(P);
 		bBush ? ++nBush : ++nTree;
 	}
-	UE_LOG(LogTemp, Warning, TEXT("[SCENERY] '%s' 树=%d 灌木=%d 跳(地/顶)=%d 跳(禁區)=%d 池=%d"),
-		*Map, nTree, nBush, nSkipGround, nSkipKeep, Pool.Num());
+	UE_LOG(LogTemp, Warning, TEXT("[SCENERY] '%s' 树=%d 灌木=%d 跳(地/顶)=%d 跳(禁區)=%d 池=%d+%d"),
+		*Map, nTree, nBush, nSkipGround, nSkipKeep, Pool.Num(), BushPool.Num());
 }
 
 void AFpvWarGameMode::BeginMission(int32 Index)

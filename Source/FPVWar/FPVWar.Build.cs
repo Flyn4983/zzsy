@@ -26,11 +26,12 @@ public class FPVWar : ModuleRules
 		// FPVFlight 插件模块头文件 (插件源码未分 Public/ 目录, 需显式加入搜索路径)
 		PublicIncludePaths.Add(Path.GetFullPath(Path.Combine(ModuleDirectory, "..", "..", "Plugins", "FPVFlight", "Source", "FPVFlight")));
 
-		// 私有依赖: UI (Slate) — HUD/OSD 系统
+		// 私有依赖: UI (Slate) — HUD/OSD 系统; AssetRegistry — ScatterScenery 真树自发现
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"Slate",
-			"SlateCore"
+			"SlateCore",
+			"AssetRegistry"
 		});
 	}
 }
