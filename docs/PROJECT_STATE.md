@@ -69,3 +69,10 @@
 - **MCP** UE5.9 内置实测通过（-ModelContextProtocolStartServer / :8000 握手 OK / 25 toolsets），opencode.json 已启用（重启生效）。
 - 我亲跑证据：BUILD_EXIT=0(0 error) + 冒烟 quads=1 pc=ok field=ok 无 Fatal（fixer 提交后复核）。
 - B4 待办移交：①挂 SK_* 用 PoseableMeshComponent ②槽名材质映射(Paint_Olive 等→FPVWarKit) ③蒙皮权重骨组复核(Rotor_FL vs Rotor_FL1) ④MainLevel 灰盒→实网。
+
+
+### 2026-12-21 — B4 分体实网挂接完成（fixer+我复核）
+- AFpvTargetActor 加 PoseableMesh+PartsDriver 组件对(默认空零影响) + SetupParts(); tank_pivot 挂首个装甲目标, 身管 0.05Hz sin 扫描演示(仅 FPV_TEST_PARTS=1)。
+- **B3 轴向 bug 被 B4 日志断言当场抓获**: Rotor/Turret 原写 FRotator(0,0,deg)=绕X → 修 FRotator(0,deg,0) 真绕Z。教训: 骨骼驱动必须有回读角度日志断言, 静态编译发现不了轴错位。
+- UE5.9 新漂移: FSoftObjectPath 用 TryLoad(无 LoadSynchronous); PoseableMesh 挂资产用 SetSkinnedAssetAndUpdate(继承自 SkinnedMeshComponent); FDetachmentTransformRules。
+- 我亲跑: BUILD=0 / parts 冒烟 turret=24.3→28.5→30.0→28.5→24.3 精确命中 30·sin 理论值, 0 Fatal / 回归冒烟 MISSION 正常 PARTS 静默。提交 969e12d。
