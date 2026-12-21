@@ -305,6 +305,15 @@ void AFpvQuadPawn::ApplyField(AFpvFlightField* InField)
 	Say(TEXT("训练场就绪 — R 解锁, W 加油门"));
 }
 
+void AFpvQuadPawn::ReleaseToStart(const FVector& StartLocCm, float YawDeg)
+{
+	Field = nullptr;
+	bWaitingForField = false;
+	StartCm = StartLocCm; StartYawDeg = YawDeg;
+	ResetToStart();
+	ChasePos = StartCm + FVector(-250, 0, 80);
+}
+
 void AFpvQuadPawn::ApplySettings()
 {
 	fpv::QuadParams& P = Sim.P;

@@ -22,5 +22,7 @@ public:
 	virtual void BeginPlay() override;
 
 protected:
+	/** P5-b: 战场图(City/Mountain)覆写 false — 训练场(程序色块地形+锥树)不再覆盖真地形 */
+	virtual bool ShouldBuildField() const { return true; }
 	UPROPERTY(BlueprintReadOnly, Category = "FPV") TObjectPtr<AFpvFlightField> Field;   // BeginPlay 生成的训练场
 };

@@ -32,6 +32,21 @@ void AFpvWarGameMode::BeginPlay()
 {
 	Super::BeginPlay();   // 天象/训练场/DefaultPawn/ "[FPV] GameMode ready"
 
+	// P5-b: sim_env 竞技场带来一块 15km 见方的 WorldGridMaterial 顶板 (label UEB_Denver_000, z≈1.6km),
+	// 遮天空/污染 SkyLight。运行时拿不到 label (fname=StaticMeshActor_NNN) → 按几何特征拍除:
+	// 半跨 >5km 且中心高 >500m 的"巨板"只有它 (真建筑 ≤155m, 地面板 z≈0)
+	if (UWorld* PW = GetWorld(); PW && PW->GetMapName().Contains(TEXT("CityBattle")))
+	{
+		int32 Slain = 0;
+		for (TActorIterator<AActor> It(PW); It; ++It)
+		{
+			FVector O, E;
+			It->GetActorBounds(false, O, E);
+			if (E.X > 500000.f && O.Z > 50000.f) { It->Destroy(); ++Slain; }   // 半跨>5km 且悬高>500m
+		}
+		UE_LOG(LogTemp, Warning, TEXT("[P5B] 天顶巨板拍除 %d 块 (半跨>5km 且悬高>500m)"), Slain);
+	}
+
 	EnsureEconomyBound();
 	ScanQuads();   // 无人机在 DefaultPawn 流程里早已生成, 直接绑事件
 	GetWorldTimerManager().SetTimer(ScanTimer, this, &AFpvWarGameMode::ScanQuads, 1.f, true);   // 重生兜底
@@ -107,6 +122,28 @@ void AFpvWarGameMode::SelectDeploySet()
 	}
 }
 
+// P5-b: 战场图自带真地形 (CityBattle=竞技场地面+建筑群, MountainBattle=alps DEM 山脊)。
+// 训练场(色块地形+1400 锥树)在其上生成会整体盖住/穿插真地形 → 不生成; MainLevel 维持原样。
+bool AFpvWarGameMode::ShouldBuildField() const
+{
+	const FString Map = GetWorld() ? GetWorld()->GetMapName() : FString();
+	return !(Map.Contains(TEXT("CityBattle")) || Map.Contains(TEXT("MountainBattle")));
+}
+
+// P5-b: 地表高度(cm)。MainLevel 以 Field 程序地形为准 (行为零变更);
+// 战场图无 Field → 自上而下 WorldStatic 射线取真地面 (DEM landscape / 竞技场地面/建筑顶)。
+float AFpvWarGameMode::GroundZAt(const FVector& XY) const
+{
+	if (Field) return AFpvFlightField::GroundZ(XY.X, XY.Y);
+	UWorld* W = GetWorld();
+	if (!W) return 0.f;
+	FHitResult Hit;
+	if (W->LineTraceSingleByChannel(Hit, FVector(XY.X, XY.Y, 300000.f), FVector(XY.X, XY.Y, -300000.f),
+			ECC_WorldStatic, FCollisionQueryParams(SCENE_QUERY_STAT(FpvGround), false)))
+		return Hit.ImpactPoint.Z;
+	return 0.f;   // 无碰撞地面: 竞技场城面 z≈0, 贴地即可
+}
+
 void AFpvWarGameMode::BeginMission(int32 Index)
 {
 	UWorld* W = GetWorld();
@@ -175,7 +212,7 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 		const float R = FMath::FRandRange(15000.f, 30000.f);   // 150~300 m → cm
 		FVector Loc(Center.X + R * FMath::Cos(FMath::DegreesToRadians(Ang)),
 		            Center.Y + R * FMath::Sin(FMath::DegreesToRadians(Ang)), 0.f);
-		Loc.Z = (Field ? AFpvFlightField::GroundZ(Loc.X, Loc.Y) : 0.f) + 100.f;   // 车体半高 100cm
+		Loc.Z = GroundZAt(Loc) + 100.f;   // 车体半高 100cm
 		const FTransform Xf(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), Loc);
 
 		AFpvTargetActor* T = W->SpawnActorDeferred<AFpvTargetActor>(AFpvTargetActor::StaticClass(), Xf,
@@ -218,7 +255,7 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 	{
 		const float Ang = FMath::DegreesToRadians(90.f + 40.f * i);
 		FVector Loc(Center.X + 30000.f * FMath::Cos(Ang), Center.Y + 30000.f * FMath::Sin(Ang), 0.f);
-		Loc.Z = (Field ? AFpvFlightField::GroundZ(Loc.X, Loc.Y) : 0.f) + 100.f;
+		Loc.Z = GroundZAt(Loc) + 100.f;
 		const FTransform Xf(FRotator(0.f, -90.f + 40.f * i, 0.f), Loc);   // 转杆朝向原点
 
 		AFpvRadarStation* R = W->SpawnActorDeferred<AFpvRadarStation>(AFpvRadarStation::StaticClass(), Xf,
@@ -235,7 +272,7 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 	{
 		const float Ang = FMath::DegreesToRadians(90.f + 20.f * (g + 1));
 		FVector Loc(Center.X + 29500.f * FMath::Cos(Ang), Center.Y + 29500.f * FMath::Sin(Ang), 0.f);
-		Loc.Z = Field ? AFpvFlightField::GroundZ(Loc.X, Loc.Y) : 0.f;
+		Loc.Z = GroundZAt(Loc);
 		const FTransform Xf(FRotator(0.f, -90.f - 20.f * (g + 1), 0.f), Loc);   // 炮口朝原点方向
 		FActorSpawnParameters SP;
 		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
@@ -258,6 +295,9 @@ void AFpvWarGameMode::ScanQuads()
 		(*It)->OnCrashed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleQuadCrashed);
 		(*It)->OnQuadDestroyed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleQuadDestroyed);
 		BoundQuads.Add(*It);
+		// P5-b: 战场图无训练场, 无人机 bWaitingForField 永不自解 → 绑定即释放到部署点
+		if (bCustomStart && !(*It)->Field)
+			(*It)->ReleaseToStart(DeployStart, DeployYaw);
 	}
 }
 

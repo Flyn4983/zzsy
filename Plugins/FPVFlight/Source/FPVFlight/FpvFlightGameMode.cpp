@@ -66,12 +66,18 @@ void AFpvFlightGameMode::BeginPlay()
 		PP->Settings.bOverride_AutoExposureBias = true; PP->Settings.AutoExposureBias = -0.5f;
 	}
 
-	// 程序化训练场, 然后把起飞点交给无人机
-	Field = W->SpawnActor<AFpvFlightField>(FVector::ZeroVector, FRotator::ZeroRotator);
-	Field->Build();
-
-	for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)   // 早于场地生成的无人机 (DefaultPawnClass 可能在 BeginPlay 前已生成)
-		It->ApplyField(Field);
+	// 程序化训练场, 然后把起飞点交给无人机 (P5-b: 战场图可关掉, 露出真地形)
+	if (ShouldBuildField())
+	{
+		Field = W->SpawnActor<AFpvFlightField>(FVector::ZeroVector, FRotator::ZeroRotator);
+		Field->Build();
+		for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)   // 早于场地生成的无人机 (DefaultPawnClass 可能在 BeginPlay 前已生成)
+			It->ApplyField(Field);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[FPV] field suppressed (battle map): 真地形接管, 无训练场色块/锥树"));
+	}
 
 	if (APlayerController* PC = W->GetFirstPlayerController())
 	{

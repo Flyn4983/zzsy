@@ -81,6 +81,8 @@ public:
 	// ---- 场地 (程序化训练场); GameMode 生成后调用 ApplyField(), 若本 Pawn 先生成则自行查找
 	UPROPERTY(BlueprintReadOnly, Category = "FPV|World") TObjectPtr<AFpvFlightField> Field;
 	void ApplyField(AFpvFlightField* InField);
+	/** P5-b 战场图(无训练场): 解除等待场地的物理冻结, 起飞点改由部署坐标接管 */
+	void ReleaseToStart(const FVector& StartLocCm, float YawDeg);
 
 	// ---- B3: 部件驱动组件 (挂骨骼化 SK_* 资产时按 manifest 配 PartBindings; 默认空 = 灰盒行为不变)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "FPV|Parts") TObjectPtr<UFpvPartsDriver> PartsDriver;

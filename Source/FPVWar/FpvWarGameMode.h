@@ -33,6 +33,8 @@ class FPVWAR_API AFpvWarGameMode : public AFpvFlightGameMode
 public:
 	AFpvWarGameMode();
 	virtual void BeginPlay() override;
+	/** P5-b: 战场图(City/Mountain)=false — 不生成程序训练场, 露出真地形(竞技场地面/DEMs山脊) */
+	virtual bool ShouldBuildField() const override;
 
 	/** 击杀事件 (HUD 击杀 feed 监听; GameMode 内部先更新 Score) */
 	UPROPERTY(BlueprintAssignable, Category = "FPV|War") FOnWarKill OnKill;
@@ -78,6 +80,8 @@ private:
 	FVector DeployStart   = FVector(0.f, 0.f, 1.f);  // 玩家出生点 (cm, 含 Z)
 	float   DeployYaw     = 0.f;                     // 玩家出生朝向
 	bool    bCustomStart  = false;                   // true → 用上面的坐标; false → 沿用 Field (原行为)
+	/** P5-b: 地表高度(cm): Field 优先(MainLevel 程序地形); 战场无 Field → 向下射线打真地形(DEM/竞技场) */
+	float GroundZAt(const FVector& XY) const;
 	// ---- 测试钩子
 	void TestDetonate();       // P3: FPV_TEST_DETONATE 对目标1结算 200 伤害
 	void TestTick();           // P4: FPV_TEST_AAA_SUICIDE / FPV_TEST_KILL_ALL 节拍钩子
