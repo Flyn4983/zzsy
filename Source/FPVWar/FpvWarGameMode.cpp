@@ -10,6 +10,8 @@
 #include "FpvFlightField.h"
 #include "EngineUtils.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
@@ -152,6 +154,79 @@ float AFpvWarGameMode::GroundZAt(const FVector& XY) const
 	return 0.f;   // 无碰撞地面: 竞技场城面 z≈0, 贴地即可
 }
 
+// P5-c: 战场 CC0 真树散布 (Poly Haven fir/pine sapling + shrub, LOD0 约2~3k面, CC BY 4.0 已在 CREDITS)。
+// 首任务 target/高炮 生成后跑一次; 固定种子=截图确定性; 无 UCX 碰撞(穿树不炸, 已入遗留队)。
+void AFpvWarGameMode::ScatterScenery()
+{
+	UWorld* W = GetWorld();
+	if (!W) return;
+	const FString Map = W->GetMapName();
+	const bool bCity = Map.Contains(TEXT("CityBattle"));
+	const bool bMtn  = Map.Contains(TEXT("MountainBattle"));
+	if (!bCity && !bMtn) return;
+
+	// 资产池 (fir a/b/c + pine a/b/c; shrub 另计)
+	TArray<UStaticMesh*> Pool;
+	static const TCHAR* MeshPaths[] = {
+		TEXT("/Game/Art/Trees/fir_sapling_1k/StaticMeshes/fir_sapling_a.fir_sapling_a"),
+		TEXT("/Game/Art/Trees/fir_sapling_1k/StaticMeshes/fir_sapling_b.fir_sapling_b"),
+		TEXT("/Game/Art/Trees/fir_sapling_1k/StaticMeshes/fir_sapling_c.fir_sapling_c"),
+		TEXT("/Game/Art/Trees/pine_sapling_small_1k/StaticMeshes/pine_sapling_small_a.pine_sapling_small_a"),
+		TEXT("/Game/Art/Trees/pine_sapling_small_1k/StaticMeshes/pine_sapling_small_b.pine_sapling_small_b"),
+		TEXT("/Game/Art/Trees/pine_sapling_small_1k/StaticMeshes/pine_sapling_small_c.pine_sapling_small_c"),
+	};
+	for (const TCHAR* P : MeshPaths)
+		if (UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, P)) Pool.Add(M);
+	UStaticMesh* Shrub = LoadObject<UStaticMesh>(nullptr,
+		TEXT("/Game/Art/Trees/shrub_01_1k/StaticMeshes/shrub_01_1k.shrub_01_1k"));
+	if (Pool.Num() == 0) { UE_LOG(LogTemp, Warning, TEXT("[SCENERY] 树资产全载不到, 放弃")); return; }
+
+	// 禁區: 目标/高炮/雷达 + 出生点 (交战区与起飞视野留净空)
+	TArray<FVector> KeepOut;
+	for (TActorIterator<AFpvTargetActor> It(W); It; ++It) KeepOut.Add(It->GetActorLocation());
+	for (TActorIterator<AFpvAntiAirGun> It(W); It; ++It) KeepOut.Add(It->GetActorLocation());
+	for (TActorIterator<AFpvRadarStation> It(W); It; ++It) KeepOut.Add(It->GetActorLocation());
+	if (bCustomStart) KeepOut.Add(DeployStart);
+
+	FRandomStream Rng(20251221 + (bCity ? 1 : 2));
+	const int32 Want = bCity ? 70 : 160;
+	const float RMin = bCity ? 6000.f : 4000.f;
+	const float RMax = bCity ? 50000.f : 60000.f;
+	const FVector Ctr = bCity ? DeployCenter : FVector::ZeroVector;
+
+	TArray<FVector> Placed;
+	int nTree = 0, nBush = 0, nSkipGround = 0, nSkipKeep = 0;
+	for (int32 i = 0; i < Want * 6 && (nTree + nBush) < Want; ++i)
+	{
+		const float A = Rng.FRandRange(0.f, 2.f * PI);
+		const float R = Rng.FRandRange(RMin, RMax);
+		FVector P(Ctr.X + R * FMath::Cos(A), Ctr.Y + R * FMath::Sin(A), 0.f);
+		FHitResult Hit;
+		if (!W->LineTraceSingleByChannel(Hit, FVector(P.X, P.Y, 300000.f), FVector(P.X, P.Y, -300000.f),
+				ECC_WorldStatic, FCollisionQueryParams(SCENE_QUERY_STAT(FpvScenery), false)))
+			{ ++nSkipGround; continue; }
+		P.Z = Hit.ImpactPoint.Z;
+		if (bCity && P.Z > 250.f) { ++nSkipGround; continue; }   // 城顶不种树
+		bool bKeep = false;
+		for (const FVector& K : KeepOut) if (FVector::Dist2D(P, K) < 2500.f) { bKeep = true; break; }
+		if (!bKeep) for (const FVector& Q : Placed) if (FVector::Dist2D(P, Q) < 400.f) { bKeep = true; break; }
+		if (bKeep) { ++nSkipKeep; continue; }
+
+		const bool bBush = Shrub && Rng.GetFraction() < 0.25f;
+		UStaticMesh* M = bBush ? Shrub : Pool[Rng.RandRange(0, Pool.Num() - 1)];
+		FActorSpawnParameters Sp; Sp.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AStaticMeshActor* T = W->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(),
+			P, FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), Sp);
+		if (!T) { ++nSkipGround; continue; }
+		T->GetStaticMeshComponent()->SetStaticMesh(M);
+		T->SetActorScale3D(FVector(bBush ? Rng.FRandRange(1.2f, 2.4f) : Rng.FRandRange(3.0f, 5.2f)));
+		Placed.Add(P);
+		bBush ? ++nBush : ++nTree;
+	}
+	UE_LOG(LogTemp, Warning, TEXT("[SCENERY] '%s' 树=%d 灌木=%d 跳(地/顶)=%d 跳(禁區)=%d 池=%d"),
+		*Map, nTree, nBush, nSkipGround, nSkipKeep, Pool.Num());
+}
+
 void AFpvWarGameMode::BeginMission(int32 Index)
 {
 	UWorld* W = GetWorld();
@@ -179,6 +254,9 @@ void AFpvWarGameMode::BeginMission(int32 Index)
 
 	// ---- 生成目标 (装甲随机环带 + 雷达站确定性布点) 与高炮群 (预警网半径内)
 	SpawnTargetsForMission(Def);
+
+	// P5-c: 真树已就位 → 目标/高炮坐标此刻已知, 首任务一次性散布 CC0 植被 (禁區避让)
+	if (!bSceneryDone) { bSceneryDone = true; ScatterScenery(); }
 
 	bMissionActive = true;
 	const int32 Stock = GetEconomy() ? GetEconomy()->GetStock(StockKeyFpv) : 0;

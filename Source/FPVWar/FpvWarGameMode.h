@@ -82,6 +82,10 @@ private:
 	bool    bCustomStart  = false;                   // true → 用上面的坐标; false → 沿用 Field (原行为)
 	/** P5-b: 地表高度(cm): Field 优先(MainLevel 程序地形); 战场无 Field → 向下射线打真地形(DEM/竞技场) */
 	float GroundZAt(const FVector& XY) const;
+
+	/** P5-c: 战场 CC0 真树散布 (仅 City/Mountain, 首任务跑一次; 目标/高炮/雷达/出生点留净空) */
+	void ScatterScenery();
+	bool  bSceneryDone = false;
 	// ---- 测试钩子
 	void TestDetonate();       // P3: FPV_TEST_DETONATE 对目标1结算 200 伤害
 	void TestTick();           // P4: FPV_TEST_AAA_SUICIDE / FPV_TEST_KILL_ALL 节拍钩子
