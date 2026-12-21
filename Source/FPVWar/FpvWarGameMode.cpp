@@ -189,9 +189,10 @@ void AFpvWarGameMode::ScatterScenery()
 	if (bCustomStart) KeepOut.Add(DeployStart);
 
 	FRandomStream Rng(20251221 + (bCity ? 1 : 2));
-	const int32 Want = bCity ? 70 : 160;
-	const float RMin = bCity ? 6000.f : 4000.f;
-	const float RMax = bCity ? 50000.f : 60000.f;
+	// 第12轮实拍教训: 5m 树在 24m 视角=针尖 → 加密+放大 (7~13m 针叶林体量, 远景成林线)
+	const int32 Want = bCity ? 130 : 320;
+	const float RMin = bCity ? 5000.f : 3000.f;
+	const float RMax = bCity ? 60000.f : 80000.f;
 	const FVector Ctr = bCity ? DeployCenter : FVector::ZeroVector;
 
 	TArray<FVector> Placed;
@@ -209,7 +210,7 @@ void AFpvWarGameMode::ScatterScenery()
 		if (bCity && P.Z > 250.f) { ++nSkipGround; continue; }   // 城顶不种树
 		bool bKeep = false;
 		for (const FVector& K : KeepOut) if (FVector::Dist2D(P, K) < 2500.f) { bKeep = true; break; }
-		if (!bKeep) for (const FVector& Q : Placed) if (FVector::Dist2D(P, Q) < 400.f) { bKeep = true; break; }
+		if (!bKeep) for (const FVector& Q : Placed) if (FVector::Dist2D(P, Q) < 600.f) { bKeep = true; break; }
 		if (bKeep) { ++nSkipKeep; continue; }
 
 		const bool bBush = Shrub && Rng.GetFraction() < 0.25f;
@@ -219,7 +220,8 @@ void AFpvWarGameMode::ScatterScenery()
 			P, FRotator(0.f, Rng.FRandRange(0.f, 360.f), 0.f), Sp);
 		if (!T) { ++nSkipGround; continue; }
 		T->GetStaticMeshComponent()->SetStaticMesh(M);
-		T->SetActorScale3D(FVector(bBush ? Rng.FRandRange(1.2f, 2.4f) : Rng.FRandRange(3.0f, 5.2f)));
+		// 树苗原生高1.3m/灌木高0.4m → 5.5~10x=7~13m 针叶林, 灌木 2~3.5x=宽5~9m 灌丛
+		T->SetActorScale3D(FVector(bBush ? Rng.FRandRange(2.0f, 3.5f) : Rng.FRandRange(5.5f, 10.f)));
 		Placed.Add(P);
 		bBush ? ++nBush : ++nTree;
 	}
