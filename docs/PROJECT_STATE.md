@@ -81,3 +81,7 @@
 - CityBattle: UavSimArena 基底 674A 零断链 + SelectDeploySet() 按地图名分坐标集(CityBattle 出生=广场(10,80)m 距建筑31m; 默认分支零变更)。MountainBattle: alps DEM npz→16bit PNG→Landscape(505²/起伏1023m/峰顶实测出生)。
 - 我亲跑: BUILD=0; 三路冒烟全 rc=124 无 Fatal——CityBattle `[DEPLOY]+[MISSION]`、MountainBattle `[DEPLOY] start=(96,-112,513)m+[MISSION]`、MainLevel 回归零变化(无 DEPLOY)。
 - 里程碑: **三张可玩战场(训练场/城市/山地) × 完整任务循环**全部无头验证通过。UE5.9 坑: WorldSettings 用 default_game_mode(无 game_mode_override); create_landscape component_count 要 IntPoint。
+
+### 2026-12-21 — P5-a 收口：爆炸音频✅ + 截图管线✅待显存窗口
+- 音频(5ce663a): Kenney→48k wav→/Game/Audio 2件; DetonationComponent 惰性兜底加载+随机变调播放; 亲跑 FPV_TEST_KILL_ALL=1 → `[SFX] detonation fallback loaded=2` 起爆点全链+COMPLETE 正常。旋翼 loop 音缺素材(不硬凑)。
+- 截图管线: tools/capture_shots.py 三点机位(CameraActor 方案, QuadPawn 姿态被 QuadSim 每帧接管不可传送)+FpvShotProbe 只读探针。**出图被显存硬阻塞**(strata 推理引擎=AI自身宿主占46.85GB, 极限参数下16MB分配仍VK OOM, 非UE问题)。用户已选"手动窗口"方案: 显存空闲>2GB(建议≥6GB)时跑 capture_shots.py 头注释那条命令。
