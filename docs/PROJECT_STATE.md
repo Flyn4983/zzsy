@@ -33,7 +33,7 @@
 - [ ] **P2 飞行MVP** ✅ 无头验收全绿(2026-12-21)：FPVFlight插件(MIT QuadSim移植)+键盘输入+程序化训练场+BF风格OSD，冒烟 quads=1/pc=ok/field=ok/0警告/无Fatal；harness实测：悬停油门28%、推重比8.4、600°/s响应t90≈30ms、俯冲138km/h、30m坠落触发解锁断开、turtle 0.33s翻正。**剩人工试飞确认手感**
 - [ ] **P3 爆炸目标** ✅ 复核通过(2026-12-21)：UFpvDetonationComponent(灰盒兜底光+破片+径向衰减伤害+冲量) / AFpvTargetActor(部位kind+自爆+OnTargetDestroyed) / AFpvWarGameMode(4目标+自杀战斗部600伤/10m半径+计分) / AFpvWarHud(四角锁定框+边缘箭头+击杀feed)。冒烟: WAR:targets=4, DETONATE测试 hp=100 精确, 无Fatal
 - [x] **P4 防空AI+任务+经济** ✅ 复核通过(2026-12-21)：雷达站LOCK/高炮预测拦截(曳光弹+½gt²抬高+枪口FireOrigin视差修正)/任务循环(库存→FAILED/清目标→COMPLETE→存档→下一任务)/库存经济(补给扣款+credits结算)/伤害类型下沉FPVFlight插件。我亲跑: BUILD=0 HARNESS=0 冒烟A(静止机被锁被射fire×107)/B(自杀:HIT×12,stock 3→0递减,FAILED)/C(+4700→COMPLETE→#1 begin)。注意: **冒烟前必须 rm -rf Saved/SaveGames**(存档会串台, 读档后任务号/库存非初始态)
-- [ ] **P5 写实打磨**（City Sample 战场、资产、音频、性能）
+- [ ] **P5 写实打磨**（资产换实网 B4→城市布防 B5→山地 B6、音频、性能）🔄 B1✅B2✅B3✅(2026-12-21)
 
 ## 4. 阶段日志
 ### 2026-12-20 — P0b + P1 完成
@@ -60,3 +60,12 @@
 - 我亲跑证据: build_p4verify.log Result:Succeeded(0 error) / harness EXIT=0 数值sane / 冒烟A v_a2.log(#0'铁砧-1'begin+LOCK 300m+fire×107) / B v_b.log(HIT×12, quad lost 2→1→0 单发递减, FAILED) / C v_c.log(+1000×3+1500→COMPLETE score=450→#1 begin 自动补给)。
 - 冒烟纪律(新踩坑): 存档落 Saved/SaveGames/FPVSave.sav 会跨会话串台 → **每轮冒烟前 rm -rf Saved/SaveGames**。
 - 偏差记录: UE5.9 安装版无 RequestMainMenuSaveGame→SaveGameToSlot; EW 仅断链语义; 曳光对无人机=解析线段-球(机体无碰撞体)。
+
+
+### 2026-12-21 — 资产管线 B1–B3 + MCP 完成
+- **B1** 城市资产整拷 280MB（UEB denver 逐栋建筑/City/Outpost 布防件/Nature/Materials/Assets），保持 /Game 原路径零断链；verify_simenv_kit 抽样 91/3677 零失败。提交 f2c1258。
+- **B2** import_rig_kit.py：generated_rig 8 件 FBX → /Game/Art/FPVWarRig 全为 SkeletalMesh（旋翼/轮/炮塔/履带骨骼名 manifest 全命中）；Interchange 自动识别 armature。提交 78ca23f。
+- **B3** UFpvPartsDriver（FPVFlight 插件内，避免主模块反向依赖成环）：rpm_visual/wheel_distance/slew_yaw/slew_pitch 逐行移植 sim_env part_drivers.py；UE5.9 坑——SetBoneRotationByName 只在 UPoseableMeshComponent（SkeletalMeshComponent 已移除）→ B4 挂资产须用 Poseable Mesh；pawn 接线 +9 行（解锁门控油门）。
+- **MCP** UE5.9 内置实测通过（-ModelContextProtocolStartServer / :8000 握手 OK / 25 toolsets），opencode.json 已启用（重启生效）。
+- 我亲跑证据：BUILD_EXIT=0(0 error) + 冒烟 quads=1 pc=ok field=ok 无 Fatal（fixer 提交后复核）。
+- B4 待办移交：①挂 SK_* 用 PoseableMeshComponent ②槽名材质映射(Paint_Olive 等→FPVWarKit) ③蒙皮权重骨组复核(Rotor_FL vs Rotor_FL1) ④MainLevel 灰盒→实网。
