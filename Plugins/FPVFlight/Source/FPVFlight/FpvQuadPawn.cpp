@@ -503,6 +503,7 @@ void AFpvQuadPawn::UpdateInputs(float Dt)
 	}
 
 	// -FPVFlyHold: 永恒悬停 (截图/展示模式)。解锁爬升至 15m, 高度 P 控制定点, 永不落地
+	// 注意单位: QuadSim 世界是米制 (FpvHUD.cpp:69 Alt=S.pos.z-StartCm.Z/100 实锤), 别画蛇添足除 100
 	if (bFlyHold)
 	{
 		const double t = TestTime += Dt;
@@ -510,15 +511,18 @@ void AFpvQuadPawn::UpdateInputs(float Dt)
 		Sim.crashed = false;   // 截图模式免闭锁: 贴地出生被物理弹出会触发撞击锁, 玩家可用 R 解, 自动化没有手
 		if (t >= 1.0)
 		{
-			const double AltM = Sim.pos.z / 100.0;
+			const double AltM = Sim.pos.z;
 			In.throttle = double(FMath::Clamp(0.42f + float(15.0 - AltM) * 0.015f, 0.0f, 0.7f));
 		}
-		if (t > 3.0 && Sim.pos.z < StartCm.Z + 100.0)   // 卡地兜底: 抬到起飞点上方 3m 重来
+		if (t > 3.0 && Sim.pos.z < StartCm.Z / 100.0 + 1.0)   // 卡地兜底: 仍在起飞点1m内 → 经 FromUe 换算(含Y翻转)抬升3m
 		{
-			Sim.pos = { StartCm.X, StartCm.Y, StartCm.Z + 300.0 };
+			Sim.pos = FromUe(StartCm + FVector(0, 0, 300.0));
 			Sim.vel = {};
 			UE_LOG(LogTemp, Warning, TEXT("[FLYHOLD] 卡地兜底: 机体抬升至起飞点+3m"));
 		}
+		if (FMath::FloorToInt(t) != FMath::FloorToInt(t - Dt))
+			UE_LOG(LogTemp, Display, TEXT("FLYHOLD t=%.0f alt=%.1fm thr=%.2f spd=%.0fkm/h"),
+				t, Sim.pos.z, In.throttle, fpv::Len(Sim.vel) * 3.6);
 		return;
 	}
 
