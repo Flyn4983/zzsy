@@ -52,9 +52,16 @@
 
 | # | 任务 | 验证 |
 |---|---|---|
-| B1 | 拷 UavSimClient Content 子集 → `Content/SimEnvKit/`，UE5.9 打开重存 | 编辑器加载无红错、包围盒抽查 |
+| B1 | ✅ 拷 UavSimClient Content 子集 → `Content/SimEnvKit/`，UE5.9 打开重存 | 编辑器加载无红错、包围盒抽查 |
 | B2 | `import_art_kit.py` 扩展 skeletal 导入（`generated_rig/*` + 槽名材质） | 导入日志 SK_* 生成、骨骼数=manifest |
 | B3 | `UFpvPartsDriver` C++（角色→骨骼运动） | harness: 油门→桨转速、移动车→轮转、高炮→炮塔跟踪 |
 | B4 | 玩家机+目标网格替换灰盒 | 冒烟+截图 |
 | B5 | 城市布防关卡 `MainLevel_City`（SimEnvKit 城市+Outpost 雷达/高炮点位） | 帧率/导航冒烟 |
 | B6 | 山地 DEM→Landscape 测试图 | 高程量程核对 |
+
+
+### B1 落地记录 (2026-12-21)
+- 迁移方式: `cp -a UavSimClient/Content/{UEB,City,Outpost,Nature,Materials,Assets} → FPVWar/Content/`(**保持 /Game 原路径**, uasset 硬引用零断链, 故不放 SimEnvKit 子目录)。
+- 核验: verify_simenv_kit.py 抽样 91/3677 全可载 0 失败。
+- 意外之喜: `Assets/uav_quad_camera/SkeletalMeshes/` 旋翼已是**一旋翼一 SkeletalMesh**(rotor-1..4×3配色)+PhysicsAsset+Skeleton——分体驱动可双轨: 自有 generated_rig 走骨骼旋转, 该资产走组件级旋转。
+- City/ = denver OSM 逐栋建筑(数千 SM); Outpost/ = Barrel|Container|Helipad|Pickup|Radar 布防件。
