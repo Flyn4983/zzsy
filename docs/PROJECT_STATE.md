@@ -33,7 +33,7 @@
 - [ ] **P2 飞行MVP** ✅ 无头验收全绿(2026-12-21)：FPVFlight插件(MIT QuadSim移植)+键盘输入+程序化训练场+BF风格OSD，冒烟 quads=1/pc=ok/field=ok/0警告/无Fatal；harness实测：悬停油门28%、推重比8.4、600°/s响应t90≈30ms、俯冲138km/h、30m坠落触发解锁断开、turtle 0.33s翻正。**剩人工试飞确认手感**
 - [ ] **P3 爆炸目标** ✅ 复核通过(2026-12-21)：UFpvDetonationComponent(灰盒兜底光+破片+径向衰减伤害+冲量) / AFpvTargetActor(部位kind+自爆+OnTargetDestroyed) / AFpvWarGameMode(4目标+自杀战斗部600伤/10m半径+计分) / AFpvWarHud(四角锁定框+边缘箭头+击杀feed)。冒烟: WAR:targets=4, DETONATE测试 hp=100 精确, 无Fatal
 - [x] **P4 防空AI+任务+经济** ✅ 复核通过(2026-12-21)：雷达站LOCK/高炮预测拦截(曳光弹+½gt²抬高+枪口FireOrigin视差修正)/任务循环(库存→FAILED/清目标→COMPLETE→存档→下一任务)/库存经济(补给扣款+credits结算)/伤害类型下沉FPVFlight插件。我亲跑: BUILD=0 HARNESS=0 冒烟A(静止机被锁被射fire×107)/B(自杀:HIT×12,stock 3→0递减,FAILED)/C(+4700→COMPLETE→#1 begin)。注意: **冒烟前必须 rm -rf Saved/SaveGames**(存档会串台, 读档后任务号/库存非初始态)
-- [ ] **P5 写实打磨**（资产换实网 B4→城市布防 B5→山地 B6、音频、性能）🔄 B1✅B2✅B3✅(2026-12-21)
+- [ ] **P5 写实打磨**（资产换实网 B4→城市布防 B5→山地 B6、音频、性能）🔄 B1✅B2✅B3✅B4✅B5✅B6✅(2026-12-21, B5 CityBattle+B6 MountainBattle 见 ASSET_INTEGRATION.md 落地记录)
 
 ## 4. 阶段日志
 ### 2026-12-20 — P0b + P1 完成

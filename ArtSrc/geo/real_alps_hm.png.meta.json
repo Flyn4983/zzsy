@@ -1,0 +1,20 @@
+{
+  "src_npz": "ArtSrc/geo/real_alps.npz",
+  "out_png": "ArtSrc/geo/real_alps_hm.png",
+  "shape": [
+    512,
+    512
+  ],
+  "elevation_input_min": 0.0,
+  "elevation_input_max": 1.0,
+  "already_normalized_in_source": true,
+  "png_u16_min": 0,
+  "png_u16_max": 65535,
+  "min_z_m": 292.60546875,
+  "max_z_m": 4520.6484375,
+  "relief_m": 4228.04296875,
+  "hx_m": 27197.77207096477,
+  "hy_m": 27197.77207096477,
+  "peak_row": 142,
+  "peak_col": 353
+}

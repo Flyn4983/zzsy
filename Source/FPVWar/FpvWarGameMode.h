@@ -70,6 +70,14 @@ private:
 	AFpvQuadPawn* GetLiveQuad() const;
 	/** 机体损失记账: [ECON] quad lost → 判定失败 / 自动派下一架 */
 	void HandleAirframeLoss();
+
+	// ---- B5/B6: 按地图名切换部署坐标集 (默认=MainLevel 训练场原坐标, 零变更)
+	/** BeginMission 开头调用: 读 GetMapName() 填 DeployCenter/DeployStart/DeployYaw/bCustomStart */
+	void SelectDeploySet();
+	FVector DeployCenter  = FVector::ZeroVector;     // 目标环带/雷达/高炮中心 (cm)
+	FVector DeployStart   = FVector(0.f, 0.f, 1.f);  // 玩家出生点 (cm, 含 Z)
+	float   DeployYaw     = 0.f;                     // 玩家出生朝向
+	bool    bCustomStart  = false;                   // true → 用上面的坐标; false → 沿用 Field (原行为)
 	// ---- 测试钩子
 	void TestDetonate();       // P3: FPV_TEST_DETONATE 对目标1结算 200 伤害
 	void TestTick();           // P4: FPV_TEST_AAA_SUICIDE / FPV_TEST_KILL_ALL 节拍钩子

@@ -56,8 +56,8 @@
 | B2 | `import_art_kit.py` 扩展 skeletal 导入（`generated_rig/*` + 槽名材质） | 导入日志 SK_* 生成、骨骼数=manifest |
 | B3 | `UFpvPartsDriver` C++（角色→骨骼运动） | harness: 油门→桨转速、移动车→轮转、高炮→炮塔跟踪 |
 | B4 | 玩家机+目标网格替换灰盒 | 冒烟+截图 |
-| B5 | 城市布防关卡 `MainLevel_City`（SimEnvKit 城市+Outpost 雷达/高炮点位） | 帧率/导航冒烟 |
-| B6 | 山地 DEM→Landscape 测试图 | 高程量程核对 |
+| B5 | ✅ 城市布防关卡 `/Game/Maps/CityBattle`（UavSimArena 基底 + 按地图名 spawn 坐标集） | 冒烟: `[MISSION] #0`+actors674+`[DEPLOY]` 坐标, 见下记录 |
+| B6 | ✅ 山地 DEM→Landscape 关 `/Game/Maps/MountainBattle`（alps 16bit→Landscape） | 量程核对 505×505/±512m + 冒烟 `[MISSION]`, 见下记录 |
 
 
 ### B1 落地记录 (2026-12-21)
@@ -65,3 +65,17 @@
 - 核验: verify_simenv_kit.py 抽样 91/3677 全可载 0 失败。
 - 意外之喜: `Assets/uav_quad_camera/SkeletalMeshes/` 旋翼已是**一旋翼一 SkeletalMesh**(rotor-1..4×3配色)+PhysicsAsset+Skeleton——分体驱动可双轨: 自有 generated_rig 走骨骼旋转, 该资产走组件级旋转。
 - City/ = denver OSM 逐栋建筑(数千 SM); Outpost/ = Barrel|Container|Helipad|Pickup|Radar 布防件。
+
+### B5 落地记录 (2026-12-21) — CityBattle 城市战场
+- **基底**: `tools/create_city_battle.py` 载入 `/Game/UavSimArena`(实测 674 Actor=670 StaticMesh+Dlight+Skylight+SkyAtmosphere+PlayerStart) → `EditorLoadingAndSavingUtils.save_map` 另存 `/Game/Maps/CityBattle` → 重载后设 WorldSettings → `save_current_level`。**模板本体未改**: 改前后 `Content/UavSimArena.umap` md5 同为 `9b831a2befed37bbf3f8868e4112c1a0`。
+- **坑(UE5.9)**: WorldSettings 的 `game_mode_override` 属性**未暴露给 python**(探针报 not found)，改用 `default_game_mode`(=`DefaultGameMode`，同 `ueb_build_fly_level.py`)，与 `GlobalDefaultGameMode` 双保险。`save_map/save_current_level/load_level` 均为已验证真名。
+- **布防坐标(按地图名分支, `FpvWarGameMode::SelectDeploySet`)**: 探针直方图(滤掉 5 块地面/天空巨板后 665 建筑)→ 建筑包围 X[-984,1039] Y[-1016,1014] m、面积加权质心≈(42,−175) m；环带中心=质心(目标扫城中建筑区上空)，出生=距最近建筑 31 m 的城中广场 (10,80) m(>10 m 达标)。
+- **冒烟**(timeout 60 → RC=124): `[FPV] GameMode ready` + `Warning: [DEPLOY] CityBattle center=(42,-175)m start=(10,80,2)m yaw=-173.2` + `[AAA] gun #0 deployed @ 295m bearing 110°` + `[MISSION] #0 '铁砧-1' begin targets=4 guns=1`，无 Fatal。
+- **MainLevel 回归**(同法): 特征行零变更(`[FPV] GameMode ready` / `[FPV] WAR: targets=4` / `[MISSION] #0 ... targets=4 guns=1`)、**无** `[DEPLOY]`(默认分支 `bCustomStart=false` 走原 Field 坐标)。
+
+### B6 落地记录 (2026-12-21) — MountainBattle 山地关
+- **DEM→PNG**: 新增 `tools/dem_npz_to_png.py`(numpy+PIL，elevation[0,1]→uint16，写 `<out>.meta.json` 边车) → `ArtSrc/geo/real_alps_hm.png`(512×512, 16bit, u16 0..65535, 绝对高程 292.6..4520.6 m/起伏 4228 m)。
+- **Landscape 配方(UE5.9 漂移修正)**: `create_landscape(loc,rot,scale, IntPoint(8,8), 1, 63)` + `import_heightmap_from_file(...,"Layer",png,resample=True)`。`component_count` 须 `IntPoint`(旧 UE 的 int 已漂移); `scale.X/Y=每 quad cm`(100→8·63=504 m 见方)、`scale.Z=200`→高程量程 ±256·200=±51.2 m×10=**±512 m**(覆盖 504 m×504 m 内的 Alps 起伏, 量程内不截断)。`location=(0,0,0)` 为**中心**(actor 落 min corner −25200)。光照抄 `ueb_build_fly_level.py` LIGHT-a。
+- **量程核对**(`tools/build_mountain_level.py` 重载后): resolution=505×505, `get_heightmap_data("Layer")`(world cm，-nullrhi 可读底层) min=-51177 max=51091 → 起伏≈1023 m; 峰顶实测 `(9600,-11200,51091)cm`，PlayerStart 置峰顶+2 m `(9600,-11200,51291)cm`(z=512.9 m)。landscape_components=129。
+- **冒烟**(timeout 60 → RC=124): 地图正常加载(`LoadMap /Game/Maps/MountainBattle` complete) + `[FPV] GameMode ready` + `Warning: [DEPLOY] MountainBattle center=(0,0)m start=(96,-112,513)m yaw=130.6` + `[MISSION] #0 '铁砧-1' begin targets=4 guns=1`，无 Fatal。
+- **BUILD**: `Build.sh FPVWarEditor Linux Development` EXIT=0 Result:Succeeded(C++ 仅 `FpvWarGameMode` 增按地图名 spawn 坐标分支)。

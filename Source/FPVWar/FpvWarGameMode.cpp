@@ -68,10 +68,50 @@ FFpvMissionDef AFpvWarGameMode::MissionDef(int32 Index) const
 	return D;
 }
 
+// ── B5/B6: 按地图名选部署坐标集 ──────────────────────────────────────────────
+// 坐标不是拍脑袋: 用 tools/probe 直方图 + landscape 标定 (get_heightmap_data 实测) 标定后写死。
+//   · 默认分支 (MainLevel/训练场/未知图): bCustomStart=false → 沿用 Field 原点坐标, 行为零变更。
+//   · CityBattle: 基底 UavSimArena。静态直方图(滤掉 5 块地面/天空巨板, 665 建筑):
+//        建筑包围 X[-984,1039] Y[-1016,1014] m, 面积加权质心 ≈ (42,-175) m;
+//        环带中心=质心 (目标扫过城中建筑区上空); 出生=距最近建筑 31m 的城中广场 (10,80) m (>10m 达标)。
+//   · MountainBattle: Landscape=alps DEM, scale(XY=100cm/quad, Z=200) → 高程范围 ±256*200=±51.2m×... =±512m,
+//        8×8 comp × 63 quad = 504m 见方, 中心 (0,0)。峰顶由 get_heightmap_data("Layer") 实测 = (96,-112, 510.9) m。
+//        出生=峰顶+2m; 环带中心 (0,0) 与原点一致。
+void AFpvWarGameMode::SelectDeploySet()
+{
+	UWorld* W = GetWorld();
+	const FString Map = W ? W->GetMapName() : FString();
+
+	if (Map.Contains(TEXT("CityBattle")))
+	{
+		DeployCenter = FVector(4200.f, -17500.f, 0.f);          // 质心 (cm)
+		DeployStart  = FVector(1000.f, 8000.f, 150.f);          // 广场, 离地 ~1.5m (该处 GroundZ≈0)
+		DeployYaw    = -173.2f;                                  // 朝向质心
+		bCustomStart = true;
+		UE_LOG(LogTemp, Warning, TEXT("[DEPLOY] CityBattle center=(%.0f,%.0f)m start=(%.0f,%.0f,%.0f)m yaw=%.1f"),
+			DeployCenter.X / 100.f, DeployCenter.Y / 100.f,
+			DeployStart.X / 100.f, DeployStart.Y / 100.f, DeployStart.Z / 100.f, DeployYaw);
+	}
+	else if (Map.Contains(TEXT("MountainBattle")))
+	{
+		DeployCenter = FVector::ZeroVector;                     // 环带中心=原点 (0,0)
+		DeployStart  = FVector(9600.f, -11200.f, 51291.f);      // 峰顶 (9600,-11200,51091) + 200cm
+		DeployYaw    = 130.6f;                                   // 朝向原点
+		bCustomStart = true;
+		UE_LOG(LogTemp, Warning, TEXT("[DEPLOY] MountainBattle center=(0,0)m start=(%.0f,%.0f,%.0f)m yaw=%.1f"),
+			DeployStart.X / 100.f, DeployStart.Y / 100.f, DeployStart.Z / 100.f, DeployYaw);
+	}
+	else
+	{
+		bCustomStart = false;   // 默认: 沿用 Field 坐标 (MainLevel 回归特征行零变更)
+	}
+}
+
 void AFpvWarGameMode::BeginMission(int32 Index)
 {
 	UWorld* W = GetWorld();
 	if (!W) return;
+	SelectDeploySet();   // B5/B6: 按地图名选定部署坐标集 (默认分支与原坐标一致)
 	MissionIndex = Index;
 	bMissionComplete = false;
 	bMissionFailed = false;
@@ -110,7 +150,9 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 {
 	UWorld* W = GetWorld();
 	if (!W) return Def;
-	const FVector Center = Field ? Field->GetActorLocation() : FVector::ZeroVector;
+	// 环带中心: 自定义地图用 DeployCenter, 否则维持原行为 (Field 位置, 缺省原点)
+	const FVector Center = bCustomStart ? DeployCenter
+		: (Field ? Field->GetActorLocation() : FVector::ZeroVector);
 	Targets.Reset();
 
 	// ---- B4 部件冒烟接线: FPV_TEST_PARTS=1 时给首个装甲目标挂 tank_pivot 分体骨骼.
@@ -312,8 +354,9 @@ void AFpvWarGameMode::LaunchNextAirframe()
 		return;
 	}
 
-	const FVector Start = Field ? Field->StartCm : FVector(0.f, 0.f, 1.f);
-	const float Yaw = Field ? Field->StartYawDeg : 0.f;
+	const FVector Start = bCustomStart ? DeployStart
+		: (Field ? Field->StartCm : FVector(0.f, 0.f, 1.f));
+	const float Yaw = bCustomStart ? DeployYaw : (Field ? Field->StartYawDeg : 0.f);
 	const FTransform Xf(FRotator(0.f, Yaw, 0.f), Start + FVector(0.f, 0.f, 2.f));
 	AFpvQuadPawn* Q = W->SpawnActorDeferred<AFpvQuadPawn>(AFpvQuadPawn::StaticClass(), Xf,
 		nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
