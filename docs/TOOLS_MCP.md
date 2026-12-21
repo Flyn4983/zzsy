@@ -24,3 +24,10 @@
 
 ## 收益定位
 MCP 到手后的增量能力(相对现有 commandlet+pythonscript 无头流): 编辑器在线时的实时关卡搭建、蓝图/材质交互修改、Niagara 调参、性能剖析 — 主要服务 P5 城市战场布点与特效打磨。P2–P4 的无头编译/冒烟管线不变。
+
+## ✅ MCP 实测通过 (2026-12-21)
+- .uproject 加 `ModelContextProtocol`+`AllToolsets` 后，起服命令:
+  `UnrealEditor-Cmd <uproject绝对路径> -ModelContextProtocolStartServer -ModelContextProtocolPort=8000 -nullrhi -unattended -nopause -nosplash`
+- initialize 握手成功: serverInfo=`unreal-mcp 5.9.0-61469031`, 25 toolsets(`list_toolsets` 可枚举), 4 meta-tools(工具搜索制, 需先 search/list 再 call)。
+- `~/.config/opencode/opencode.json` 的 unreal 已翻 `enabled:true`（opencode 重启后生效）。
+- 纪律: 同一时刻只允许一个编辑器实例占 8000; 会话前后 `git status` 审查 MCP 侧改动。
