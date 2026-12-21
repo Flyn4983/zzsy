@@ -208,7 +208,8 @@ void AFpvWarHud::DrawMissionPanel(float Sc)
 	UFpvEconomySubsystem* Econ = GI ? GI->GetSubsystem<UFpvEconomySubsystem>() : nullptr;
 	if (!GM || !Econ) return;
 
-	const float X = 30.f * Sc, Y0 = 40.f * Sc;
+	// Y0=115: 插件 OSD 电池两行占左上 y≈40U~96U(FpvHUD.cpp:59 M=40U, 行距32U), 面板整列让开
+	const float X = 30.f * Sc, Y0 = 115.f * Sc;
 	const FLinearColor White(0.9f, 0.95f, 1.f, 0.95f), Amber(1.f, 0.8f, 0.35f, 0.95f);
 	FString Status;
 	if (GM->bMissionComplete) Status = TEXT("  — COMPLETE");

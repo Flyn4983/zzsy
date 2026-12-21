@@ -29,7 +29,7 @@ DEPLOY = {
     # 几何在 mesh 偏移里; 天际线在南(y≈-581 有 155m 塔), 最密簇在北(26,838)。旧机位朝东拍空地。
     "CityBattle":     {"center": unreal.Vector(4200., -17500., 0.), "yaw": 97.2,
                        "ovh": (unreal.Vector(4200., -17500., 12000.), unreal.Rotator(pitch=-18., yaw=-90.)),
-                       "gun": (unreal.Vector(0., -1500., 300.),  unreal.Rotator(pitch=-3., yaw=90.))},
+                       "gun": (unreal.Vector(2000., -2500., 700.), unreal.Rotator(pitch=-12., yaw=128.7))},
     "MountainBattle": {"center": unreal.Vector(0., 0., 0.),         "yaw": -49.4},
     "MainLevel":      {"center": unreal.Vector(0., 0., 0.),         "yaw": 0.},
 }
