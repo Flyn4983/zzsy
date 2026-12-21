@@ -6,7 +6,7 @@
 - **FPV 飞控核心** — OwenTWebb/fpv-sim-unreal, © OwenTWebb, MIT License。
   派生模块 `Plugins/FPVFlight`。完整许可文本: `Plugins/FPVFlight/LICENSE-ThirdParty.txt`
 
-## 3D 模型 (CC-BY 4.0, 需署名)
+## 3D 模型 (CC-BY 4.0, 需署名) — 注: 以下为早期调研储备, **本 build 未使用** (资产实际走 Blender 程序化+CC0 路线)
 - Bayraktar TB2 — "TheDevilsEye", Sketchfab
 - Shahed-136 — "nabiyarov", Sketchfab
 - Orlan-10 — "flightclubua", Sketchfab
@@ -33,3 +33,5 @@
 - PolyHaven CC0: terrain_biomes PBR / kloofendal HDRI; Kenney Impact Sounds CC0: 爆炸音效; MAX7456 字形 CC0 子集: OSD
 - 数据: © OpenStreetMap contributors (ODbL); USGS 3DEP/GMTED2010/SRTM 地形 courtesy USGS; Esri 影像研究署名
 - AMVLAB mil_cc0 (cc0-assumed, 核实前不上正式关卡); realistic_dq 许可不明已隔离
+- articulated/tank_pivot.glb — **uavsim 自研程序装配**（同法务实体内部复用，无第三方许可， provenance 记录于此）
+- 自建 Blender 程序化套件 (ArtSrc/generated*, tools/) 与自建迷彩材质: 本仓库原创, 无第三方义务
