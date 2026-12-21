@@ -44,6 +44,16 @@ void AFpvFlightGameMode::BeginPlay()
 	for (TActorIterator<ASkyLight> It(W); It; ++It) ++nSky;
 	for (TActorIterator<AExponentialHeightFog> It(W); It; ++It) ++nFog;
 	UE_LOG(LogTemp, Warning, TEXT("[SKY] 图内已有 太阳%d 大气%d 天光%d 雾%d"), nSun, nAtmo, nSky, nFog);
+	if (nSun > 0)
+	{
+		// 烘焙太阳姿态可能是烂的: MountainBattle 实锤 pitch=+30 朝天上照 (第9/10轮全黑元凶;
+		// 编辑器侧 set_actor_rotation 存盘在该图不生效, 遂运行时矫正)。统一军用时黄昏角。
+		for (TActorIterator<ADirectionalLight> It(W); It; ++It)
+		{
+			(*It)->SetActorRotation(FRotator(-38.f, 35.f, 0.f));
+			UE_LOG(LogTemp, Warning, TEXT("[SKY] 复用太阳 '%s' 姿态已矫正(-38/35)"), *It->GetName());
+		}
+	}
 	if (0 == nSun)
 	{
 		if (ADirectionalLight* Sun = W->SpawnActor<ADirectionalLight>(FVector(0, 0, 10000), FRotator(-38.f, 35.f, 0.f)))
