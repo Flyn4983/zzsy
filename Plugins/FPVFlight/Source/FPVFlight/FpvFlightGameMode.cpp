@@ -36,26 +36,40 @@ void AFpvFlightGameMode::BeginPlay()
 	if (AWorldSettings* WS = W->GetWorldSettings()) WS->bEnableWorldBoundsChecks = false;
 
 	// sun + physical sky + real-time sky light + haze + clouds
-	if (ADirectionalLight* Sun = W->SpawnActor<ADirectionalLight>(FVector(0, 0, 10000), FRotator(-38.f, 35.f, 0.f)))
+	// P5-b 紫盘破案: 战场图自带烘焙 SkyAtmosphere/太阳, 插件再 Spawn 一套 = 双大气叠加
+	// → 地平线粉紫光环 + 地面灰糊 (第6~8轮实拍, 运行时普查实锤双 SkyAtmosphere)。缺啥补啥。
+	int nSun = 0, nAtmo = 0, nSky = 0, nFog = 0;
+	for (TActorIterator<ADirectionalLight> It(W); It; ++It) ++nSun;
+	for (TActorIterator<ASkyAtmosphere> It(W); It; ++It) ++nAtmo;
+	for (TActorIterator<ASkyLight> It(W); It; ++It) ++nSky;
+	for (TActorIterator<AExponentialHeightFog> It(W); It; ++It) ++nFog;
+	UE_LOG(LogTemp, Warning, TEXT("[SKY] 图内已有 太阳%d 大气%d 天光%d 雾%d"), nSun, nAtmo, nSky, nFog);
+	if (0 == nSun)
 	{
-		UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Sun->GetLightComponent());
-		L->SetMobility(EComponentMobility::Movable);
-		L->SetIntensity(9.f);
-		L->SetAtmosphereSunLight(true);
-		L->SetDynamicShadowDistanceMovableLight(30000.f);
+		if (ADirectionalLight* Sun = W->SpawnActor<ADirectionalLight>(FVector(0, 0, 10000), FRotator(-38.f, 35.f, 0.f)))
+		{
+			UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Sun->GetLightComponent());
+			L->SetMobility(EComponentMobility::Movable);
+			L->SetIntensity(9.f);
+			L->SetAtmosphereSunLight(true);
+			L->SetDynamicShadowDistanceMovableLight(30000.f);
+		}
 	}
-	W->SpawnActor<ASkyAtmosphere>(FVector::ZeroVector, FRotator::ZeroRotator);
-	if (ASkyLight* Sky = W->SpawnActor<ASkyLight>(FVector::ZeroVector, FRotator::ZeroRotator))
+	if (0 == nAtmo) W->SpawnActor<ASkyAtmosphere>(FVector::ZeroVector, FRotator::ZeroRotator);
+	if (0 == nSky)
 	{
-		USkyLightComponent* S = Sky->GetLightComponent();
-		S->SetMobility(EComponentMobility::Movable);
-		S->SetRealTimeCapture(true);
-		S->RecaptureSky();
+		if (ASkyLight* Sky = W->SpawnActor<ASkyLight>(FVector::ZeroVector, FRotator::ZeroRotator))
+		{
+			USkyLightComponent* S = Sky->GetLightComponent();
+			S->SetMobility(EComponentMobility::Movable);
+			S->SetRealTimeCapture(true);
+			S->RecaptureSky();
+		}
 	}
 	// A/B 排查门: -FPVNOFOG / -FPVNOCLOUD 跳过对应天空件 (紫盘/灰面元凶定位)
 	const bool bNoFog = FParse::Param(FCommandLine::Get(), TEXT("FPVNOFOG"));
 	const bool bNoCloud = FParse::Param(FCommandLine::Get(), TEXT("FPVNOCLOUD"));
-	if (!bNoFog)
+	if (!bNoFog && 0 == nFog)
 	{
 		if (AExponentialHeightFog* Fog = W->SpawnActor<AExponentialHeightFog>(FVector::ZeroVector, FRotator::ZeroRotator))
 		{

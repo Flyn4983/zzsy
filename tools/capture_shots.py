@@ -261,6 +261,19 @@ class ShotPipeline:
                         W(f"[PRB]  {cn}.color={a.get_light_color()} 强度={a.get_intensity()} 实时捕获={a.get_editor_property('real_time_capture')}")
                     except Exception as e:
                         W(f"[PRB]  {cn}属性: {e}")
+        # 出生点 800m 内全员点名 (紫盘真身围捕)
+        if pawn:
+            pl = pawn.get_actor_location()
+            for a in (got[1] if isinstance(got, tuple) else got):
+                loc = a.get_actor_location()
+                d = ((loc.x - pl.x) ** 2 + (loc.y - pl.y) ** 2) ** 0.5
+                if d < 80000:
+                    try:
+                        _, ext = a.get_actor_bounds(False)
+                        e = f" ext=({ext.x:.0f},{ext.y:.0f},{ext.z:.0f})" if ext else ""
+                    except Exception:
+                        e = ""
+                    W(f"[PRB-NEAR] {a.get_class().get_name()} '{a.get_actor_label()}' @({loc.x:.0f},{loc.y:.0f},{loc.z:.0f}) d={d/100:.0f}m{e}")
         # 地面材质真值
         for want in ("MegaGround", "SimGround"):
             for a in (got[1] if isinstance(got, tuple) else got):
