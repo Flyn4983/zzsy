@@ -76,3 +76,8 @@
 - **B3 轴向 bug 被 B4 日志断言当场抓获**: Rotor/Turret 原写 FRotator(0,0,deg)=绕X → 修 FRotator(0,deg,0) 真绕Z。教训: 骨骼驱动必须有回读角度日志断言, 静态编译发现不了轴错位。
 - UE5.9 新漂移: FSoftObjectPath 用 TryLoad(无 LoadSynchronous); PoseableMesh 挂资产用 SetSkinnedAssetAndUpdate(继承自 SkinnedMeshComponent); FDetachmentTransformRules。
 - 我亲跑: BUILD=0 / parts 冒烟 turret=24.3→28.5→30.0→28.5→24.3 精确命中 30·sin 理论值, 0 Fatal / 回归冒烟 MISSION 正常 PARTS 静默。提交 969e12d。
+
+### 2026-12-21 — B5/B6 完成（fixer 8cce45f + 我三路亲跑复核）
+- CityBattle: UavSimArena 基底 674A 零断链 + SelectDeploySet() 按地图名分坐标集(CityBattle 出生=广场(10,80)m 距建筑31m; 默认分支零变更)。MountainBattle: alps DEM npz→16bit PNG→Landscape(505²/起伏1023m/峰顶实测出生)。
+- 我亲跑: BUILD=0; 三路冒烟全 rc=124 无 Fatal——CityBattle `[DEPLOY]+[MISSION]`、MountainBattle `[DEPLOY] start=(96,-112,513)m+[MISSION]`、MainLevel 回归零变化(无 DEPLOY)。
+- 里程碑: **三张可玩战场(训练场/城市/山地) × 完整任务循环**全部无头验证通过。UE5.9 坑: WorldSettings 用 default_game_mode(无 game_mode_override); create_landscape component_count 要 IntPoint。
