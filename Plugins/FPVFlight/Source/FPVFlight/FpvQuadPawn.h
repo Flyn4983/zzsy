@@ -24,6 +24,7 @@
 class UCameraComponent;
 class UStaticMeshComponent;
 class UFpvPartsDriver;   // B3: 部件驱动 (骨骼化资产旋翼/轮/炮塔; 同插件 Components/)
+class UAudioComponent;   // P5-c: 旋翼 loop 音
 class UProceduralMeshComponent;
 class UMaterialInstanceDynamic;
 class UTexture2D;
@@ -177,6 +178,9 @@ private:
 
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
 	UPROPERTY() TObjectPtr<USceneComponent> Body;
+	// P5-c: 旋翼 loop 音 (程序化合成 CC0, /Game/Audio/S_Rotor_Loop; 解锁后按油门调音量/音高)
+	UPROPERTY() TObjectPtr<UAudioComponent> RotorAudio;
+	float RotorVol = 0.f;
 	UPROPERTY() TObjectPtr<UCameraComponent> FpvCam;
 	UPROPERTY() TObjectPtr<UCameraComponent> ChaseCam;
 	UPROPERTY() TObjectPtr<UCameraComponent> LosCam;

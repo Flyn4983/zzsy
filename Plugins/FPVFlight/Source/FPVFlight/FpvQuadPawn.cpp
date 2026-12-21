@@ -6,6 +6,7 @@
 // 输入改为原始键盘 + 鼠标绑定 (见 SetupPlayerInputComponent / UpdateInputs)。
 #include "FpvQuadPawn.h"
 #include "Camera/CameraComponent.h"
+#include "Components/AudioComponent.h"
 #include "Components/InputComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -176,6 +177,10 @@ AFpvQuadPawn::AFpvQuadPawn()
 	RootComponent = Root;
 	Body = CreateDefaultSubobject<USceneComponent>(TEXT("Body"));
 	Body->SetupAttachment(Root);
+	// P5-c: 旋翼 loop 音 (程序化合成 CC0; 解锁才响, 默认不自动播)
+	RotorAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("RotorAudio"));
+	RotorAudio->SetupAttachment(Root);
+	RotorAudio->bAutoActivate = false;
 	// B3: 部件驱动组件 — 默认不配任何绑定/网格, 灰盒行为零变化; 挂 SK_* 资产后再配 PartBindings
 	PartsDriver = CreateDefaultSubobject<UFpvPartsDriver>(TEXT("PartsDriver"));
 	FpvCam = CreateDefaultSubobject<UCameraComponent>(TEXT("FpvCam"));
@@ -279,6 +284,17 @@ void AFpvQuadPawn::BeginPlay()
 
 	ResetToStart();
 	ChasePos = GetActorLocation() - FVector(250, 0, -80);
+	// P5-c: 挂旋翼 loop 音 (资产缺失则全程静音, 零副作用)
+	if (RotorAudio)
+	{
+		if (USoundWave* Rotor = LoadObject<USoundWave>(nullptr, TEXT("/Game/Audio/S_Rotor_Loop.S_Rotor_Loop")))
+		{
+			Rotor->bLooping = true;
+			RotorAudio->SetSound(Rotor);
+			UE_LOG(LogTemp, Display, TEXT("[FPV] 旋翼 loop 音已挂接"));
+		}
+		else UE_LOG(LogTemp, Warning, TEXT("[FPV] 旋翼音资产缺失 (/Game/Audio/S_Rotor_Loop), 静音运行"));
+	}
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->ConsoleCommand(TEXT("r.SetNearClipPlane 0.5"));
 	bTestFlight = FParse::Param(FCommandLine::Get(), TEXT("FpvTestFlight"));   // -FpvTestFlight: 剧本化打杆, 自动化验证用
 	bFlyHold = FParse::Param(FCommandLine::Get(), TEXT("FPVFlyHold"));         // -FPVFlyHold: 永恒悬停 (截图/展示: 爬至15m定点)
@@ -601,6 +617,22 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 	UpdateProps(Dt);
 	// B3: 把现成油门量喂给部件驱动 (未解锁=0, 旋翼按 rpm_visual 降转; 默认无绑定时该调用零成本)
 	if (PartsDriver) PartsDriver->SetThrottle(Sim.armed ? float(In.throttle) : 0.f);
+	// P5-c: 旋翼音 — 解锁=怠速也响, 油门推高音量/音高; 上锁淡出停 (2.5/s)
+	{
+		const float Thr = Sim.armed ? float(In.throttle) : 0.f;
+		const float Target = Sim.armed ? FMath::Lerp(0.15f, 1.0f, Thr) : 0.f;
+		RotorVol = FMath::FInterpTo(RotorVol, Target, Dt, Sim.armed ? 6.f : 2.5f);
+		if (RotorAudio && RotorAudio->GetSound())
+		{
+			if (RotorVol > 0.02f)
+			{
+				if (!RotorAudio->IsPlaying()) RotorAudio->Play();
+				RotorAudio->SetVolumeMultiplier(RotorVol);
+				RotorAudio->SetPitchMultiplier(FMath::Lerp(0.72f, 1.55f, Thr));
+			}
+			else if (RotorAudio->IsPlaying()) RotorAudio->Stop();
+		}
+	}
 	ApplyPose();
 	// P4§4 冒烟钩子: 钉死悬停 (物理步后把 Actor 拉回钉位)。小幅 bob 在本块内按帧解析式
 	// 生成, Sim.vel 写成它的导数 — 高炮速度预测才能对准; 若用 0.2s 阶跃 bob, 预测器
