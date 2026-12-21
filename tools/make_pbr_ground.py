@@ -44,6 +44,12 @@ for base, (src, maps) in TEXSETS.items():
         unreal.log_warning(f"[PBR] 导入 {path}")
 
 # ---- 2. 母材质 M_PbrGround (参数: Diff/AO/Rough/Nor/TileScale/UVOffset) ----
+# 强制重建: UV 从 TexCoord0(网格/组件局部) 改 WorldPosition 世界平铺 → 修 City 平面拉伸 + landscape 拼图
+for nm in ("M_Ground_Farm", "M_Ground_Grass", "M_Ground_Dirt", "M_PbrGround"):
+    p = f"{PKG}/{nm}"
+    if eal.does_asset_exist(p):
+        eal.delete_asset(p)
+        unreal.log_warning(f"[PBR] 删旧 {nm} (重建世界平铺UV)")
 MAT = f"{PKG}/M_PbrGround"
 if not eal.does_asset_exist(MAT):
     mat = ats.create_asset("M_PbrGround", PKG, unreal.Material, unreal.MaterialFactoryNew())
@@ -65,16 +71,16 @@ if not eal.does_asset_exist(MAT):
     sr = samp("Rough", ste("SAMPLERTYPE_LINEAR"))
     sn = samp("Nor", ste("SAMPLERTYPE_NORMAL"))
 
-    # UV: TexCoord(0) / TileScale + Offset (平铺控制, 世界 1uv=1m → 4m/铺)
-    tc = unreal.MaterialEditingLibrary.create_material_expression(
-        mat, unreal.MaterialExpressionTextureCoordinate, -600, 300)
+    # UV: WorldPosition(cm) / TileScale → 世界空间平铺, 一切网格/landscape 组件连续无缝
+    wp = unreal.MaterialEditingLibrary.create_material_expression(
+        mat, unreal.MaterialExpressionWorldPosition, -600, 300)
     st = unreal.MaterialEditingLibrary.create_material_expression(
         mat, unreal.MaterialExpressionScalarParameter, -600, 420)
     st.set_editor_property("parameter_name", "TileScale")
-    st.set_editor_property("default_value", 4.0)
+    st.set_editor_property("default_value", 200.0)   # 2m/铺 (cm 语义)
     uv = unreal.MaterialEditingLibrary.create_material_expression(
         mat, unreal.MaterialExpressionDivide, -400, 300)
-    unreal.MaterialEditingLibrary.connect_material_expressions(tc, "", uv, "A")
+    unreal.MaterialEditingLibrary.connect_material_expressions(wp, "", uv, "A")
     unreal.MaterialEditingLibrary.connect_material_expressions(st, "", uv, "B")
     for s in (sd, sa, sr, sn):
         unreal.MaterialEditingLibrary.connect_material_expressions(uv, "", s, "UVCoordinates")
@@ -104,7 +110,7 @@ def inst(name, textures):
     for pname, tex_base in textures.items():
         unreal.MaterialEditingLibrary.set_material_instance_texture_parameter_value(
             mic, pname, eal.load_asset(f"{PKG}/{tex_base}_{pname}"))
-    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mic, "TileScale", 2.0)   # 2m/铺 (landscape 1uv=1m)
+    unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mic, "TileScale", 200.0)   # 2m/铺 (cm 语义)
     try:
         unreal.MaterialEditingLibrary.recompile_material(mic)
     except Exception:

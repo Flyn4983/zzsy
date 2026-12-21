@@ -507,10 +507,17 @@ void AFpvQuadPawn::UpdateInputs(float Dt)
 	{
 		const double t = TestTime += Dt;
 		In = fpv::Inputs(); In.armed = true;
+		Sim.crashed = false;   // 截图模式免闭锁: 贴地出生被物理弹出会触发撞击锁, 玩家可用 R 解, 自动化没有手
 		if (t >= 1.0)
 		{
 			const double AltM = Sim.pos.z / 100.0;
 			In.throttle = double(FMath::Clamp(0.42f + float(15.0 - AltM) * 0.015f, 0.0f, 0.7f));
+		}
+		if (t > 3.0 && Sim.pos.z < StartCm.Z + 100.0)   // 卡地兜底: 抬到起飞点上方 3m 重来
+		{
+			Sim.pos = { StartCm.X, StartCm.Y, StartCm.Z + 300.0 };
+			Sim.vel = {};
+			UE_LOG(LogTemp, Warning, TEXT("[FLYHOLD] 卡地兜底: 机体抬升至起飞点+3m"));
 		}
 		return;
 	}
