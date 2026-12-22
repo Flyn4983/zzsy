@@ -211,9 +211,9 @@ void AFpvWarGameMode::ScatterScenery()
 
 	FRandomStream Rng(20251221 + (bCity ? 1 : 2));
 	// 第12轮实拍教训: 5m 树在 24m 视角=针尖 → 加密+放大 (7~13m 针叶林体量, 远景成林线)
-	const int32 Want = bCity ? 130 : 320;
-	const float RMin = bCity ? 5000.f : 3000.f;
-	const float RMax = bCity ? 60000.f : 80000.f;
+	const int32 Want = bCity ? 260 : 320;
+	const float RMin = bCity ? 3000.f : 3000.f;
+	const float RMax = bCity ? 90000.f : 80000.f;
 	const FVector Ctr = DeployCenter;   // 城=建筑质心 / 山=峰顶 (bCustomStart 两图皆真)
 
 	TArray<FVector> Placed;
@@ -244,7 +244,8 @@ void AFpvWarGameMode::ScatterScenery()
 		T->GetStaticMeshComponent()->SetStaticMesh(M);
 		// 自适应缩放: 按网格原生 bounds 高 → 乔木 7~14m / 灌木 1.2~3.0m
 		const float NativeH = FMath::Max(2.f * M->GetBounds().BoxExtent.Z, 10.f);
-		const float TargetH = bBush ? Rng.FRandRange(120.f, 300.f) : Rng.FRandRange(700.f, 1400.f);
+		const float TargetH = bBush ? Rng.FRandRange(120.f, 300.f)
+		                            : (bCity ? Rng.FRandRange(1000.f, 1800.f) : Rng.FRandRange(700.f, 1400.f));
 		T->SetActorScale3D(FVector(TargetH / NativeH));
 		Placed.Add(P);
 		bBush ? ++nBush : ++nTree;
@@ -297,6 +298,41 @@ void AFpvWarGameMode::BeginMission(int32 Index)
 	else LaunchNextAirframe();
 }
 
+namespace
+{
+	// P5-d: 城市里目标按环带落点会埋进楼里 → 从期望点螺旋外扩找一个无遮挡空地。
+	// 以 ECC_WorldStatic 球重叠判定 (建筑有碰撞; 平地时球底高于地面不误判)。
+	FVector FindOpenSpot(UWorld* W, const FVector& Want, float RadiusCm)
+	{
+		FCollisionQueryParams P(SCENE_QUERY_STAT(FpvOpenSpot), false);
+		auto Free = [W, &P, RadiusCm](const FVector& C)
+		{
+			return !W->OverlapBlockingTestByChannel(C, FQuat::Identity, ECC_WorldStatic,
+				FCollisionShape::MakeSphere(RadiusCm), P);
+		};
+		// 探针放在离地 10m: 球半径 4m 时球底 6m > 地面 0, 否则平地也判"重叠" (曾致处处找不到空地)
+		FVector Probe(Want.X, Want.Y, 1000.f);
+		if (Free(Probe)) return Want;
+		// 市中心楼距大: 搜到 200m (街道网 160m 间距, 一定能找到路面)
+		for (float R = 800.f; R <= 20000.f; R += 1500.f)
+		{
+			for (int32 k = 0; k < 16; ++k)
+			{
+				const float A = k * PI / 8.f;
+				FVector T = Probe + FVector(R * FMath::Cos(A), R * FMath::Sin(A), 0.f);
+				if (Free(T))
+				{
+					UE_LOG(LogTemp, Display, TEXT("[OPEN] 落点外扩 %.0fm: (%.0f,%.0f) → (%.0f,%.0f)"),
+						R / 100.f, Want.X / 100.f, Want.Y / 100.f, T.X / 100.f, T.Y / 100.f);
+					return FVector(T.X, T.Y, Want.Z);
+				}
+			}
+		}
+		UE_LOG(LogTemp, Warning, TEXT("[OPEN] 200m 内找不到空地, 保持 (%.0f,%.0f)"), Want.X / 100.f, Want.Y / 100.f);
+		return Want;
+	}
+}
+
 FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def)
 {
 	UWorld* W = GetWorld();
@@ -344,6 +380,7 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 		const float R = FMath::FRandRange(15000.f, 30000.f);   // 150~300 m → cm
 		FVector Loc(Center.X + R * FMath::Cos(FMath::DegreesToRadians(Ang)),
 		            Center.Y + R * FMath::Sin(FMath::DegreesToRadians(Ang)), 0.f);
+		Loc = FindOpenSpot(W, Loc, 400.f);   // 城市: 避免埋进楼
 		const float Yaw = FMath::FRandRange(0.f, 360.f);
 		float Gz = 0.f;
 		FRotator Rot = SlopeAligned(Loc, Yaw, 110.f, Gz);
@@ -390,6 +427,7 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 	{
 		const float Ang = FMath::DegreesToRadians(90.f + 40.f * i);
 		FVector Loc(Center.X + 30000.f * FMath::Cos(Ang), Center.Y + 30000.f * FMath::Sin(Ang), 0.f);
+		Loc = FindOpenSpot(W, Loc, 300.f);
 		const float Yaw = -90.f + 40.f * i;
 		float Gz = 0.f;
 		FRotator Rot = SlopeAligned(Loc, Yaw, 90.f, Gz);
@@ -410,6 +448,7 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 	{
 		const float Ang = FMath::DegreesToRadians(90.f + 20.f * (g + 1));
 		FVector Loc(Center.X + 29500.f * FMath::Cos(Ang), Center.Y + 29500.f * FMath::Sin(Ang), 0.f);
+		Loc = FindOpenSpot(W, Loc, 350.f);
 		Loc.Z = GroundZAt(Loc);
 		const FTransform Xf(FRotator(0.f, -90.f - 20.f * (g + 1), 0.f), Loc);   // 炮口朝原点方向
 		FActorSpawnParameters SP;
