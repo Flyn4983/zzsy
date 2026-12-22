@@ -92,9 +92,9 @@ FFpvMissionDef AFpvWarGameMode::MissionDef(int32 Index) const
 //   · CityBattle: 基底 UavSimArena。静态直方图(滤掉 5 块地面/天空巨板, 665 建筑):
 //        建筑包围 X[-984,1039] Y[-1016,1014] m, 面积加权质心 ≈ (42,-175) m;
 //        环带中心=质心 (目标扫过城中建筑区上空); 出生=距最近建筑 31m 的城中广场 (10,80) m (>10m 达标)。
-//   · MountainBattle: Landscape=alps DEM, scale(XY=100cm/quad, Z=200) → 高程范围 ±256*200=±51.2m×... =±512m,
-//        8×8 comp × 63 quad = 504m 见方, 中心 (0,0)。峰顶由 get_heightmap_data("Layer") 实测 = (96,-112, 510.9) m。
-//        出生=峰顶+2m; 环带中心 (0,0) 与原点一致。
+//   · MountainBattle (P5-c r23/r31): Landscape=alps DEM 真实比例 (XY=10792.8cm/quad → 54.4km 见方,
+//        Z=825.79 → 起伏 4223m, 峰顶 (10361,-12088, 2109.5) m)。
+//        环带中心=山肩草甸停机坪 (-1543,-13040)m 海拔 ~815m (r31 从峰顶迁下, 草/岩/雪海拔混合带内)。
 void AFpvWarGameMode::SelectDeploySet()
 {
 	UWorld* W = GetWorld();
@@ -112,11 +112,13 @@ void AFpvWarGameMode::SelectDeploySet()
 	}
 	else if (Map.Contains(TEXT("MountainBattle")))
 	{
-		DeployCenter = FVector::ZeroVector;                     // 环带中心=原点 (0,0)
-		DeployStart  = FVector(9600.f, -11200.f, 51291.f);      // 峰顶 (9600,-11200,51091) + 200cm
-		DeployYaw    = 130.6f;                                   // 朝向原点
+		// r31: 停机坪迁至峰顶西南 1.2km 山肩草甸 (海拔 ~815m, 坡度 3%, 峰顶雪线 1600m+ 在视野内)
+		DeployCenter = FVector(-154343.f, -1303998.f, 0.f);
+		DeployStart  = FVector(-154343.f, -1303998.f, 81700.f);
+		DeployYaw    = -175.4f;                                  // 朝向山谷 (峰顶在身后)
 		bCustomStart = true;
-		UE_LOG(LogTemp, Warning, TEXT("[DEPLOY] MountainBattle center=(0,0)m start=(%.0f,%.0f,%.0f)m yaw=%.1f"),
+		UE_LOG(LogTemp, Warning, TEXT("[DEPLOY] MountainBattle center=(%.0f,%.0f)m start=(%.0f,%.0f,%.0f)m yaw=%.1f"),
+			DeployCenter.X / 100.f, DeployCenter.Y / 100.f,
 			DeployStart.X / 100.f, DeployStart.Y / 100.f, DeployStart.Z / 100.f, DeployYaw);
 	}
 	else
@@ -212,7 +214,7 @@ void AFpvWarGameMode::ScatterScenery()
 	const int32 Want = bCity ? 130 : 320;
 	const float RMin = bCity ? 5000.f : 3000.f;
 	const float RMax = bCity ? 60000.f : 80000.f;
-	const FVector Ctr = bCity ? DeployCenter : FVector::ZeroVector;
+	const FVector Ctr = DeployCenter;   // 城=建筑质心 / 山=峰顶 (bCustomStart 两图皆真)
 
 	TArray<FVector> Placed;
 	int nTree = 0, nBush = 0, nSkipGround = 0, nSkipKeep = 0;
@@ -317,6 +319,24 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 	}
 	int32 PartsApplied = 0;
 
+	// P5-c r23: 斜坡贴地 —— 四点采样地面法线, 让目标底面贴合坡面 (旧逻辑只按中心点 +半高,
+	// 山坡上必然半埋/悬空)。返回贴合坡面的旋转, OutGroundZ=四点平均地面高。
+	auto SlopeAligned = [this](const FVector& P, float YawDeg, float HalfCm, float& OutGroundZ)
+	{
+		const float D = FMath::Max(HalfCm, 50.f);
+		const float Zxp = GroundZAt(FVector(P.X + D, P.Y, 0.f));
+		const float Zxm = GroundZAt(FVector(P.X - D, P.Y, 0.f));
+		const float Zyp = GroundZAt(FVector(P.X, P.Y + D, 0.f));
+		const float Zym = GroundZAt(FVector(P.X, P.Y - D, 0.f));
+		const float DzDx = (Zxp - Zxm) / (2.f * D);
+		const float DzDy = (Zyp - Zym) / (2.f * D);
+		const FVector N = FVector(-DzDx, -DzDy, 1.f).GetSafeNormal();
+		const float Yr = FMath::DegreesToRadians(YawDeg);
+		const FVector XDir(FMath::Cos(Yr), FMath::Sin(Yr), 0.f);
+		OutGroundZ = (Zxp + Zxm + Zyp + Zym) * 0.25f;
+		return FRotationMatrix::MakeFromZX(N, XDir).Rotator();
+	};
+
 	// ---- 装甲目标: 半径 150~300m 圆环随机方位 (P3 原逻辑), kind=armor
 	for (int32 i = 0; i < Def.Armor; ++i)
 	{
@@ -324,8 +344,11 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 		const float R = FMath::FRandRange(15000.f, 30000.f);   // 150~300 m → cm
 		FVector Loc(Center.X + R * FMath::Cos(FMath::DegreesToRadians(Ang)),
 		            Center.Y + R * FMath::Sin(FMath::DegreesToRadians(Ang)), 0.f);
-		Loc.Z = GroundZAt(Loc) + 100.f;   // 车体半高 100cm
-		const FTransform Xf(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), Loc);
+		const float Yaw = FMath::FRandRange(0.f, 360.f);
+		float Gz = 0.f;
+		FRotator Rot = SlopeAligned(Loc, Yaw, 110.f, Gz);
+		Loc.Z = Gz + 100.f * FRotationMatrix(Rot).GetUnitAxis(EAxis::Z).Z + 2.f;   // 车体半高 100cm, 沿法线
+		const FTransform Xf(Rot, Loc);
 
 		AFpvTargetActor* T = W->SpawnActorDeferred<AFpvTargetActor>(AFpvTargetActor::StaticClass(), Xf,
 			nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
@@ -367,8 +390,11 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 	{
 		const float Ang = FMath::DegreesToRadians(90.f + 40.f * i);
 		FVector Loc(Center.X + 30000.f * FMath::Cos(Ang), Center.Y + 30000.f * FMath::Sin(Ang), 0.f);
-		Loc.Z = GroundZAt(Loc) + 100.f;
-		const FTransform Xf(FRotator(0.f, -90.f + 40.f * i, 0.f), Loc);   // 转杆朝向原点
+		const float Yaw = -90.f + 40.f * i;
+		float Gz = 0.f;
+		FRotator Rot = SlopeAligned(Loc, Yaw, 90.f, Gz);
+		Loc.Z = Gz + 100.f * FRotationMatrix(Rot).GetUnitAxis(EAxis::Z).Z + 2.f;
+		const FTransform Xf(Rot, Loc);   // 转杆朝向原点
 
 		AFpvRadarStation* R = W->SpawnActorDeferred<AFpvRadarStation>(AFpvRadarStation::StaticClass(), Xf,
 			nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);

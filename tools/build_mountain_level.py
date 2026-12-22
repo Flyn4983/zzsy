@@ -10,15 +10,34 @@
 #   - PlayerStart: 用 get_heightmap_data("Layer")(world cm, -nullrhi 可读底层) 实测峰顶, 放峰顶+2m, 打印坐标
 #   - 游戏模式: WorldSettings.default_game_mode = FPVWar (GameModeOverride 未暴露给 5.9 python)
 # 用法: timeout 480 UnrealEditor-Cmd <uproject> -run=pythonscript -script=<本文件绝对> -stdout -unattended -nullrhi
+# P5-c r23: 旧配方 XY=100cm/quad → 504m 见方配 ±512m 起伏 = 10× 垂向夸张的"针山"(r22 出图实锤)。
+#   改为按 DEM 元数据真实比例: XY=2*hx/(8*63)≈107.9m/quad (54.4km 见方), Z=relief/5.12≈825.8
+#   (16bit 全量程 = 5.12*scaleZ 米) → 4228m 真实起伏。高度图导入走 UE5 Edit Layer,
+#   必须 force_layers_full_update() 合并进组件, 否则地形仍是平的 (r21 实锤)。
+import json
+import math
 import os
 import unreal
 
 DST = "/Game/Maps/MountainBattle"
-PNG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ArtSrc", "geo", "real_alps_hm.png")
-PNG = os.path.abspath(PNG)
+HERE = os.path.dirname(os.path.abspath(__file__))
+PNG = os.path.abspath(os.path.join(HERE, "..", "ArtSrc", "geo", "real_alps_hm.png"))
+META = PNG + ".meta.json"
 GM = "/Script/FPVWar.FpvWarGameMode"
-SCALE_XY = 100.0   # 每 quad 厘米
-SCALE_Z = 200.0    # 高程范围系数
+GROUND_MAT = "/Game/Art/PBR/M_Ground_Grass"
+COMPS, QUADS = 8, 63
+
+# 真实比例: 从 DEM 边车读半幅与高差 (缺省退回 alps 实测值)
+hx_m, relief_m = 27197.772, 4228.043
+if os.path.exists(META):
+    with open(META, encoding="utf-8") as f:
+        _m = json.load(f)
+    hx_m = float(_m.get("hx_m", hx_m))
+    relief_m = float(_m.get("relief_m", relief_m))
+SCALE_XY = 2.0 * hx_m * 100.0 / (COMPS * QUADS)   # 每 quad 厘米
+SCALE_Z = relief_m / 5.12                           # 16bit 全量程(65535/128*scaleZ cm) = 5.12*scaleZ m
+unreal.log_warning(f"MOUNT scale XY={SCALE_XY:.1f}cm/quad ({COMPS*QUADS*SCALE_XY/100000:.1f}km) "
+                   f"Z={SCALE_Z:.2f} relief={relief_m:.1f}m")
 
 sub = unreal.get_editor_subsystem(unreal.LandscapeEditorSubsystem)
 eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -71,21 +90,56 @@ unreal.log_warning(f"MOUNT landscape created res={res.x}x{res.y} min_corner={ls.
 sub.import_heightmap_from_file(ls, "Layer", PNG, resample=True, flip_y=False)
 unreal.log_warning(f"MOUNT heightmap_imported png={PNG}")
 
-# 4) 实测峰顶 (world cm), 放 PlayerStart 峰顶+2m
+# 3b) 地表 PBR 材质 + 强制合并 Edit Layer (不合并则组件高度仍为 0, 碰撞/渲染皆平)
+gm = unreal.load_asset(GROUND_MAT)
+if gm:
+    ls.set_editor_property("landscape_material", gm)
+    unreal.log_warning(f"MOUNT landscape_material={gm.get_path_name()}")
+try:
+    ls.force_layers_full_update()
+    unreal.log_warning("MOUNT force_layers_full_update OK")
+except Exception as e:
+    unreal.log_warning(f"MOUNT force_layers_full_update 失败 {type(e).__name__}: {e}")
+
+# 4) 实测峰顶 + 选峰顶附近最平缓"停机坪" (无人机 disarmed 落地不翻, 目标/高炮站得住)
 hm = list(sub.get_heightmap_data(ls, "Layer"))
 mx = max(hm); mn = min(hm)
 ia = hm.index(mx)
 ix, iy = ia % res.x, ia // res.x
 ac = ls.get_actor_location()
-px, py = ac.x + ix * SCALE_XY, ac.y + iy * SCALE_XY
-pz = mx + 200.0   # 峰顶 + 2m
 unreal.log_warning(f"MOUNT terrain_z min={mn:.0f} max={mx:.0f}cm relief={(mx-mn)/100:.0f}m")
-unreal.log_warning(f"MOUNT peak_vertex=({ix},{iy}) peak_world=({px:.0f},{py:.0f},{mx:.0f})cm")
+unreal.log_warning(f"MOUNT peak_vertex=({ix},{iy}) peak_world=({ac.x + ix * SCALE_XY:.0f},{ac.y + iy * SCALE_XY:.0f},{mx:.0f})cm")
+R_CELLS = int(round(60000.0 / SCALE_XY))     # 峰顶 600m 内找
+SLOPE_OK = 0.18                              # 邻格高差/格距 阈值
+best = (1e9, ix, iy)
+for jy in range(max(iy - R_CELLS, 1), min(iy + R_CELLS, res.y - 1)):
+    for jx in range(max(ix - R_CELLS, 1), min(ix + R_CELLS, res.x - 1)):
+        if (jx - ix) ** 2 + (jy - iy) ** 2 > R_CELLS * R_CELLS:
+            continue
+        h = hm[jy * res.x + jx]
+        if h < mx - 30000.0:                 # 不超过峰顶下 300m
+            continue
+        s = (abs(hm[jy * res.x + jx + 1] - hm[jy * res.x + jx - 1]) +
+             abs(hm[(jy + 1) * res.x + jx] - hm[(jy - 1) * res.x + jx])) / (2.0 * SCALE_XY)
+        if s < best[0]:
+            best = (s, jx, jy)
+_, bx, by = best
+px, py = ac.x + bx * SCALE_XY, ac.y + by * SCALE_XY
+pz = hm[by * res.x + bx] + 200.0             # 停机坪 +2m
+# 下坡方位: 停机坪 20 格邻域最低点方向 (起飞视野朝山谷)
+best_yaw, low = 0.0, 1e18
+for dx, dy in ((-20, 0), (20, 0), (0, -20), (0, 20), (-14, -14), (14, -14), (-14, 14), (14, 14)):
+    jx, jy = min(max(bx + dx, 0), res.x - 1), min(max(by + dy, 0), res.y - 1)
+    h = hm[jy * res.x + jx]
+    if h < low:
+        low = h
+        best_yaw = math.degrees(math.atan2(dy, dx))
+unreal.log_warning(f"MOUNT bench_vertex=({bx},{by}) slope={best[0]:.3f} bench_world=({px:.0f},{py:.0f},{pz:.0f})cm "
+                   f"descent_yaw={best_yaw:.1f} drop20={mx - low:.0f}cm")
 ps = eas.spawn_actor_from_class(unreal.PlayerStart, unreal.Vector(px, py, pz))
 if ps:
     ps.set_actor_label("MountainPlayerStart")
-    import math
-    yaw = math.degrees(math.atan2(0.0 - py, 0.0 - px))
+    yaw = best_yaw
     ps.set_actor_rotation(unreal.Rotator(0.0, yaw, 0.0), False)
     unreal.log_warning(f"MOUNT PlayerStart @ ({px:.0f},{py:.0f},{pz:.0f})cm z=({pz/100:.1f}m) yaw={yaw:.1f}")
 

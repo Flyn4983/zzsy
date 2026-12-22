@@ -535,7 +535,7 @@ void AFpvQuadPawn::UpdateInputs(float Dt)
 		Sim.crashed = false;   // 截图模式免闭锁: 贴地出生被物理弹出会触发撞击锁, 玩家可用 R 解, 自动化没有手
 		if (t >= 1.0)
 		{
-			const double AltM = Sim.pos.z;
+			const double AltM = Sim.pos.z - StartCm.Z / 100.0;   // 相对起飞点 (山图 StartCm.Z=2087m, 不能拿绝对高度当 15m 目标)
 			In.throttle = double(FMath::Clamp(0.42f + float(15.0 - AltM) * 0.015f, 0.0f, 0.7f));
 		}
 		if (t > 3.0 && Sim.pos.z < StartCm.Z / 100.0 + 1.0)   // 卡地兜底: 仍在起飞点1m内 → 经 FromUe 换算(含Y翻转)抬升3m

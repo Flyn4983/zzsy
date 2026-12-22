@@ -123,3 +123,15 @@
 - **验收 `FPV_TEST_TREECRASH=1`**（新冒烟钩子，FpvQuadPawn）：树前 6m 18m/s 撞 → `撞树坠毁 t=0.25s impact=17.3m/s (62km/h)` → `WAR: quad crashed — suicide warhead detonated` → `quad lost (airframe destroyed)` → `[ECON] quad lost, stock=1`（库存扣减）。
 - **回归**: `-FpvTestFlight` 剧本飞 8s 遥测与改前一致（z=8.9→34→7.5 等，落地 13m/s 坠毁属剧本断油门正常）；`FPV_TEST_AAA_SUICIDE=1` 高炮命中→`QUAD DESTROYED`→quad lost 正常。
 - `capture_shots.py` 机位4 附带树碰撞探针（complex=True 388cm / complex=False 230cm 命中）；`.gitignore` 加 `__pycache__/` 并取消跟踪。
+
+### 2026-12-22 — P5-c 山地地形真实化 + 地表材质链真修（r23~r34）
+- **DEM 真实比例重建 MountainBattle**（`tools/build_mountain_level.py` 自动读 meta）: 旧配方 XY=100cm/quad（504m 见方）+ ±512m 起伏 = 10× 垂向夸张针山；新比例 XY=10792.8cm/quad（54.4km 见方）、Z=825.79（起伏 4223m）。高度图导入走 UE5 Edit Layer，必须 `force_layers_full_update()` 才合并进组件（否则平坦 z=0；且需 `-AllowCommandletRendering -RenderOffscreen`）。
+- **停机坪 r31 迁至山肩草甸** (-1543,-13040)m 海拔 ~815m 坡度 3%：峰顶 2109m 周围太陡，草甸在草/岩/雪混合带内且峰顶雪线在视野内（`SelectDeploySet` + capture_shots DEPLOY 同步）。
+- **目标/雷达斜坡贴地**: `SlopeAligned` lambda 四点采样地面法线 → `FRotationMatrix::MakeFromZX` 贴坡，Z=四点平均+100*法线Z+2。
+- **PBR 世界平铺 UV 三连修**（`tools/make_pbr_ground.py`，每个都是静默失败）: ①`WorldPosition/TileScale` 必须 `ComponentMask` 取 XY（缺 mask 编译失败 LWCVector3→LWCVector2；mask 输入 pin=`"Input"`）②贴图 UV pin 名=`"UVs"`（旧写 `"UVCoordinates"` → 连接静默 False → UV=0 纯色）③贴图输出 pin=`RGB/R/G/B/A`（旧写 `"Color"` 不存在 → BaseColor=0 黑地面）④TextureSampleParameter2D 的 sampler_type 必须与默认贴图一致（AO/Rough srgb=False → `LINEAR_COLOR`; NORMAL 采样器要有正常贴图默认值）。
+- **Landscape 材质换装真通道**: `LandscapeComponent.set_material(0, MIC)` 写的是 deprecated `OverrideMaterials`，渲染走 `landscape_material` 属性 → 旧写法被静默忽略（山体一直显示旧平坦草材质）。修法：清组件 override + `ls.set_editor_property("landscape_material", MIC)`（5.9 不接受 notify `mode` 关键字）。
+- **海拔混合山体材质** `M_MountainGround` + 实例 `M_Ground_Mountain`（`tools/make_mountain_ground.py`）: 三层世界 UV 平铺（高山草 14m/岩 10m/雪 6.5m）+ WorldPosition.Z 双频正弦噪声（±200m 总幅）扰动雪线；草→岩 900..1300m、岩→雪 1600..1900m；BaseColor=Diff*AO，Roughness/Normal 逐层 lerp。Bio 贴图源自 Poly Haven terrain_biomes（CC0，`ArtSrc/vendor/terrain_biomes` → `ArtSrc/generated/terrain_dx`（NormalGL→DirectX 翻 G）→ `/Game/Art/PBR/T_{Rock,Snow,AlpineGrass}_*`，`tools/import_terrain_biomes.py`）。
+- **海拔带 bug**: `mask()` 的 span 参数复用了 band 终点名 `RockZ1/SnowZ1`（实例又写了 130000/190000）→ 分母被放大数倍，岩/雪带全塌。修法：独立参数名 `RockZ1_Span/SnowZ1_Span`。
+- **5.9 运行时坑**: ①`SystemLibrary.quit_game` 签名 `(world_context, specific_player, quit_preference, ignore_platform_restrictions)` → `quit_game(w, 0, unreal.QuitPreference.QUIT, False)` ②Landscape 材质必须在 `landscape_material` 属性上换。
+- **验收 r34**（`MAPS="MountainBattle" ROUND=34`）: `rc=124 png=6 pyerr=0 shdrfail=0`；草甸鲜绿高山草、远山雪帽、高炮在草甸上、8m 树冠完整；City r33 `png=5 shdrfail=0` 地面 PBR 正常。树碰撞回归 `FPV_TEST_TREECRASH=1`: `撞树坠毁 t=0.24s impact=16.0m/s`。
+- **遗留**: 草地近看平铺重复感（可调 TileScale/加细节层）、MegaGround↔landscape 接缝、人工试飞。

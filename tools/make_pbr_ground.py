@@ -54,10 +54,14 @@ MAT = f"{PKG}/M_PbrGround"
 if not eal.does_asset_exist(MAT):
     mat = ats.create_asset("M_PbrGround", PKG, unreal.Material, unreal.MaterialFactoryNew())
 
-    def samp(name, sampler):
+    def samp(name, sampler, tex_path):
         n = unreal.MaterialEditingLibrary.create_material_expression(
             mat, unreal.MaterialExpressionTextureSampleParameter2D, -200, 0)
         n.set_editor_property("parameter_name", name)
+        # 默认贴图必须与采样器类型匹配 (否则 Nor=NORMAL 撞 DefaultTexture(Color) 编译失败)
+        dt = unreal.EditorAssetLibrary.load_asset(tex_path)
+        if dt:
+            n.set_editor_property("texture", dt)
         try:
             n.set_editor_property("sampler_type", sampler)   # 线性性已由贴图 sRGB 开关兜底
         except Exception:
@@ -66,10 +70,11 @@ if not eal.does_asset_exist(MAT):
 
     def ste(nm):   # 5.9 枚举成员跨版本漂移: 惰性取, 取不到靠贴图 sRGB 兜底
         return getattr(unreal.MaterialSamplerType, nm, None)
-    sd = samp("Diff", ste("SAMPLERTYPE_COLOR"))
-    sa = samp("AO", ste("SAMPLERTYPE_LINEAR"))
-    sr = samp("Rough", ste("SAMPLERTYPE_LINEAR"))
-    sn = samp("Nor", ste("SAMPLERTYPE_NORMAL"))
+    sd = samp("Diff", ste("SAMPLERTYPE_COLOR"), f"{PKG}/T_Grass_Diff")
+    # AO/Rough 贴图 srgb=False → 采样器必须 LINEAR_COLOR (与贴图 sRGB 属性一致, 否则编译报 should be Linear Color)
+    sa = samp("AO", ste("SAMPLERTYPE_LINEAR_COLOR"), f"{PKG}/T_Grass_AO")
+    sr = samp("Rough", ste("SAMPLERTYPE_LINEAR_COLOR"), f"{PKG}/T_Grass_Rough")
+    sn = samp("Nor", ste("SAMPLERTYPE_NORMAL"), f"{PKG}/T_Grass_Nor")
 
     # UV: WorldPosition(cm) / TileScale → 世界空间平铺, 一切网格/landscape 组件连续无缝
     wp = unreal.MaterialEditingLibrary.create_material_expression(
@@ -80,18 +85,35 @@ if not eal.does_asset_exist(MAT):
     st.set_editor_property("default_value", 200.0)   # 2m/铺 (cm 语义)
     uv = unreal.MaterialEditingLibrary.create_material_expression(
         mat, unreal.MaterialExpressionDivide, -400, 300)
-    unreal.MaterialEditingLibrary.connect_material_expressions(wp, "", uv, "A")
-    unreal.MaterialEditingLibrary.connect_material_expressions(st, "", uv, "B")
+    ok1 = unreal.MaterialEditingLibrary.connect_material_expressions(wp, "", uv, "A")
+    ok2 = unreal.MaterialEditingLibrary.connect_material_expressions(st, "", uv, "B")
+    # WorldPosition 是 float3, 贴图 UV 只收 float2 → 必须 ComponentMask 取 XY (否则编译失败回退 DefaultMaterial)
+    # 5.9 ComponentMask 输入 pin 名 = "Input" (不是空串, 空串静默失败 → 常量 UV → 纯色地面)
+    mask = unreal.MaterialEditingLibrary.create_material_expression(
+        mat, unreal.MaterialExpressionComponentMask, -300, 300)
+    mask.set_editor_property("r", True)
+    mask.set_editor_property("g", True)
+    mask.set_editor_property("b", False)
+    mask.set_editor_property("a", False)
+    ok3 = unreal.MaterialEditingLibrary.connect_material_expressions(uv, "", mask, "Input")
+    if not (ok1 and ok2 and ok3):
+        unreal.log_error(f"[PBR] UV 链连接失败 wp={ok1} tile={ok2} mask={ok3}")
     for s in (sd, sa, sr, sn):
-        unreal.MaterialEditingLibrary.connect_material_expressions(uv, "", s, "UVCoordinates")
+        # 5.9 pin 名是 "UVs"; 旧代码写的 "UVCoordinates" 静默返回 False → 贴图退回组件 UV(拉伸成纯色)
+        ok = unreal.MaterialEditingLibrary.connect_material_expressions(mask, "", s, "UVs")
+        if not ok:
+            unreal.log_error(f"[PBR] UV→{s.get_name()} 连接失败 (pin=UVs)")
 
     mao = unreal.MaterialEditingLibrary.create_material_expression(
         mat, unreal.MaterialExpressionMultiply, -100, 0)
-    unreal.MaterialEditingLibrary.connect_material_expressions(sd, "Color", mao, "A")
-    unreal.MaterialEditingLibrary.connect_material_expressions(sa, "Color", mao, "B")
-    unreal.MaterialEditingLibrary.connect_material_property(mao, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    unreal.MaterialEditingLibrary.connect_material_property(sr, "R", unreal.MaterialProperty.MP_ROUGHNESS)
-    unreal.MaterialEditingLibrary.connect_material_property(sn, "Color", unreal.MaterialProperty.MP_NORMAL)
+    # 5.9 TextureSample 输出 pin 名 = RGB/R/G/B/A (旧写的 "Color" 不存在 → 连接静默 False → BaseColor=0 纯黑地面)
+    r1 = unreal.MaterialEditingLibrary.connect_material_expressions(sd, "RGB", mao, "A")
+    r2 = unreal.MaterialEditingLibrary.connect_material_expressions(sa, "RGB", mao, "B")
+    r3 = unreal.MaterialEditingLibrary.connect_material_property(mao, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    r4 = unreal.MaterialEditingLibrary.connect_material_property(sr, "R", unreal.MaterialProperty.MP_ROUGHNESS)
+    r5 = unreal.MaterialEditingLibrary.connect_material_property(sn, "RGB", unreal.MaterialProperty.MP_NORMAL)
+    if not all((r1, r2, r3, r4, r5)):
+        unreal.log_error(f"[PBR] 属性连接失败 diff={r1} ao={r2} base={r3} rough={r4} normal={r5}")
     try:
         unreal.MaterialEditingLibrary.recompile_material(mat)
     except Exception:   # -nullrhi 无渲染器: 跳过, 游戏运行期自动编译

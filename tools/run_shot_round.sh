@@ -20,7 +20,7 @@ for MAP in $MAPS; do
   mv "$SHOTS"/${MAP}_*.png "$SHOTS/prev/r${ROUND}/" 2>/dev/null || true
   rm -rf "$PROJ/Saved/SaveGames"
   FPV_SHOTS=1 systemd-inhibit --what=idle timeout 300 "$UE" "$PROJ/FPVWar.uproject" "/Game/Maps/$MAP" \
-    -game -RenderOffscreen -unattended -nopause -nosplash -ResX=1280 -ResY=720 -stdout \
+    -game -RenderOffscreen -unattended -nopause -nosplash -ResX=1280 -ResY=720 -FPVNoAAA -stdout \
     > "$WORK/shot_r${ROUND}_${MAP}.log" 2>&1
   RC=$?
   PYERR=$(grep -ac "LogPython: Error" "$WORK/shot_r${ROUND}_${MAP}.log" || true)

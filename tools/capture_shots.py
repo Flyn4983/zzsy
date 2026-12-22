@@ -30,7 +30,12 @@ DEPLOY = {
     "CityBattle":     {"center": unreal.Vector(4200., -17500., 0.), "yaw": 97.2,
                        "ovh": (unreal.Vector(4200., -17500., 12000.), unreal.Rotator(pitch=-18., yaw=-90.)),
                        "gun": (unreal.Vector(2000., -2500., 700.), unreal.Rotator(pitch=-12., yaw=128.7))},
-    "MountainBattle": {"center": unreal.Vector(0., 0., 0.),         "yaw": -49.4},
+    "MountainBattle": {"center": unreal.Vector(-154343., -1303998., 81500.), "yaw": -175.4,
+                       # 草甸停机坪: spawn_view 用独立机位 (地面+3.3m 俯 -6° 朝山谷)
+                       "spawn": (unreal.Vector(-154843., -1303998., 81830.), unreal.Rotator(pitch=-6., yaw=-175.4)),
+                       # 峰顶 (10361,-12088, 2109m) 在 +X 方向 11.9km: 拍海拔混合 (草→岩→雪) 验证
+                       "peak": (unreal.Vector(-154343., -1303998., 81800.), unreal.Rotator(pitch=5.0, yaw=4.6)),
+                       "gun": (unreal.Vector(-1500., 0., 500.), unreal.Rotator(pitch=-10., yaw=0.))},
     "MainLevel":      {"center": unreal.Vector(0., 0., 0.),         "yaw": 0.},
 }
 
@@ -117,6 +122,34 @@ class ShotPipeline:
             cam.set_world_rotation(rot, False, True)
         except TypeError:
             cam.set_world_rotation(rot, False)
+
+    def _cam_spawn(self):
+        """可选机位0: 地图配置了 spawn 就用固定机位拍 spawn_view (山图停机坪贴地相机被坡面裁切)"""
+        c = next((v for k, v in DEPLOY.items() if k in self.map), DEPLOY["MainLevel"])
+        if "spawn" not in c:
+            return
+        _w, pawn = self._pawn()
+        cam = self._get_fpv_cam(pawn)
+        if not cam:
+            return
+        loc, rot = c["spawn"]
+        self.forced = (loc, rot)
+        self._cam_set(cam)
+        W(f"机位0: ({loc.x/100:.0f},{loc.y/100:.0f},{loc.z/100:.0f})m pitch={rot.pitch:.0f} yaw={rot.yaw:.0f}")
+
+    def _cam_peak(self):
+        """可选机位: 地图配置了 peak 就拍远景山峰 (验证海拔混合雪线)"""
+        c = next((v for k, v in DEPLOY.items() if k in self.map), DEPLOY["MainLevel"])
+        if "peak" not in c:
+            return
+        _w, pawn = self._pawn()
+        cam = self._get_fpv_cam(pawn)
+        if not cam:
+            return
+        loc, rot = c["peak"]
+        self.forced = (loc, rot)
+        self._cam_set(cam)
+        W(f"机位峰: ({loc.x/100:.0f},{loc.y/100:.0f},{loc.z/100:.0f})m pitch={rot.pitch:.0f} yaw={rot.yaw:.0f}")
 
     def _cam_ovh(self):
         _w, pawn = self._pawn()
@@ -227,13 +260,19 @@ class ShotPipeline:
             self.tasks.append((time.time() - self.t0 + 1.0, "quit", self._quit))
             return
         W("收尾: quit_game")
-        unreal.SystemLibrary.quit_game()
+        try:
+            w, _p = self._pawn()
+            # 5.9 绑定签名: quit_game(world, specific_player, quit_preference, ignore_platform_restrictions)
+            unreal.SystemLibrary.quit_game(w, 0, unreal.QuitPreference.QUIT, False)
+        except Exception as e:
+            W(f"quit_game 失败 {e}")
 
     # ── tick ──
     def _schedule(self):
         # P5-b: 新材质 shader 首帧现编需数十秒 → 全时间线后移, 首图 t=35s 等编译落定
         # (此前 t=2s 抢拍 = WGM 棋盘/DefaultMaterial 灰面回退态; 顺带 FlyHold 已爬至 15m)
         self.tasks = [
+            (34.0, "cam_spawn",  self._cam_spawn),
             (35.0, "spawn_view", lambda: self._shoot("spawn_view")),
             (37.0, "cam_tree",   self._cam_tree),
             (39.0, "shot_tree",  lambda: self._shoot("tree_close")),
@@ -243,10 +282,28 @@ class ShotPipeline:
             (44.0, "shot_ovh",   lambda: self._shoot("overhead45")),
             (46.0, "cam_gun",    self._cam_gun),
             (47.0, "shot_gun",   lambda: self._shoot("aaa_close")),
-            (50.0, "quit",       self._quit),
         ]
+        if "peak" in next((v for k, v in DEPLOY.items() if k in self.map), {}):
+            self.tasks += [(48.0, "cam_peak",  self._cam_peak),
+                           (49.0, "shot_peak", lambda: self._shoot("peak_view"))]
+        self.tasks.append((51.5, "quit", self._quit))
         if os.environ.get("FPV_SHOTPROBE") == "1":   # 只普查不出图 (nullrhi 可跑)
             self.tasks = [(1.5, "probe", self._probe), (2.5, "camtree", self._cam_tree), (8.0, "quit", self._quit)]
+        if os.environ.get("FPV_PROBEDROP") == "1":   # 贴地诊断: 每秒打机体高度 vs 射线地面
+            self.tasks = [(1.0 * i, f"drop{i}", (lambda i=i: self._drop_probe(i))) for i in range(1, 13)]
+            self.tasks.append((13.5, "quit", self._quit))
+
+    def _drop_probe(self, i):
+        w, pawn = self._pawn()
+        if not pawn:
+            W(f"[DROP] t={i}s no pawn"); return
+        loc = pawn.get_actor_location()
+        res = unreal.SystemLibrary.line_trace_single(
+            w, unreal.Vector(loc.x, loc.y, 400000.), unreal.Vector(loc.x, loc.y, -400000.),
+            unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, False, [], unreal.DrawDebugTrace.NONE, True)
+        t = res.to_tuple() if hasattr(res, "to_tuple") else ()
+        gz = t[4].z if t and t[0] else None
+        W(f"[DROP] t={i}s pawn=({loc.x:.0f},{loc.y:.0f},{loc.z:.0f}) groundZ={gz} dz={round(loc.z - gz) if gz is not None else None}")
 
     def on_tick(self, dt):
         # 休眠/卡顿跳变防御: 引擎 _dt 异常大 → 重新锚定时间轴, 顺延全部任务
@@ -361,6 +418,39 @@ class ShotPipeline:
                 for smc in a.get_components_by_class(unreal.StaticMeshComponent):
                     m = smc.get_material(0)
                     W(f"[PRB] {want} 材质槽0 = {m.get_name() if m else 'None'}")
+        # P5-c 地表诊断: landscape 材质/碰撞 + 世界点线测真值
+        for a in (got[1] if isinstance(got, tuple) else got):
+            if "Landscape" in a.get_class().get_name():
+                try:
+                    lm = a.get_editor_property("landscape_material")
+                    comps = a.get_components_by_class(unreal.LandscapeComponent)
+                    org, ext = a.get_actor_bounds(False)
+                    W(f"[PRB] Landscape '{a.get_actor_label()}' mat={lm.get_name() if lm else None} comps={len(comps)} bounds_z=[{org.z-ext.z:.0f},{org.z+ext.z:.0f}]")
+                    if comps:
+                        c0 = comps[0]
+                        W(f"[PRB]   comp0 mat0={c0.get_material(0).get_name() if c0.get_material(0) else None}")
+                except Exception as e:
+                    W(f"[PRB] Landscape 诊断失败 {type(e).__name__}: {e}")
+        for wx, wy in ((9600., -11200.), (0., 0.), (5000., 5000.)):
+            for cx in (False, True):
+                try:
+                    res = unreal.SystemLibrary.line_trace_single(w, unreal.Vector(wx, wy, 200000.), unreal.Vector(wx, wy, -200000.),
+                        unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, cx, [], unreal.DrawDebugTrace.NONE, True)
+                    t = res.to_tuple() if hasattr(res, "to_tuple") else ()
+                    if t and t[0]:
+                        hit = t[4]; act = t[10] if len(t) > 10 else None
+                        an = ""
+                        try:
+                            an = act.get_actor_label() if act else None
+                        except Exception:
+                            an = type(act).__name__ if act else None
+                        W(f"[PRB] 地测 ({wx/100:.0f},{wy/100:.0f})m complex={cx}: HIT z={hit.z:.0f}cm actor={an}")
+                    else:
+                        W(f"[PRB] 地测 ({wx/100:.0f},{wy/100:.0f})m complex={cx}: MISS")
+                except Exception as e:
+                    W(f"[PRB] 地测异常 {e}")
+        if pawn:
+            W(f"[PRB] pawn @({pawn.get_actor_location().x:.0f},{pawn.get_actor_location().y:.0f},{pawn.get_actor_location().z:.0f})")
 
     def stage_done(self):
         return self.t0 is not None and not self.tasks and not self.pendings
