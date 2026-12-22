@@ -60,31 +60,37 @@ W(f"[RB] 贴图就绪 {len(TEXES)} 张")
 
 # ── 2. 家族材质 (直绑贴图不做参数化: 5.9 TextureSample.parameter_name未暴露, 实测血泪) ──
 def make_mat(name, fam, masked):
-    old = find(name, "Material", DST)
-    if old:
-        return old
-    m = at.create_asset(name, DST, unreal.Material, unreal.MaterialFactoryNew())
-    def tex_node(role, y, out, prop, normal=False):
-        n = unreal.MaterialEditingLibrary.create_material_expression(m, unreal.MaterialExpressionTextureSample, -600, y)
-        t = TEXES.get((fam, role))
-        if t:
-            n.set_editor_property("texture", t)
-        if normal:
-            try:
-                n.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
-            except Exception as e:
-                W(f"[RB] {name} sampler_type失败 {e}")
-        unreal.MaterialEditingLibrary.connect_material_property(n, out, prop)
-    tex_node("diff", -300, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
-    tex_node("nor", -100, "RGB", unreal.MaterialProperty.MP_NORMAL, normal=True)
-    tex_node("rough", 100, "RGB", unreal.MaterialProperty.MP_ROUGHNESS)
-    if masked:
-        tex_node("alpha", 300, "R", unreal.MaterialProperty.MP_OPACITY_MASK)
-        m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
-    else:
-        m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
-    m.set_editor_property("two_sided", True)
-    W(f"[RB] 材质 {name} ok masked={masked}")
+    m = find(name, "Material", DST)
+    fresh = m is None
+    if fresh:
+        m = at.create_asset(name, DST, unreal.Material, unreal.MaterialFactoryNew())
+
+        def tex_node(role, y, out, prop, normal=False):
+            n = unreal.MaterialEditingLibrary.create_material_expression(m, unreal.MaterialExpressionTextureSample, -600, y)
+            t = TEXES.get((fam, role))
+            if t:
+                n.set_editor_property("texture", t)
+            if normal:
+                try:
+                    n.set_editor_property("sampler_type", unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+                except Exception as e:
+                    W(f"[RB] {name} sampler_type失败 {e}")
+            unreal.MaterialEditingLibrary.connect_material_property(n, out, prop)
+        tex_node("diff", -300, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+        tex_node("nor", -100, "RGB", unreal.MaterialProperty.MP_NORMAL, normal=True)
+        tex_node("rough", 100, "RGB", unreal.MaterialProperty.MP_ROUGHNESS)
+        if masked:
+            tex_node("alpha", 300, "R", unreal.MaterialProperty.MP_OPACITY_MASK)
+            m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+        else:
+            m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
+        m.set_editor_property("two_sided", True)
+    # Nanite使用标志: 缺了运行时直接"missing usage flag→Default Material"(r15血案)
+    try:
+        m.set_editor_property("used_with_nanite", True)
+    except Exception as e:
+        E(f"[RB] {name} nanite flag失败 {e}")
+    W(f"[RB] 材质 {name} {'新建' if fresh else '复用'} masked={masked} nanite_flag=on")
     return m
 
 MICS = {}
