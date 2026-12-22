@@ -171,14 +171,23 @@ void AFpvWarGameMode::ScatterScenery()
 	TArray<UStaticMesh*> Pool, BushPool;
 	{
 		FAssetRegistryModule& ARM = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+		// 新导入目录可能不在AR缓存里(命令行导入后游戏进程看到的注册表可能滞后): 定向同步扫一次
+		TArray<FString> TreeDirs;
+		TreeDirs.Add(TEXT("/Game/Art/Trees2"));
+		ARM.Get().ScanPathsSynchronous(TreeDirs, /*bForceRescan=*/false);
 		TArray<FAssetData> Assets;
 		ARM.Get().GetAssetsByPath(FName(TEXT("/Game/Art/Trees2")), Assets, /*bRecursive=*/true);
 		for (const FAssetData& A : Assets)
 		{
 			if (!A.AssetClassPath.GetAssetName().IsEqual(TEXT("StaticMesh"))) continue;
+			const FString N = A.AssetName.ToString();
+			// 只要整树网格(*_LOD0): trunk_a/dead_branches等部件网格也住同目录, 混进来会种出"光树干"
+			if (!N.EndsWith(TEXT("_LOD0"))) continue;
+			// pine 判废: 1k FBX包无alpha贴图(jpg不带alpha通道), 叶卡将实心矩形化
+			if (N.Contains(TEXT("pine"))) continue;
 			UStaticMesh* M = Cast<UStaticMesh>(A.GetAsset());
 			if (!M) continue;
-			(M->GetName().Contains(TEXT("shrub")) || M->GetName().Contains(TEXT("searsia")) ? BushPool : Pool).Add(M);
+			(N.Contains(TEXT("shrub")) || N.Contains(TEXT("searsia")) ? BushPool : Pool).Add(M);
 		}
 	}
 	if (Pool.Num() == 0) { UE_LOG(LogTemp, Warning, TEXT("[SCENERY] 真树池空 (/Game/Art/Trees2), 放弃")); return; }
