@@ -212,5 +212,7 @@ private:
 	bool bQuadDestroyed = false;                    // P4§1: 血量归零已击毁 (只广播一次 OnQuadDestroyed)
 	double LinkCutUntil = -100.0;                   // P4§1: EW 断链截止世界时刻 (s)
 	bool bTestPin = false; FVector TestPinLoc = FVector::ZeroVector;   // P4§4: 冒烟钉死悬停
+	bool bTreeCrashTest = false, bTreeCrashInit = false, bTreeCrashDone = false;   // P5-c: FPV_TEST_TREECRASH 撞树冒烟
+	double TreeCrashClock = 0.0;
 	float TestPinClock = 0.f;                                           // P4§4: bob 相位时钟 (s)
 };

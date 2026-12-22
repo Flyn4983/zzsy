@@ -113,3 +113,13 @@
 - **机位**: `capture_shots.py` 加机位 4/5 = 动态找最近 `fir_tree_*_LOD0` 的 8m/35m 双距特写（树位取 `get_actor_bounds` 返回的 `(origin, extent)` 两 Vector；`c.bounds` 不存在；时间线前移躲 t≈47 任务失败横幅）。
 - **验收 r21**: City/Mountain 各 5 图，`shdrfail=0 pyerr=0`；8m 完整针叶冠+alpha 遮罩正常+投影有叶形；35m 与 150m+ 树线均有冠；80-94fps。
 - **遗留**: 远距树冠偏稀（可试 `r.Nanite.MaxPixelsPerEdge 0.5`）；地表棋盘纹待复评；树碰撞（穿树不炸）；人工试飞。
+
+### 2026-12-22 — P5-c 真树碰撞修复（穿树不炸 → 撞树坠毁+战斗结算全链）
+- **根因（三层叠加）**:
+  1. glTF 树网格只有 1 个 simple 凸包（`body_setup conv=1`），无可用 complex 碰撞在树冠（complex trace 只在树干心 12cm 处命中）；飞控 `FUeWorld::Trace` 原只做 `bTraceComplex=true` 线测 → 打不中树。
+  2. `bNear` 广相 `OverlapBlockingTestByChannel(..., W.Params)` 也带 complex=true → 树附近广相长期 false（实测进入凸包 35cm 后才变 true），`SweepCentre` 跨面那帧被跳过，下一帧已 `bStartPenetrating` 被 `Trace` 丢弃 → 整棵树被穿透。
+  3. 冒烟钩子自身两个坑：`Sim.vel` 用 UE 坐标 Dir.Y 直接赋给 sim 坐标（Y 轴翻转应走 `FromUeDir`）；`QuadSim` 在 `in.armed=false` 时清 armed/crashed → 测试每帧须 `In.armed=true`。
+- **修法**: `FUeWorld` 加 `ParamsSimple`（`bTraceComplex=false`, ignore self）；`Trace` complex+simple 双测取更近命中；`bNear` 广相改用 `ParamsSimple`。
+- **验收 `FPV_TEST_TREECRASH=1`**（新冒烟钩子，FpvQuadPawn）：树前 6m 18m/s 撞 → `撞树坠毁 t=0.25s impact=17.3m/s (62km/h)` → `WAR: quad crashed — suicide warhead detonated` → `quad lost (airframe destroyed)` → `[ECON] quad lost, stock=1`（库存扣减）。
+- **回归**: `-FpvTestFlight` 剧本飞 8s 遥测与改前一致（z=8.9→34→7.5 等，落地 13m/s 坠毁属剧本断油门正常）；`FPV_TEST_AAA_SUICIDE=1` 高炮命中→`QUAD DESTROYED`→quad lost 正常。
+- `capture_shots.py` 机位4 附带树碰撞探针（complex=True 388cm / complex=False 230cm 命中）；`.gitignore` 加 `__pycache__/` 并取消跟踪。

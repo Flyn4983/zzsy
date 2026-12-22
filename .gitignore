@@ -17,3 +17,6 @@ third_party/**/
 !third_party/README.md
 # 平台
 .DS_Store
+
+# Python 字节码
+__pycache__/

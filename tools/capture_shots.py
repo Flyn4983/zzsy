@@ -180,6 +180,7 @@ class ShotPipeline:
                 d = math.dist((eye.x, eye.y), (org.x, org.y))
                 if d < best_d:
                     best, best_d = (hit, org, ext), d
+                    self.tree_actor = a
             except Exception as e:
                 if err0 is None:
                     err0 = f"{type(e).__name__}: {e}"
@@ -188,6 +189,19 @@ class ShotPipeline:
             W(f"机位4 失败: 无fir_tree 探到 actors={len(actors)} smc={n_smc} named={n_named} err0={err0}")
             return
         self.tree = best
+        # 碰撞探针: 树挡不挡线 (穿树不炸的验证; complex=False 命中simple凸包)
+        try:
+            comp = self.tree_actor.get_component_by_class(unreal.StaticMeshComponent)
+            W(f"[SHOT] 树碰撞: enabled={comp.get_collision_enabled()} profile={comp.get_collision_profile_name()}")
+            nm_, c, ext = best
+            st = unreal.Vector(c.x + 400., c.y, c.z)
+            for cx in (True, False):
+                res = unreal.SystemLibrary.line_trace_single(w, st, c, unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, cx, [], unreal.DrawDebugTrace.NONE, True)
+                t = res.to_tuple() if hasattr(res, "to_tuple") else ()
+                # tuple: (blocking, initial_overlap, time, distance, location, ...)
+                W(f"[SHOT] 线测 complex={cx}: hit={t[0] if t else None} dist={t[3]:.0f}cm" if t and t[0] else f"[SHOT] 线测 complex={cx}: 无命中")
+        except Exception as e:
+            W(f"[SHOT] 碰撞探针失败 {type(e).__name__}: {e}")
         self._tree_frame(800., -8.)
 
     def _cam_tree_far(self):

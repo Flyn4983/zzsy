@@ -10,6 +10,7 @@
 #include "Components/InputComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -50,11 +51,18 @@ namespace
 	{
 		UWorld* World = nullptr;
 		FCollisionQueryParams Params;
+		FCollisionQueryParams ParamsSimple;   // P5-c: 树只有simple凸包碰撞(无trimesh), complex trace打不中
 		bool bNear = true;   // broad phase, done once per frame
 		bool Trace(const V3& From, const V3& To, V3& Hit, V3& N) override
 		{
-			FHitResult H;
-			if (!World->LineTraceSingleByChannel(H, ToUe(From), ToUe(To), ECC_Visibility, Params) || H.bStartPenetrating) return false;
+			const FVector A = ToUe(From), B = ToUe(To);
+			FHitResult H, H2;
+			bool bHit = World->LineTraceSingleByChannel(H, A, B, ECC_Visibility, Params);
+			if (World->LineTraceSingleByChannel(H2, A, B, ECC_Visibility, ParamsSimple) && (!bHit || H2.Distance < H.Distance))
+			{
+				H = H2; bHit = true;
+			}
+			if (!bHit || H.bStartPenetrating) return false;
 			Hit = FromUe(H.ImpactPoint); N = FromUeDir(H.ImpactNormal);
 			return true;
 		}
@@ -588,12 +596,52 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 	// P4§1: 被击毁后锁死输入 (disarm + 置零), 让机体无动力坠落
 	if (bQuadDestroyed) In = fpv::Inputs();
 
+	// P5-c 冒烟钩子: FPV_TEST_TREECRASH=1 → 找最近杉树, 树前 6m 以 18m/s 撞过去, 验证树碰撞→坠毁全链
+	if (!bTreeCrashTest && !FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_TREECRASH")).IsEmpty()) bTreeCrashTest = true;
+	if (bTreeCrashTest && !bTreeCrashInit)
+	{
+		bTreeCrashInit = true;
+		UStaticMeshComponent* BestC = nullptr; float BestD = 1e9f;
+		for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+		{
+			UStaticMeshComponent* MC = It->GetStaticMeshComponent();
+			UStaticMesh* M = MC ? MC->GetStaticMesh() : nullptr;
+			if (!M) continue;
+			const FString N = M->GetName();
+			if (!N.Contains(TEXT("fir_tree")) || !N.EndsWith(TEXT("_LOD0"))) continue;
+			const float D = FVector::Dist2D(It->GetActorLocation(), GetActorLocation());
+			if (D < BestD) { BestD = D; BestC = MC; }
+		}
+		if (BestC)
+		{
+			const FBoxSphereBounds BB = BestC->Bounds;
+			FVector Dir = BB.Origin - GetActorLocation(); Dir.Z = 0.0;
+			if (!Dir.Normalize()) Dir = FVector(1, 0, 0);
+			FVector Start = BB.Origin - Dir * 600.0; Start.Z = BB.Origin.Z;
+			const V3 DirS = FromUeDir(Dir);   // sim坐标 y 取反! 直接用 Dir.Y 会镜像偏航
+			Sim.pos = FromUe(Start); Sim.vel = V3(DirS.x * 18.0, DirS.y * 18.0, 0.0); Sim.armed = true;
+			SetActorLocation(Start);
+			UE_LOG(LogTemp, Warning, TEXT("[TREECRASH] 树=%s 中心=(%.0f,%.0f,%.0f) ext=(%.0f,%.0f,%.0f) 起撞=(%.0f,%.0f,%.0f) vel=18m/s"),
+				*BestC->GetStaticMesh()->GetName(), BB.Origin.X, BB.Origin.Y, BB.Origin.Z, BB.BoxExtent.X, BB.BoxExtent.Y, BB.BoxExtent.Z,
+				Start.X, Start.Y, Start.Z);
+		}
+		else UE_LOG(LogTemp, Warning, TEXT("[TREECRASH] 场景无 fir_tree 树"));
+	}
+	if (bTreeCrashInit && !bTreeCrashDone)
+	{
+		TreeCrashClock += Dt;
+		In = fpv::Inputs(); In.armed = true;   // QuadSim: in.armed=false 会清 armed/crashed → 必须每帧喂解锁
+		if (Sim.crashed) { bTreeCrashDone = true; UE_LOG(LogTemp, Warning, TEXT("[TREECRASH] 撞树坠毁 t=%.2fs impact=%.1fm/s (%.0fkm/h)"), TreeCrashClock, Sim.crashImpact, Sim.crashImpact * 3.6); }
+		else if (TreeCrashClock > 3.0) { bTreeCrashDone = true; const FVector P = ToUe(Sim.pos); UE_LOG(LogTemp, Warning, TEXT("[TREECRASH] 3s 未坠毁 — 树未挡住? pos=(%.0f,%.0f,%.0f)"), P.X, P.Y, P.Z); }
+	}
+
 	UpdateInputs(Dt);
 	// physics at a fixed rate; one broad-phase overlap per frame decides whether the contact traces are needed
 	const double T0 = FPlatformTime::Seconds();
 	FUeWorld W; W.World = GetWorld(); W.Params = FCollisionQueryParams(SCENE_QUERY_STAT(FpvQuadPawn), true, this);
+	W.ParamsSimple = FCollisionQueryParams(SCENE_QUERY_STAT(FpvQuadPawnSimple), false, this);
 	const double Reach = 0.45 + fpv::Len(Sim.vel) * Dt * 1.5;
-	W.bNear = GetWorld()->OverlapBlockingTestByChannel(ToUe(Sim.pos), FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(Reach * 100.0), W.Params);
+	W.bNear = GetWorld()->OverlapBlockingTestByChannel(ToUe(Sim.pos), FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(Reach * 100.0), W.ParamsSimple);
 	const double H = 1.0 / PhysicsHz;
 	Accum += Dt;
 	const bool bWasCrashed = Sim.crashed;
