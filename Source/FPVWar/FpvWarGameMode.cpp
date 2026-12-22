@@ -89,9 +89,8 @@ FFpvMissionDef AFpvWarGameMode::MissionDef(int32 Index) const
 // ── B5/B6: 按地图名选部署坐标集 ──────────────────────────────────────────────
 // 坐标不是拍脑袋: 用 tools/probe 直方图 + landscape 标定 (get_heightmap_data 实测) 标定后写死。
 //   · 默认分支 (MainLevel/训练场/未知图): bCustomStart=false → 沿用 Field 原点坐标, 行为零变更。
-//   · CityBattle: 基底 UavSimArena。静态直方图(滤掉 5 块地面/天空巨板, 665 建筑):
-//        建筑包围 X[-984,1039] Y[-1016,1014] m, 面积加权质心 ≈ (42,-175) m;
-//        环带中心=质心 (目标扫过城中建筑区上空); 出生=距最近建筑 31m 的城中广场 (10,80) m (>10m 达标)。
+//   · CityBattle: 基底 UavSimArena (Denver 城)。P5-d 落地后包围 X[-960,1032] Y[-1006,990] m,
+//        中心 (36,-8) m; 环带中心=城市中心, 出生=城南入口 (-100,-800) m 朝北看城市天际线。
 //   · MountainBattle (P5-c r23/r31): Landscape=alps DEM 真实比例 (XY=10792.8cm/quad → 54.4km 见方,
 //        Z=825.79 → 起伏 4223m, 峰顶 (10361,-12088, 2109.5) m)。
 //        环带中心=山肩草甸停机坪 (-1543,-13040)m 海拔 ~815m (r31 从峰顶迁下, 草/岩/雪海拔混合带内)。
@@ -102,9 +101,10 @@ void AFpvWarGameMode::SelectDeploySet()
 
 	if (Map.Contains(TEXT("CityBattle")))
 	{
-		DeployCenter = FVector(4200.f, -17500.f, 0.f);          // 质心 (cm)
-		DeployStart  = FVector(1000.f, 8000.f, 150.f);          // 广场, 离地 ~1.5m (该处 GroundZ≈0)
-		DeployYaw    = -173.2f;                                  // 朝向质心
+		// P5-d r35: Denver 城市从悬空 1622m 落地 (develop_city.py), 城市 2km 见方中心 (36,-8)m
+		DeployCenter = FVector(3600.f, -800.f, 0.f);             // 城市包围盒中心 (cm)
+		DeployStart  = FVector(-10000.f, -80000.f, 400.f);       // 城南入口空地 (探针 clearance>25m), 离地 4m
+		DeployYaw    = 80.3f;                                    // 面向城市中心 (atan2(792,136))
 		bCustomStart = true;
 		UE_LOG(LogTemp, Warning, TEXT("[DEPLOY] CityBattle center=(%.0f,%.0f)m start=(%.0f,%.0f,%.0f)m yaw=%.1f"),
 			DeployCenter.X / 100.f, DeployCenter.Y / 100.f,

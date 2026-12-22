@@ -135,3 +135,11 @@
 - **5.9 运行时坑**: ①`SystemLibrary.quit_game` 签名 `(world_context, specific_player, quit_preference, ignore_platform_restrictions)` → `quit_game(w, 0, unreal.QuitPreference.QUIT, False)` ②Landscape 材质必须在 `landscape_material` 属性上换。
 - **验收 r34**（`MAPS="MountainBattle" ROUND=34`）: `rc=124 png=6 pyerr=0 shdrfail=0`；草甸鲜绿高山草、远山雪帽、高炮在草甸上、8m 树冠完整；City r33 `png=5 shdrfail=0` 地面 PBR 正常。树碰撞回归 `FPV_TEST_TREECRASH=1`: `撞树坠毁 t=0.24s impact=16.0m/s`。
 - **遗留**: 草地近看平铺重复感（可调 TileScale/加细节层）、MegaGround↔landscape 接缝、人工试飞。
+
+### 2026-12-22 — P5-d 城市场景开发 ①（Denver 城市落地 + 城市地面）
+- **根因: 整座城市悬空 1622m**。UavSimArena 模板把丹佛真实海拔烘进 actor（UEB_Denver_* base z≈1622m），我们的地面在 z≈0 → 出生点/俯拍永远看不到城市。651 个建筑 actor 全部下移落地（`tools/develop_city.py`，按建筑 base 众数对齐，幂等可重跑；第一版误用地形巨板最低点 → 仍悬空 79m，已修）。模板地形巨板 `UEB_Denver_000`(7.5km, WorldGridMaterial) 隐藏，保住 PBR 地面。
+- **城市真值**: 落地后 base=[-5,22]m 顶高 237m，范围 2km×2km 中心 (36,-8)m。
+- **城市地面**: 新增实例 `M_Ground_Urban`(岩面灰贴图=水泥/沥青面) → SimGround 从 400m 扩到 2.2km 覆盖全城；旧换装条件"现材质路径含 SimGround"从未命中（实际是 M_Ground_Grass）→ 改无条件换装。
+- **部署点**: 城南入口 (-100,-800)m 朝北 (yaw 80.3) 看天际线；环带中心=城市中心 (36,-8)m。capture_shots 同步 spawn 街道机位 (-300,-900,4m) 与 ovh 150m 俯 -20。
+- **验收 r36**: City `rc=124 png=5 pyerr=0 shdrfail=0`；出生视角 Denver 天际线完整、地面水泥面。
+- **遗留**: 建筑窗格贴图近看杂（模板材质）、街道/路网缺失、城市树尺度偏小、目标入城布置、CityBackdrop 剪影与实体城重叠。

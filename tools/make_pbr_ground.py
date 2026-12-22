@@ -144,6 +144,8 @@ def inst(name, textures):
 mic_farm = inst("M_Ground_Farm", {k: "T_Farm" for k in ("Diff", "AO", "Rough", "Nor")})
 mic_grass = inst("M_Ground_Grass", {k: "T_Grass" for k in ("Diff", "AO", "Rough", "Nor")})
 mic_dirt = inst("M_Ground_Dirt", {k: "T_Dirt" for k in ("Diff", "AO", "Rough", "Nor")})
+# 城镇水泥/沥青面: 岩面灰贴图, 城市 SimGround 用
+mic_urban = inst("M_Ground_Urban", {k: "T_Rock" for k in ("Diff", "AO", "Rough", "Nor")})
 
 # ---- 4. 换装 CityBattle 地面 (仅替换用 M_SimGround 的面板) -------------------
 def dress(map_path, want, fallback_mic):
@@ -185,13 +187,12 @@ if unreal.EditorLoadingAndSavingUtils.load_map(MAP):
         lbl = a.get_actor_label()
         if lbl not in ("SimGround", "CityBackdrop_Denver"):
             continue
-        use = mic_grass if lbl == "SimGround" else mic_farm   # 城面草地 / 背景大块农田
+        use = mic_urban if lbl == "SimGround" else mic_farm   # 城面水泥 / 背景大块农田
         for c in a.get_components_by_class(unreal.StaticMeshComponent):
             for i in range(c.get_num_materials()):
-                m = c.get_material(i)
-                if m and "SimGround" in m.get_path_name():
-                    c.set_material(i, use)
-                    n += 1
+                # 无条件换装 (旧条件要求现材质路径含 "SimGround", 实际是 M_Ground_Grass → 从未命中)
+                c.set_material(i, use)
+                n += 1
     unreal.log_warning(f"[PBR] CityBattle 地面换装 slot ×{n}")
     if n:
         unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level()
