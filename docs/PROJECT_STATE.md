@@ -101,3 +101,15 @@
 - **血泪坑**: ①编辑器python set_actor_rotation 后 save_dirty_packages 对该图'DirectionalLight'**静默不落盘**(City同代码落盘)——改后必用二次编辑器探针读磁盘真值, 关键参数宁可运行时强制 ②UE地图自带烘焙天空件时代码再Spawn=双大气粉紫光环 ③C++ FPlatformProcess::GetEnvVariable 5.9已删→FParse::Param ④python运行时get_editor_property属性名漂移要逐属性try ⑤Poly Haven files API 格式键在顶层(非files子键), 小体量树: fir_sapling/pine_sapling_small/shrub_01 gltf 1k≈20-27MB。
 - 工具沉淀: tools/fix_sun.py(太阳姿态)、tools/dress_fog.py(烘焙雾/彩光)、tools/expand_ground.py(MegaGround)、capture_shots.py v4+FPV_SHOTPROBE运行时普查(PRB/PRB-NEAR/材质槽真值)、probe_lights/probe_rot编辑器探针。
 - **遗留(不闭环)**: ①MegaGround↔landscape 接缝低空可见(aaa_close左上直线缝)→树阶段加 skirt/降缝 ②草地细节远看平(密格纹)→TileScale/法线强度调 ③Mountain 目标半埋landscape边缘→散布重排 ④旋翼loop音、Nanite性能、人工试飞在队。
+
+### 2026-12-22 — P5-c 真树 v5 收口（CC0 写实针叶树进 Nanite，远距树冠恢复）
+- **五代迭代链**（每代根因都曾伪装成"材质/alpha 问题"）:
+  1. v1 glTF 1k 官方缺 alpha → 判废；v2 FBX 1k: Interchange **吞掉全部叶卡几何**（fir 4.18M→1266 tris 光骨架）+ 自动材质只有非 PBR 兜底 `FBXLegacyPhongSurfaceMaterial`。
+  2. v3: **glTF 包才有完整几何** → fir_tree_01 glTF 1k 导入 `/Game/Art/Trees3`（JSON 预改 mesh 名对齐 node 过 `*_LOD0` 闸）；Nanite 自动全量生效（nantris 4.18M / raster LOD0 1.6k）；材质链 `tools/rebuild_tree_mats.py`：自盘导入 15 贴图 → 家族直绑材质×5（不透明/遮罩，two_sided，alpha→OpacityMask.R）→ 逐槽重绑 54（槽名判定保幂等）→ 自检 CHK。
+  3. v4: 运行时日志 `missing usage flag Nanite! Default Material will be used in game` → 材质补 `used_with_nanite`（5.9 python 真名，b 前缀被吞）；ini 里原先写的 `r.nanite.enabled=true` 是**不存在的 cvar**，真名 `r.Nanite.ProjectEnabled`（RendererSettings.h `bNanite`）。
+  4. v5: 8m 特写叶卡正常但 35m 变光杆 → **Nanite 简化器把薄平面叶卡当低误差几何全合并** → `NaniteSettings.shape_preservation = PreserveArea`（Cluster.cpp `Simplifier.PreserveSurfaceArea()`，fallback 1623→7351 面）；通道：全编辑器 `UnrealEditor` + StartupScripts env `FPV_FIXNANITE=1`（commandlet 无 StaticMeshEditorSubsystem）。
+  5. 顺带破 M2_searsia/shrub `Failed to compile`: 初版 EXR 导入残留 `compression_settings=TC_HDR_COMPRESSED`，`replace_existing` 重导 PNG 不清压缩设置 → 重建脚本强制 nor=TC_NORMALMAP/其余 TC_DEFAULT。
+- **ScatterScenery v2**: AR 自发现 + `ScanPathsSynchronous` + 仅 `*_LOD0`（防 trunk_a/dead_branches 部件种成树）+ 排除 pine（1k 包无 alpha 贴图）+ 排除 Trees2 残缺 fir（只认 Trees3）+ bounds 自适应缩放（乔木 7~14m）；池=3+16，City 树 96/灌 34，Mountain 树 251/灌 69。
+- **机位**: `capture_shots.py` 加机位 4/5 = 动态找最近 `fir_tree_*_LOD0` 的 8m/35m 双距特写（树位取 `get_actor_bounds` 返回的 `(origin, extent)` 两 Vector；`c.bounds` 不存在；时间线前移躲 t≈47 任务失败横幅）。
+- **验收 r21**: City/Mountain 各 5 图，`shdrfail=0 pyerr=0`；8m 完整针叶冠+alpha 遮罩正常+投影有叶形；35m 与 150m+ 树线均有冠；80-94fps。
+- **遗留**: 远距树冠偏稀（可试 `r.Nanite.MaxPixelsPerEdge 0.5`）；地表棋盘纹待复评；树碰撞（穿树不炸）；人工试飞。

@@ -43,3 +43,12 @@
 | grass_ground 2K PBR 全套 (7图) | Poly Haven | CC0-1.0 | M_Ground_Grass → CityBattle 城面 + MountainBattle landscape×64 |
 | dirt 2K PBR 全套 (7图) | Poly Haven | CC0-1.0 | M_Ground_Dirt → 备用 (泥路) |
 | 下载模式 | api.polyhaven.com/files/{id} → dl 直链, 无 token | — | tools/make_pbr_ground.py 幂等导入 |
+
+## P5-c 真树资产 (2026-12-22, Poly Haven, CC0 1.0 Universal — 资产页核实)
+| 资产 | 作者 | 许可证 | 用途 |
+|---|---|---|---|
+| fir_tree_01 (glTF 1k 几何 + FBX 包 alpha 贴图) | Rob Tuytel (摄影) + Rico Cilliers (建模) | CC0 1.0 | /Game/Art/Trees3 针叶树（Nanite + PreserveArea） |
+| searsia_lucida | James Ray Cock (建模) + Jenelle van Heerden (摄影) | CC0 1.0 | /Game/Art/Trees2 阔叶灌木 |
+| shrub_01 | Rico Cilliers | CC0 1.0 | /Game/Art/Trees2 灌木 |
+| pine_tree_01 | Rob Tuytel + Rico Cilliers | CC0 1.0 | 判废未用（1k 包无 alpha 贴图） |
+- 下载: `api.polyhaven.com/files/{id}` → dl 直链无 token；`tools/fetch_trees_fbx.py` / glTF 直下；源件存 `~/fpv-assets/trees_fbx|trees_gltf`

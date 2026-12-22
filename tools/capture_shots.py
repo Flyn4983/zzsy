@@ -147,6 +147,67 @@ class ShotPipeline:
         W(f"机位3: 高炮@({g.x/100:.0f},{g.y/100:.0f},{g.z/100:.0f})m "
           f"偏移({off.x/100:.0f},{off.y/100:.0f},{off.z/100:.0f})m pitch={rot.pitch:.0f} yaw={rot.yaw:.0f}")
 
+    def _cam_tree(self):
+        """机位4: 找最近真树凑8m拍叶卡特写 (r16: 远看针状=Nanite簇LOD降级嫌疑, 近拍裁决)"""
+        import math
+        w, pawn = self._pawn()
+        cam = self._get_fpv_cam(pawn)
+        if not cam:
+            W("机位4 失败: 无相机"); return
+        eye = pawn.get_actor_location() if pawn else unreal.Vector(0, 0, 500)
+        best, best_d = None, 1e18
+        got = unreal.GameplayStatics.get_all_actors_of_class(w, unreal.Actor)
+        actors = got[1] if isinstance(got, tuple) else got
+        n_smc = n_named = 0
+        err0 = None
+        for a in actors:
+            try:
+                hit = None
+                for c in a.get_components_by_class(unreal.StaticMeshComponent):
+                    n_smc += 1
+                    try:
+                        m = c.get_editor_property("static_mesh")
+                    except Exception:
+                        m = c.get_static_mesh()
+                    nm = str(m.get_name()) if m else ""
+                    if "fir_tree" in nm and nm.endswith("_LOD0"):
+                        hit = nm
+                        break
+                if not hit:
+                    continue
+                n_named += 1
+                org, ext = a.get_actor_bounds(False)   # (center, extent) 两个Vector
+                d = math.dist((eye.x, eye.y), (org.x, org.y))
+                if d < best_d:
+                    best, best_d = (hit, org, ext), d
+            except Exception as e:
+                if err0 is None:
+                    err0 = f"{type(e).__name__}: {e}"
+                continue
+        if not best:
+            W(f"机位4 失败: 无fir_tree 探到 actors={len(actors)} smc={n_smc} named={n_named} err0={err0}")
+            return
+        self.tree = best
+        self._tree_frame(800., -8.)
+
+    def _cam_tree_far(self):
+        if not getattr(self, "tree", None):
+            W("机位5 失败: 机位4没找到树"); return
+        self._tree_frame(3500., -3.)
+
+    def _tree_frame(self, dist, pitch):
+        import math
+        nm, c, ext = self.tree
+        dn = math.hypot(c.x, c.y) or 1.0   # 从世界原点方向站过去(稳定)
+        loc = unreal.Vector(c.x - c.x / dn * dist, c.y - c.y / dn * dist, c.z)
+        yaw = math.degrees(math.atan2(c.y, c.x))   # 相机→树方向
+        self.forced = (loc, unreal.Rotator(pitch=pitch, yaw=yaw))
+        _w, pawn = self._pawn()
+        cam = self._get_fpv_cam(pawn)
+        if cam:
+            self._cam_set(cam)
+        W(f"机位: 树={nm} H={2*ext.z/100:.1f}m @({c.x/100:.0f},{c.y/100:.0f})m → 距{dist/100:.0f}m")
+
     def _quit(self):
         if self.pendings:
             self.tasks.append((time.time() - self.t0 + 1.0, "quit", self._quit))
@@ -160,14 +221,18 @@ class ShotPipeline:
         # (此前 t=2s 抢拍 = WGM 棋盘/DefaultMaterial 灰面回退态; 顺带 FlyHold 已爬至 15m)
         self.tasks = [
             (35.0, "spawn_view", lambda: self._shoot("spawn_view")),
-            (40.0, "cam_ovh",    self._cam_ovh),
-            (41.0, "shot_ovh",   lambda: self._shoot("overhead45")),
-            (44.0, "cam_gun",    self._cam_gun),
-            (45.0, "shot_gun",   lambda: self._shoot("aaa_close")),
+            (37.0, "cam_tree",   self._cam_tree),
+            (39.0, "shot_tree",  lambda: self._shoot("tree_close")),
+            (40.5, "cam_tree_f", self._cam_tree_far),
+            (42.0, "shot_treef", lambda: self._shoot("tree_far")),
+            (43.0, "cam_ovh",    self._cam_ovh),
+            (44.0, "shot_ovh",   lambda: self._shoot("overhead45")),
+            (46.0, "cam_gun",    self._cam_gun),
+            (47.0, "shot_gun",   lambda: self._shoot("aaa_close")),
             (50.0, "quit",       self._quit),
         ]
         if os.environ.get("FPV_SHOTPROBE") == "1":   # 只普查不出图 (nullrhi 可跑)
-            self.tasks = [(1.5, "probe", self._probe), (8.0, "quit", self._quit)]
+            self.tasks = [(1.5, "probe", self._probe), (2.5, "camtree", self._cam_tree), (8.0, "quit", self._quit)]
 
     def on_tick(self, dt):
         # 休眠/卡顿跳变防御: 引擎 _dt 异常大 → 重新锚定时间轴, 顺延全部任务

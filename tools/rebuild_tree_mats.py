@@ -53,8 +53,14 @@ for fam, (aid, prefix, _) in FAMS.items():
             E(f"[RB] 导入失败 {src}"); continue
         try:
             tex.set_editor_property("srgb", role == "diff")
+            # replace_existing重导不清压缩设置: 初版从EXR导入的searsia/shrub nor/rough残留TC_HDR_COMPRESSED→SM6编译失败
+            if role == "nor":
+                tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+                tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_WORLD_NORMAL_MAP)
+            else:
+                tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
         except Exception as e:
-            W(f"[RB] {aname} srgb设置失败 {e}")
+            W(f"[RB] {aname} srgb/compression设置失败 {e}")
         TEXES[(fam, role)] = tex
 W(f"[RB] 贴图就绪 {len(TEXES)} 张")
 
