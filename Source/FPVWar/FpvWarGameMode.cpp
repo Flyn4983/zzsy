@@ -174,9 +174,15 @@ void AFpvWarGameMode::ScatterScenery()
 		// 新导入目录可能不在AR缓存里(命令行导入后游戏进程看到的注册表可能滞后): 定向同步扫一次
 		TArray<FString> TreeDirs;
 		TreeDirs.Add(TEXT("/Game/Art/Trees2"));
+		TreeDirs.Add(TEXT("/Game/Art/Trees3"));
 		ARM.Get().ScanPathsSynchronous(TreeDirs, /*bForceRescan=*/false);
 		TArray<FAssetData> Assets;
-		ARM.Get().GetAssetsByPath(FName(TEXT("/Game/Art/Trees2")), Assets, /*bRecursive=*/true);
+		for (const FString& D : TreeDirs)
+		{
+			TArray<FAssetData> Sub;
+			ARM.Get().GetAssetsByPath(FName(*D), Sub, /*bRecursive=*/true);
+			Assets.Append(Sub);
+		}
 		for (const FAssetData& A : Assets)
 		{
 			if (!A.AssetClassPath.GetAssetName().IsEqual(TEXT("StaticMesh"))) continue;
@@ -185,6 +191,8 @@ void AFpvWarGameMode::ScatterScenery()
 			if (!N.EndsWith(TEXT("_LOD0"))) continue;
 			// pine 判废: 1k FBX包无alpha贴图(jpg不带alpha通道), 叶卡将实心矩形化
 			if (N.Contains(TEXT("pine"))) continue;
+			// Trees2的fir是FBX残缺几何(Interchange丢叶卡, 1266tris光骨架), 真fir只认Trees3
+			if (A.PackageName.ToString().Contains(TEXT("/Trees2/")) && N.Contains(TEXT("fir"))) continue;
 			UStaticMesh* M = Cast<UStaticMesh>(A.GetAsset());
 			if (!M) continue;
 			(N.Contains(TEXT("shrub")) || N.Contains(TEXT("searsia")) ? BushPool : Pool).Add(M);

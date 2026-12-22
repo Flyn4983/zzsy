@@ -108,12 +108,15 @@ def mic_for_old(old_name):
         return MICS["M2_shrub"]
     return None
 
-# ── 4. mesh槽位重绑 ───────────────────────────────────────────
+# ── 4. mesh槽位重绑 (Trees2=FBX几何 + Trees3=glTF完整几何) ────
 arl.scan_paths_synchronous([DST])
 n_mesh = 0
-for ar in arl.get_assets_by_path(DST, recursive=True):
-    if str(ar.asset_class_path.asset_name) != "StaticMesh":
-        continue
+mesh_ars = []
+for scan_dir in (DST, "/Game/Art/Trees3"):
+    arl.scan_paths_synchronous([scan_dir])
+    mesh_ars += [a for a in arl.get_assets_by_path(scan_dir, recursive=True)
+                 if str(a.asset_class_path.asset_name) == "StaticMesh"]
+for ar in mesh_ars:
     nm = str(ar.asset_name)
     if not nm.endswith("_LOD0") or "pine" in nm:
         continue
@@ -142,15 +145,21 @@ if unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True):
 
 # ── 5. 自检验 ────────────────────────────────────────────────
 arl.scan_paths_synchronous([DST])
-for ar in arl.get_assets_by_path(DST, recursive=True):
-    if str(ar.asset_class_path.asset_name) != "StaticMesh":
-        continue
+chk_ars = []
+for scan_dir in (DST, "/Game/Art/Trees3"):
+    chk_ars += [a for a in arl.get_assets_by_path(scan_dir, recursive=True)
+                if str(a.asset_class_path.asset_name) == "StaticMesh"]
+for ar in chk_ars:
     nm = str(ar.asset_name)
     if not nm.endswith("_LOD0") or "pine" in nm:
         continue
     mesh = ar.get_asset()
     try:
+        nan = f" nanite={mesh.has_valid_nanite_data()}/{mesh.get_num_nanite_triangles()}"
+    except Exception:
+        nan = ""
+    try:
         slots = mesh.get_editor_property("static_materials")
-        W(f"[CHK] {nm} " + " | ".join(f"{s.get_editor_property('material_slot_name')}→{str(s.get_editor_property('material_interface').get_name()) if s.get_editor_property('material_interface') else 'None'}" for s in slots))
+        W(f"[CHK] {nm} tris={mesh.get_num_triangles(0)}" + nan + " " + " | ".join(f"{s.get_editor_property('material_slot_name')}→{str(s.get_editor_property('material_interface').get_name()) if s.get_editor_property('material_interface') else 'None'}" for s in slots))
     except Exception as e:
         E(f"[CHK] {nm} 失败 {e}")
