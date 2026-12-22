@@ -25,6 +25,32 @@ static const FSoftObjectPath GDetonationFallbackSounds[] = {
 	FSoftObjectPath(TEXT("/Game/Audio/S_Impact_Heavy.S_Impact_Heavy")),
 };
 
+namespace
+{
+	/** 兜底爆炸动画: 每 33ms 插值 MID 参数 + 组件缩放/位移, 到时自清定时器。 */
+	void AnimateBlast(UWorld* World, UStaticMeshComponent* Comp, UMaterialInstanceDynamic* Mid, FName Param,
+		const FLinearColor& C0, const FLinearColor& C1, const FVector& S0, const FVector& S1,
+		const FVector& L0, const FVector& L1, float Dur, bool bScalar)
+	{
+		if (!World || !Comp || !Mid) return;
+		TSharedPtr<float> Elapsed = MakeShared<float>(0.f);
+		TSharedPtr<FTimerHandle> Handle = MakeShared<FTimerHandle>();
+		FTimerDelegate Del;
+		Del.BindWeakLambda(Comp, [Comp, Mid, Param, C0, C1, S0, S1, L0, L1, Dur, bScalar, Elapsed, Handle, World]()
+		{
+			*Elapsed += 0.033f;
+			const float A = FMath::Clamp(*Elapsed / Dur, 0.f, 1.f);
+			const FLinearColor C = FMath::Lerp(C0, C1, A);
+			if (bScalar) Mid->SetScalarParameterValue(Param, C.R);
+			else Mid->SetVectorParameterValue(Param, C);
+			Comp->SetWorldScale3D(FMath::Lerp(S0, S1, A));
+			Comp->SetWorldLocation(FMath::Lerp(L0, L1, A));
+			if (A >= 1.f) World->GetTimerManager().ClearTimer(*Handle);
+		});
+		World->GetTimerManager().SetTimer(*Handle, Del, 0.033f, true);
+	}
+}
+
 void UFpvDetonationComponent::TriggerDetonation(const FVector& Loc, AActor* CauseInstigator)
 {
 	UWorld* World = GetWorld();
@@ -76,6 +102,82 @@ void UFpvDetonationComponent::TriggerDetonation(const FVector& Loc, AActor* Caus
 				if (Cur < 2000.f) { L->Destroy(); return; }   // 300000*0.6^n ≈ 4.5s 到阈值
 				L->PointLightComponent->SetIntensity(Cur * 0.6f);
 			}), 0.5f, true);
+		}
+
+		// 灰盒兜底 A2: 火球 (自发光球 膨胀+熄灭) + 烟柱 (半透球 上升消散) + 地面焦痕
+		UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+		UMaterialInterface* FireMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/VFX/M_Fireball.M_Fireball"));
+		UMaterialInterface* SmokeMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/VFX/M_Smoke.M_Smoke"));
+		UMaterialInterface* ScorchMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/VFX/M_Scorch.M_Scorch"));
+		FActorSpawnParameters SPV;
+		SPV.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (Sphere && FireMat)
+		{
+			AStaticMeshActor* Ball = World->SpawnActor<AStaticMeshActor>(Loc, FRotator::ZeroRotator, SPV);
+			UStaticMeshComponent* SMC = Ball ? Ball->GetStaticMeshComponent() : nullptr;
+			if (SMC)
+			{
+				SMC->SetMobility(EComponentMobility::Movable);
+				SMC->SetStaticMesh(Sphere);
+				SMC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(FireMat, Ball);
+				SMC->SetMaterial(0, M);
+				SMC->SetWorldScale3D(FVector(3.f));
+				Ball->SetLifeSpan(1.4f);
+				AnimateBlast(World, SMC, M, TEXT("Emit"),
+					FLinearColor(30.f, 6.f, 0.8f), FLinearColor(1.2f, 0.08f, 0.005f),
+					FVector(3.f), FVector(16.f), Loc, Loc + FVector(0.f, 0.f, 350.f), 0.75f, false);
+			}
+		}
+		if (Sphere && SmokeMat)
+		{
+			for (int32 i = 0; i < 8; ++i)
+			{
+				const FVector Dir = FMath::VRand().GetSafeNormal2D();
+				const FVector P0 = Loc + Dir * FMath::FRandRange(60.f, 260.f) + FVector(0.f, 0.f, FMath::FRandRange(0.f, 200.f));
+				AStaticMeshActor* Puff = World->SpawnActor<AStaticMeshActor>(P0, FRotator::ZeroRotator, SPV);
+				UStaticMeshComponent* SMC = Puff ? Puff->GetStaticMeshComponent() : nullptr;
+				if (!SMC) continue;
+				SMC->SetMobility(EComponentMobility::Movable);
+				SMC->SetStaticMesh(Sphere);
+				SMC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(SmokeMat, Puff);
+				SMC->SetMaterial(0, M);
+				const float G = FMath::FRandRange(0.7f, 1.3f);
+				M->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.045f * G, 0.045f * G, 0.05f * G));
+				M->SetScalarParameterValue(TEXT("Opacity"), 0.85f);
+				const float S0 = FMath::FRandRange(2.f, 4.f);
+				SMC->SetWorldScale3D(FVector(S0));
+				Puff->SetLifeSpan(5.5f);
+				AnimateBlast(World, SMC, M, TEXT("Opacity"),
+					FLinearColor(0.85f, 0.f, 0.f, 1.f), FLinearColor(0.f, 0.f, 0.f, 1.f),
+					FVector(S0), FVector(FMath::FRandRange(10.f, 22.f)),
+					P0, P0 + FVector(Dir.X * 200.f, Dir.Y * 200.f, FMath::FRandRange(500.f, 1100.f)),
+					FMath::FRandRange(2.8f, 4.6f), true);
+			}
+		}
+		if (ScorchMat)
+		{
+			FHitResult Hit;
+			if (World->LineTraceSingleByChannel(Hit, Loc + FVector(0.f, 0.f, 100.f), Loc - FVector(0.f, 0.f, 3000.f), ECC_Visibility))
+			{
+				if (UStaticMesh* Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")))
+				{
+					AStaticMeshActor* Sc = World->SpawnActor<AStaticMeshActor>(Hit.ImpactPoint + Hit.ImpactNormal * 2.f, FRotator::ZeroRotator, SPV);
+					UStaticMeshComponent* SMC = Sc ? Sc->GetStaticMeshComponent() : nullptr;
+					if (SMC)
+					{
+						SMC->SetMobility(EComponentMobility::Movable);
+						SMC->SetStaticMesh(Plane);
+						SMC->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+						UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(ScorchMat, Sc);
+						SMC->SetMaterial(0, M);
+						M->SetScalarParameterValue(TEXT("Opacity"), 0.8f);
+						SMC->SetWorldScale3D(FVector(FMath::FRandRange(500.f, 900.f)));
+						Sc->SetLifeSpan(40.f);
+					}
+				}
+			}
 		}
 
 		// 灰盒兜底 B: 刚体破片立方 (随机缩放/角速度, 向外冲量, 5s 后销毁)

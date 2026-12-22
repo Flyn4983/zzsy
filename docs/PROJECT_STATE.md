@@ -151,3 +151,16 @@
 - **④ 城市树** ScatterScenery: City 目标数 130→260、半径 60km→90km、乔木高 7~14m→10~18m (100m+ 楼群中 7m 树像针尖); r40 实测 树 196+灌 64。
 - **验收 r40**: City `rc=124 png=5 pyerr=0 shdrfail=0`; Mountain `png=6` 同轮回归全绿 (草甸/树/雪线峰景不变)。出生视角 Denver 天际线 (砖/玻璃/混凝土三立面) + 前景沥青路带。
 - **遗留**: 城市地面仍偏暖棕 (岩石贴图受暖阳; 可加去饱和/冷色), 街道无标线, CityBackdrop 远景剪影与实体城重叠。
+
+### 2026-12-23 — P5-d 城市开发 ③（建筑碰撞验证 + 目标点爆炸特效升级）
+- **建筑碰撞真值**（-game 运行时探针 `FPV_BLDGPROBE=1`，nullrhi 编辑器里线测不可信全空）: Denver 建筑组件 profile=BlockAll/QUERY_AND_PHYSICS，但 **complex=True 无命中**（无 trimesh），**complex=False 命中**（simple 凸包在 30m 外 304cm 处）。树碰撞修复后飞控已做 complex+simple 双测 → 撞楼天然可坠毁。
+- **撞楼冒烟** `FPV_TEST_BLDGCRASH=1`（复用撞树机制，目标筛 `building_*`）: `撞树坠毁 t=1.33s impact=20.4m/s (73km/h)`（日志标签沿用"树="）→ `WAR: quad crashed — suicide warhead detonated` → `quad lost (airframe destroyed)` → `[ECON] quad lost` 库存递减。
+- **爆炸兜底特效升级**（`FpvDetonationComponent.cpp`）: 原只有橙色点光 + 6 方块破片。新增:
+  - **火球**: 自发光球 0.75s 内 3→16m 膨胀, Emit 橙(30,6,0.8)→暗红(1.2,0.08,0.005)
+  - **烟柱**: 8 团半透球 2.8~4.6s 内 2~4m→10~22m 膨胀、上升 5~11m、Opacity 0.85→0
+  - **地面焦痕**: 向下线测落点铺深色平面 (40s)
+  - 动画器 `AnimateBlast`: 33ms 定时插值 MID 参数 + 组件缩放/位移, 完成自清定时器 (绑定组件做弱引用)
+  - 材质 `/Game/VFX/M_{Fireball,Smoke,Scorch}`（`tools/build_vfx_materials.py`，Unlit/Emissive/Translucent）
+- **runner** 加 `EXTRA_ENV` 通道（追加环境变量，`env` 前缀）。
+- **验收**: `FPV_TEST_KILL_ALL=1` 全目标起爆无崩溃 → `[SFX] detonation fallback loaded=2` → `MISSION #0 COMPLETE score=450`；City 渲染轮 r41 `rc=124 png=5 pyerr=0 shdrfail=0`。爆炸为瞬态特效，截图管线抓不到（目标被楼遮挡/未致死），视觉终判留人工试飞。
+- **顺带**: `capture_shots._quit` 改用 5.9 完整签名 `quit_game(w, 0, QuitPreference.QUIT, False)`；`FPV_BLDGPROBE` 探针入 capture_shots。

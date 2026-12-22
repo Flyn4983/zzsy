@@ -598,6 +598,9 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 
 	// P5-c 冒烟钩子: FPV_TEST_TREECRASH=1 → 找最近杉树, 树前 6m 以 18m/s 撞过去, 验证树碰撞→坠毁全链
 	if (!bTreeCrashTest && !FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_TREECRASH")).IsEmpty()) bTreeCrashTest = true;
+	// P5-d: 撞楼验证 (-FPV_TEST_BLDGCRASH=1): 复用撞树机制, 目标换成 Denver 城市建筑 (simple 凸包碰撞)
+	const bool bCrashBldg = !FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_BLDGCRASH")).IsEmpty();
+	if (bCrashBldg) bTreeCrashTest = true;
 	if (bTreeCrashTest && !bTreeCrashInit)
 	{
 		bTreeCrashInit = true;
@@ -608,7 +611,8 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 			UStaticMesh* M = MC ? MC->GetStaticMesh() : nullptr;
 			if (!M) continue;
 			const FString N = M->GetName();
-			if (!N.Contains(TEXT("fir_tree")) || !N.EndsWith(TEXT("_LOD0"))) continue;
+			if (bCrashBldg) { if (!N.StartsWith(TEXT("building_"))) continue; }
+			else if (!N.Contains(TEXT("fir_tree")) || !N.EndsWith(TEXT("_LOD0"))) continue;
 			const float D = FVector::Dist2D(It->GetActorLocation(), GetActorLocation());
 			if (D < BestD) { BestD = D; BestC = MC; }
 		}

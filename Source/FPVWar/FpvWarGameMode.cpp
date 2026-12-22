@@ -60,8 +60,12 @@ void AFpvWarGameMode::BeginPlay()
 	// 命令行/环境测试钩子: FPV_TEST_DETONATE=1 → 3s 后对第一个目标结算 200 伤害 (P3 兼容)
 	if (!FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_DETONATE")).IsEmpty())
 	{
-		UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: FPV_TEST_DETONATE on — 3s 后对目标1结算 200 伤害"));
-		GetWorldTimerManager().SetTimer(TestTimer, this, &AFpvWarGameMode::TestDetonate, 3.f, false);
+		// FPV_TEST_DETONATE_DELAY 可推迟起爆 (截图轮对齐 t≈34.5s 抓爆炸特效)
+		float Delay = 3.f;
+		const FString D = FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_DETONATE_DELAY"));
+		if (!D.IsEmpty()) Delay = FCString::Atof(*D);
+		UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: FPV_TEST_DETONATE on — %.1fs 后对目标1结算 200 伤害"), Delay);
+		GetWorldTimerManager().SetTimer(TestTimer, this, &AFpvWarGameMode::TestDetonate, Delay, false);
 	}
 	// P4 冒烟钩子: FPV_TEST_AAA_SUICIDE / FPV_TEST_KILL_ALL → 0.2s 节拍脚本
 	bSuicideHook = !FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_AAA_SUICIDE")).IsEmpty();

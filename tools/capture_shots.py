@@ -291,9 +291,40 @@ class ShotPipeline:
         self.tasks.append((51.5, "quit", self._quit))
         if os.environ.get("FPV_SHOTPROBE") == "1":   # 只普查不出图 (nullrhi 可跑)
             self.tasks = [(1.5, "probe", self._probe), (2.5, "camtree", self._cam_tree), (8.0, "quit", self._quit)]
+        if os.environ.get("FPV_BLDGPROBE") == "1":   # 建筑碰撞真实性探针 (-game nullrhi 可跑)
+            self.tasks = [(1.5, "bldg", self._bldg_probe), (3.0, "quit", self._quit)]
         if os.environ.get("FPV_PROBEDROP") == "1":   # 贴地诊断: 每秒打机体高度 vs 射线地面
             self.tasks = [(1.0 * i, f"drop{i}", (lambda i=i: self._drop_probe(i))) for i in range(1, 13)]
             self.tasks.append((13.5, "quit", self._quit))
+
+    def _bldg_probe(self):
+        w, _pawn = self._pawn()
+        if not w:
+            W("[BLDG] no world"); return
+        got = unreal.GameplayStatics.get_all_actors_of_class(w, unreal.Actor)
+        actors = got[1] if isinstance(got, tuple) else got
+        best = None
+        for a in actors:
+            try:
+                nm = a.get_actor_label()
+                if not nm.startswith("UEB_Denver") or nm == "UEB_Denver_000":
+                    continue
+                o, ext = a.get_actor_bounds(False)
+                if best is None or ext.z > best[3].z:
+                    best = (a, o, ext, ext)
+            except Exception:
+                continue
+        if not best:
+            W("[BLDG] 无建筑"); return
+        a, o, ext, _ = best
+        W(f"[BLDG] {a.get_actor_label()} origin=({o.x:.0f},{o.y:.0f},{o.z:.0f}) ext=({ext.x:.0f},{ext.y:.0f},{ext.z:.0f})")
+        for cx in (True, False):
+            for d in (3000., 800.):
+                res = unreal.SystemLibrary.line_trace_single(
+                    w, unreal.Vector(o.x + d, o.y, o.z), o,
+                    unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, cx, [], unreal.DrawDebugTrace.NONE, True)
+                t = res.to_tuple() if hasattr(res, "to_tuple") else ()
+                W(f"[BLDG] 水平 cx={cx} d={d:.0f}: hit={t[0]} dist={t[3]:.0f}" if t and t[0] else f"[BLDG] 水平 cx={cx} d={d:.0f}: 无命中")
 
     def _drop_probe(self, i):
         w, pawn = self._pawn()

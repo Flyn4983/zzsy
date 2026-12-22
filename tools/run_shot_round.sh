@@ -19,7 +19,8 @@ for MAP in $MAPS; do
   mkdir -p "$SHOTS/prev/r${ROUND}"
   mv "$SHOTS"/${MAP}_*.png "$SHOTS/prev/r${ROUND}/" 2>/dev/null || true
   rm -rf "$PROJ/Saved/SaveGames"
-  FPV_SHOTS=1 systemd-inhibit --what=idle timeout 300 "$UE" "$PROJ/FPVWar.uproject" "/Game/Maps/$MAP" \
+  # EXTRA_ENV: 追加环境变量 (如 "FPV_TEST_DETONATE=1 FPV_TEST_DETONATE_DELAY=34.3" 对齐爆炸特效)
+  FPV_SHOTS=1 env ${EXTRA_ENV:-} systemd-inhibit --what=idle timeout 300 "$UE" "$PROJ/FPVWar.uproject" "/Game/Maps/$MAP" \
     -game -RenderOffscreen -unattended -nopause -nosplash -ResX=1280 -ResY=720 -FPVNoAAA -stdout \
     > "$WORK/shot_r${ROUND}_${MAP}.log" 2>&1
   RC=$?
