@@ -256,3 +256,9 @@
 - `tools/rebuild_tree4_mats.py`: `M_Jacaranda_{Branches,Trunk}` 不透明（Diff→BaseColor, rough.R→Roughness, nor_gl→Normal）+ `M_Jacaranda_Leaves` MASKED 双面（diff.A→OpacityMask）；重绑 3 槽。
 - `ScatterScenery` 重新加入 Trees4 → 池 4+16。
 - **验收 r61**: Mountain `rc=124 png=6 pyerr=0 shdrfail=0`，草甸出现阔叶冠形树，植被层次明显丰富。
+
+### 2026-12-23 — P5-d 植被扩展（quiver/island/shrub_02~04 五种树全部入池）
+- `tools/import_tree_species.py`（批量: TREE_IDS env）: gltf 网格名对齐 → 导入 Trees4 → 重命名 `<id>_LOD0` → 每槽按贴图家族前缀建 `M_<fam>`（叶类名含 leaf/twig/alpha → MASKED 双面, diff.A→OpacityMask）。
+- `tools/finish_tree_species.py`: shrub_02/03 是多网格 glTF（a~d 变体）且 quiver 网格名无 `_LOD0` 后缀 → 补名并重绑材质（8 网格 8 槽）。
+- `fix_tree4_nanite.py` 全量: 12 网格 Nanite=True, 22 材质 used_with_nanite。
+- **验收 r62**: Mountain `rc=124 png=6 pyerr=0 shdrfail=0`，池 6+25，草甸出现多种阔叶/灌木形态。
