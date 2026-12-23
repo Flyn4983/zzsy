@@ -215,3 +215,11 @@
 - `FpvFlightGameMode`: 图内已有 SkyLight 时也强制 Movable + 实时天空捕获 + RecaptureSky（原来只在缺失时新建；模板烘焙旧光让背光面近黑）。强度 <0.5 才提到 1.0（City 实测 0.60 保留）。
 - **验收 r54**: City/Mountain 双图 `rc=124 png=6 pyerr=0 shdrfail=0`；Mountain 光照无回归。
 - **注**: City 玻璃幕墙本身是深色材质，背光面偏暗属合理观感，不再强行提亮。
+
+### 2026-12-23 — P5-d 城市开发 ⑬（Denver 高楼屋顶材质修正: Blender 往返管线）
+- **根因**: 模板建筑每栋只有 1 个材质槽，立面窗格贴图连屋顶一起贴 → 俯拍屋顶全是窗格。
+- **管线** (26 个 >40m 高楼网格): `export_city_meshes.py` (UE → FBX, 只导在用网格; export_assets 要 package 名不是 object 路径, 且会镜像 content 目录结构) →
+  `blender_denver_roofs.py` (bpy: 朝上的面 → 第二材质槽 M_RoofPlate; **法线必须世界空间**（FBX 导入旋转在对象上）；**不能按包围盒顶部裁切**（这些网格 Z 是倒置的，上表面 z 反低于底面）；UCX_ 凸包原样保留作碰撞) →
+  `reimport_city_roofs.py` (FBX 回导同路径 replace_existing → actor 配槽 slot0=立面哈希三选一 slot1=水泥屋顶)。
+- **验证**: 回导后 in-game 探针 simple 凸包仍命中 (304cm@30m) → 碰撞无回归；r55 City `rc=124 png=6 pyerr=0 shdrfail=0`。
+- **注**: 回导触发一次 BodySetup ChaosConvex ensure (handled, 退出码 1), 碰撞实测正常。
