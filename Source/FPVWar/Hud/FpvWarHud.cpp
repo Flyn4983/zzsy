@@ -126,13 +126,24 @@ void AFpvWarHud::DrawLocks(float Sc)
 		DrawLine(X0, Y1, X0 + L, Y1, C, Th); DrawLine(X0, Y1, X0, Y1 - L, C, Th);   // 左下
 		DrawLine(X1, Y1, X1 - L, Y1, C, Th); DrawLine(X1, Y1, X1, Y1 - L, C, Th);   // 右下
 	};
+	// 脉冲: 最近目标框 0.65~1.0 alpha 呼吸 (军事 OSD 的锁定感)
+	const float Pulse = 0.65f + 0.35f * (0.5f + 0.5f * FMath::Sin(float(W->GetTimeSeconds()) * 6.f));
 	for (int32 i = 0; i < Vis.Num(); ++i)
 	{
 		const FVis& V = Vis[i];
 		const bool bKey = i == Nearest;
-		Corners(V.S, V.Half, bKey ? Red : White, bKey ? 2.5f : 1.5f);
+		const FLinearColor KeyC(Red.R, Red.G, Red.B, Pulse);
+		Corners(V.S, V.Half, bKey ? KeyC : White, bKey ? 2.5f : 1.5f);
 		if (bKey)
 		{
+			// 中心菱形标点 + 十字刻度 (OWL 风格目标指示)
+			const float D = FMath::Clamp(V.Half * 0.18f, 6.f * Sc, 16.f * Sc);
+			DrawLine(V.S.X, V.S.Y - D, V.S.X + D, V.S.Y, KeyC, 2.f);
+			DrawLine(V.S.X + D, V.S.Y, V.S.X, V.S.Y + D, KeyC, 2.f);
+			DrawLine(V.S.X, V.S.Y + D, V.S.X - D, V.S.Y, KeyC, 2.f);
+			DrawLine(V.S.X - D, V.S.Y, V.S.X, V.S.Y - D, KeyC, 2.f);
+			DrawLine(V.S.X - D * 1.8f, V.S.Y, V.S.X - D * 1.2f, V.S.Y, KeyC, 1.5f);
+			DrawLine(V.S.X + D * 1.2f, V.S.Y, V.S.X + D * 1.8f, V.S.Y, KeyC, 1.5f);
 			const float Hp0 = V.T->GetHealthFraction_Implementation();
 			TxtLocal(Canvas, FString::Printf(TEXT("%s  %.0fm"), *V.T->TargetKind.ToString().ToUpper(), V.Dist / 100.f),
 				V.S.X, V.S.Y - V.Half - 30.f * Sc, Red, 0.8f, true);

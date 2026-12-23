@@ -30,7 +30,7 @@ DEPLOY = {
     "CityBattle":     {"center": unreal.Vector(3600., -800., 0.), "yaw": 80.3,
                        # 城南入口朝北: spawn 街道机位, ovh 150m 俯 -20 看全城
                        "spawn": (unreal.Vector(-30000., -90000., 400.), unreal.Rotator(pitch=2., yaw=69.4)),
-                       "ovh": (unreal.Vector(-10000., -80000., 15000.), unreal.Rotator(pitch=-20., yaw=80.3)),
+                       "ovh": (unreal.Vector(-60000., -150000., 26000.), unreal.Rotator(pitch=-18., yaw=69.4)),
                        "gun": (unreal.Vector(2000., -2500., 700.), unreal.Rotator(pitch=-12., yaw=128.7))},
     "MountainBattle": {"center": unreal.Vector(-154343., -1303998., 81500.), "yaw": -175.4,
                        # 草甸停机坪: spawn_view 用独立机位 (地面+3.3m 俯 -6° 朝山谷)

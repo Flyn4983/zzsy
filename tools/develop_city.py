@@ -75,9 +75,9 @@ for a in acts:
     try:
         if a.get_actor_label() != "SimGround":
             continue
-        sc = a.get_actor_scale3d()   # Cube 100cm: scale 400 = 400m 见方; 目标 2200 = 2.2km 盖住城市
-        if sc.x < 2000.0:
-            a.set_actor_scale3d(unreal.Vector(2200.0, 2200.0, sc.z))
+        sc = a.get_actor_scale3d()   # Cube 100cm: scale 400 = 400m 见方; 目标 6000 = 6km (城市2km+边缘消失在雾里)
+        if sc.x < 5000.0:
+            a.set_actor_scale3d(unreal.Vector(6000.0, 6000.0, sc.z))
         n_scaled += 1
         W(f"[CITYDEV] SimGround scale={a.get_actor_scale3d()}")
     except Exception as e:

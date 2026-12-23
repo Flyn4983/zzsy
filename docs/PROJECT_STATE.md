@@ -171,3 +171,10 @@
 - **山体大尺度明暗斑块**: `M_MountainGround` BaseColor 乘 (1 + 0.2·sin(x·k)·sin(y·k))（k=0.00004，~250m 周期）→ 破 2km 均匀地毯感，r42 peak_view 山坡明暗自然。
 - **CityBackdrop_Denver** 原与实体城重叠 (60,550)m → 移至城北 (60,2800)m 作远景天际线（现值仍 hidden，留作后续）。
 - **探针经验**: nullrhi 编辑器里材质参数全对也可能不显示 → 必须查运行时 actor 的 hidden/可见性（`get_editor_property("hidden")`）；`is_hidden()` python 不存在。
+
+### 2026-12-23 — P5-d 城市开发 ⑤⑥（街景道具 + HUD 锁定感 + 水泥地面扩至 6km）
+- **街景道具** `tools/build_city_props.py`: 复用模板 7 种 Deco 网格 (Barrel/Container/Sandbag/Barrier/Pickup/Radar)，沿 106 段路每 30m 42% 概率放一件、偏路缘 2~6m、随机朝向；**599 件**（桶/箱/沙袋/拒马高频，皮卡/雷达偶发）。幂等（先删 Prop_*）。
+- **HUD 锁定感**（`FpvWarHud.cpp`）: 最近目标括号框 6Hz 正弦脉冲 alpha 0.65~1.0 + 中心菱形标点 + 左右刻度线（OWL 风格目标指示）。
+- **城市水泥面扩至 6km**（SimGround scale 2200→6000）: 2.2km 板边在半空可见（沙漠里一块灰菱形），6km 后边缘消失在地平线雾里。
+- **City 俯拍机位** 改到城南 1.5km / 260m 高俯 -18° → 城市全景（楼群/路网/道具/目标框一图全收）。
+- **验收 r44~r46**: City 三轮 `rc=124 png=5 pyerr=0 shdrfail=0`；街景道具/菱形锁定框/6km 水泥面均在图。
