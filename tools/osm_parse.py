@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 
 SRC = sys.argv[1] if len(sys.argv) > 1 else "ArtSrc/osm/denver_downtown.osm"
 DST = sys.argv[2] if len(sys.argv) > 2 else "ArtSrc/osm/parsed.json"
+REL = sys.argv[3] if len(sys.argv) > 3 else None   # 可选: Overpass relation 文件 (multipolygon 建筑)
 
 LEVEL_H = 3.0
 KIND_H = {"apartments": 30.0, "residential": 9.0, "house": 7.0, "commercial": 18.0,
@@ -66,6 +67,37 @@ def main():
     if not nodes:
         print("[OSM] 无节点")
         return 1
+    # ---- multipolygon relation 建筑: 把 outer 成员 way 拼成闭合环 ----
+    rel_buildings = []
+    if REL:
+        rd = json.load(open(REL, encoding="utf-8"))
+        for e in rd.get("elements", []):
+            if e.get("type") != "relation" or "building" not in e.get("tags", {}):
+                continue
+            segs = []
+            for mem in e.get("members", []):
+                if mem.get("role") not in ("outer", "") or mem.get("type") != "way":
+                    continue
+                g = mem.get("geometry", [])
+                if len(g) >= 2:
+                    segs.append([(pt["lat"], pt["lon"]) for pt in g])
+            rings = []
+            while segs:
+                cur = segs.pop(0)
+                changed = True
+                while changed and cur[0] != cur[-1]:
+                    changed = False
+                    for i, sg in enumerate(segs):
+                        if sg[0] == cur[-1]:
+                            cur += sg[1:]; segs.pop(i); changed = True; break
+                        if sg[-1] == cur[-1]:
+                            cur += list(reversed(sg))[1:]; segs.pop(i); changed = True; break
+                if cur[0] == cur[-1] and len(cur) >= 4:
+                    rings.append(cur[:-1])
+            rel_buildings.append((e.get("tags", {}), rings))
+        W_n = sum(len(r) for _t, r in rel_buildings)
+        print(f"[OSM] relation 建筑 {len(rel_buildings)} 个 → 环 {W_n}")
+
     lats = [v[0] for v in nodes.values()]
     lons = [v[1] for v in nodes.values()]
     clat, clon = (min(lats) + max(lats)) / 2, (min(lons) + max(lons)) / 2
@@ -92,6 +124,15 @@ def main():
             if hw in ("footway", "steps", "path", "track"):
                 continue
             roads.append({"pts": pts, "w": ROAD_W.get(hw, 5.0), "kind": hw})
+
+    # relation 环并入建筑 (同样的过滤规则)
+    for tags, rings in rel_buildings:
+        for ring in rings:
+            pts = [[(lo - clon) * m_lon, (la - clat) * m_lat] for la, lo in ring]
+            area = 0.5 * abs(sum(pts[i][0] * pts[(i + 1) % len(pts)][1] - pts[(i + 1) % len(pts)][0] * pts[i][1] for i in range(len(pts))))
+            if area < 12.0:
+                continue
+            buildings.append({"ring": pts, "h": round(height_of(tags), 1), "kind": tags.get("building", "yes")})
 
     out = {"center": [clat, clon], "buildings": buildings, "roads": roads}
     json.dump(out, open(DST, "w"), ensure_ascii=False)

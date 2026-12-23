@@ -239,3 +239,8 @@
 - bbox 800m → 1.2km: **545 楼 (中位 9m, 最高 218m) + 1106 段道路**；放置点 y=1400 → 1650m（半径 600m 与模板城 990m 边缘无缝）。
 - 街景道具同步偏移 (145 件)。
 - **验收 r58**: City `rc=124 png=6 pyerr=0 shdrfail=0`；城市连续天际线跨模板城与 OSM 城。
+
+### 2026-12-23 — P5-d 城市开发 ⑰（OSM multipolygon 补齐）
+- `osm_parse.py` 支持第三个参数: Overpass relation 文件 → outer 成员 way 拼闭合环 (端点匹配拼接) → 并入建筑 (同面积过滤)。
+- 数据源: overpass-api/kumi 当时都满容量, 改用 maps.mail.ru 镜像; 1.2km 范围 5 个 relation → 6 环, 建筑 545 → **551**。
+- **验收 r59**: City `rc=124 png=6 pyerr=0 shdrfail=0`。
