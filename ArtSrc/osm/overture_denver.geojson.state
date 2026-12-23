@@ -1,0 +1,14 @@
+{
+  "last_release": "2026-12-16.0",
+  "last_run": "2026-12-23T14:28:03.695564+00:00",
+  "theme": "buildings",
+  "type": "building",
+  "bbox": {
+    "xmin": -104.99868,
+    "ymin": 39.74055,
+    "xmax": -104.98132,
+    "ymax": 39.75145
+  },
+  "backend": "geojson",
+  "output": "/home/shy/\u684c\u9762/fpv-development/ArtSrc/osm/overture_denver.geojson"
+}

@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 
 SRC = sys.argv[1] if len(sys.argv) > 1 else "ArtSrc/osm/denver_downtown.osm"
 DST = sys.argv[2] if len(sys.argv) > 2 else "ArtSrc/osm/parsed.json"
-REL = sys.argv[3] if len(sys.argv) > 3 else None   # 可选: Overpass relation 文件 (multipolygon 建筑)
+REL = sys.argv[3] if len(sys.argv) > 3 else None   # 可选: Overpass relation 文件 (multipolygon 建筑) 或 Overture .geojson
 
 LEVEL_H = 3.0
 KIND_H = {"apartments": 30.0, "residential": 9.0, "house": 7.0, "commercial": 18.0,
@@ -69,7 +69,28 @@ def main():
         return 1
     # ---- multipolygon relation 建筑: 把 outer 成员 way 拼成闭合环 ----
     rel_buildings = []
-    if REL:
+    if REL and REL.endswith((".geojson", ".json")) and json.load(open(REL, encoding="utf-8")).get("type") == "FeatureCollection":
+        # Overture Maps GeoJSON: 真实建筑轮廓 + height/num_floors 属性
+        gd = json.load(open(REL, encoding="utf-8"))
+        n_f = 0
+        for f in gd.get("features", []):
+            props = f.get("properties") or {}
+            g = f.get("geometry") or {}
+            gt, co = g.get("type"), g.get("coordinates") or []
+            rings = []
+            if gt == "Polygon" and co:
+                rings = [co[0]]
+            elif gt == "MultiPolygon":
+                rings = [poly[0] for poly in co if poly]
+            tags = {"building": props.get("class") or "yes"}
+            h = props.get("height") or ((props.get("num_floors") or 0) * 3.0)
+            if h:
+                tags["height"] = str(h)
+            if rings:
+                rel_buildings.append((tags, [[(la, lo) for lo, la in ring] for ring in rings]))
+                n_f += 1
+        print(f"[OSM] Overture GeoJSON 建筑 {n_f}")
+    elif REL:
         rd = json.load(open(REL, encoding="utf-8"))
         for e in rd.get("elements", []):
             if e.get("type") != "relation" or "building" not in e.get("tags", {}):
@@ -108,12 +129,14 @@ def main():
         la, lo = nodes[nid]
         return [(lo - clon) * m_lon, (la - clat) * m_lat]
 
+    # Overture 提供全量建筑 (带真实高度) → 此时 OSM ways 只取道路, 免同楼双份
+    overture_mode = bool(REL) and REL.endswith(".geojson")
     buildings, roads = [], []
     for tags, nds in ways:
         if not nds:
             continue
         pts = [xy(n) for n in nds]
-        if "building" in tags and len(pts) >= 4 and pts[0] == pts[-1]:
+        if "building" in tags and not overture_mode and len(pts) >= 4 and pts[0] == pts[-1]:
             ring = pts[:-1]
             area = 0.5 * abs(sum(ring[i][0] * ring[(i + 1) % len(ring)][1] - ring[(i + 1) % len(ring)][0] * ring[i][1] for i in range(len(ring))))
             if area < 12.0:   # 去掉 <12m² 的小棚

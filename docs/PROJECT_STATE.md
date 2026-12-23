@@ -278,3 +278,10 @@
 - **索引 bug**: 重写墙体分层时顶面误用 `o = len(verts) - n; o + n + k` → 越界索引, 渲染成黑色斜板乱飞 (r64 判废)。正解直接 `len(verts) - n + k`。r65 恢复正确。
 - `import_osm_block.py` 槽位映射: 建筑 [立面, 屋顶, 店面], 道路 [沥青, 人行道]。
 - **验收 r65**: City `rc=124 png=6 pyerr=0 shdrfail=0`；底层深色店面带清晰可见。
+
+### 2026-12-23 — P5-d 城市开发 ⑲（Overture Maps 真实高度建筑）
+- Overture Maps (CDLA-Permissive) 经 `overturemaps` CLI 拉取 (uv venv 安装; S3 匿名可达, 直读较慢): 1.2km 丹佛方块 → 569 个带真实 height/num_floors 的建筑轮廓。
+- `osm_parse.py` 第三参支持 Overture GeoJSON (Polygon/MultiPolygon 外环 + height 属性); **有 Overture 时 OSM ways 只取道路**, 免同楼双份。
+- 最终 556 楼 (面积过滤后) + 1106 道路 → Blender → UE。
+- **验收 r66**: City `rc=124 png=6 pyerr=0 shdrfail=0`；天际线形体/高度更真实。
+- **工具**: `/tmp/opencode/ov` venv 内的 `overturemaps download --bbox=minx,miny,maxx,maxy -f geojson --type=building`。
