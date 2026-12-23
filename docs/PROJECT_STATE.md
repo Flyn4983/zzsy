@@ -210,3 +210,8 @@
 - 首轮 35%/20m 全尺度 → 681 件像废料场（巨型绿桶堆满街区）判废；r53 96 件观感自然。
 - **path bug**: UnrealEditor-Cmd 不继承 shell cwd → 脚本内相对路径读文件静默失败（OSM_JSON 用绝对路径）。
 - **验收 r53**: City `rc=124 png=6 pyerr=0 shdrfail=0`。
+
+### 2026-12-23 — P5-d 城市开发 ⑫（已有天光刷新）
+- `FpvFlightGameMode`: 图内已有 SkyLight 时也强制 Movable + 实时天空捕获 + RecaptureSky（原来只在缺失时新建；模板烘焙旧光让背光面近黑）。强度 <0.5 才提到 1.0（City 实测 0.60 保留）。
+- **验收 r54**: City/Mountain 双图 `rc=124 png=6 pyerr=0 shdrfail=0`；Mountain 光照无回归。
+- **注**: City 玻璃幕墙本身是深色材质，背光面偏暗属合理观感，不再强行提亮。

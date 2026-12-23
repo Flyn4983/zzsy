@@ -76,6 +76,20 @@ void AFpvFlightGameMode::BeginPlay()
 			S->RecaptureSky();
 		}
 	}
+	else
+	{
+		// 已有天光也要刷新: 模板里是烘焙旧光 → 背光面纯黑。强制实时捕获 + 重拍天空。
+		for (TActorIterator<ASkyLight> It(W); It; ++It)
+		{
+			USkyLightComponent* S = (*It)->GetLightComponent();
+			if (!S) continue;
+			S->SetMobility(EComponentMobility::Movable);
+			S->SetRealTimeCapture(true);
+			if (S->Intensity < 0.5f) S->SetIntensity(1.f);
+			S->RecaptureSky();
+			UE_LOG(LogTemp, Warning, TEXT("[SKY] 天光 '%s' 已刷新 (intensity=%.2f)"), *It->GetName(), S->Intensity);
+		}
+	}
 	// A/B 排查门: -FPVNOFOG / -FPVNOCLOUD 跳过对应天空件 (紫盘/灰面元凶定位)
 	const bool bNoFog = FParse::Param(FCommandLine::Get(), TEXT("FPVNOFOG"));
 	const bool bNoCloud = FParse::Param(FCommandLine::Get(), TEXT("FPVNOCLOUD"));
