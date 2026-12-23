@@ -203,3 +203,10 @@
 ### 2026-12-23 — P5-d 城市开发 ⑩（OSM 高楼退台）
 - `blender_osm_build.py`: 建筑按高度分段挤出（>30m 两段、>80m 三段，上层向质心内收 12%/段，平台与顶面走屋顶材质）→ 天际线呈阶梯塔楼而非单块方盒。
 - **验收 r51**: City `rc=124 png=6 pyerr=0 shdrfail=0`，中央砖塔/玻璃塔可见退台。
+
+### 2026-12-23 — P5-d 城市开发 ⑪（OSM 路网道具）
+- `build_city_props.py` 扩到 OSM 路网（读 parsed.json 折线，放置点 (0,1400)m 与 import_osm_block 同步）:
+  40m 步距 8% 概率、路缘外 1.5~5m、尺度 35%（模板道具原始尺度偏大）。
+- 首轮 35%/20m 全尺度 → 681 件像废料场（巨型绿桶堆满街区）判废；r53 96 件观感自然。
+- **path bug**: UnrealEditor-Cmd 不继承 shell cwd → 脚本内相对路径读文件静默失败（OSM_JSON 用绝对路径）。
+- **验收 r53**: City `rc=124 png=6 pyerr=0 shdrfail=0`。

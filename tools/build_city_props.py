@@ -5,11 +5,13 @@
 #   幂等: 先删 Prop_* 再重建。z 贴 SimGround 顶 (0)。
 # 用法: UnrealEditor-Cmd <uproject> -run=pythonscript -script=<本文件> -nullrhi -stdout -unattended -nopause -nosplash
 import math
+import os
 import random
 import unreal
 
 W = unreal.log_warning
 E = unreal.log_error
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAP = "/Game/Maps/CityBattle"
 
 if not unreal.EditorLoadingAndSavingUtils.load_map(MAP):
@@ -95,6 +97,51 @@ for loc, sc in roads:
             n += 1
             idx += 1
         t += step
+# ---- OSM 路网 (parsed.json, 米坐标, 中心 = OSM bbox 中心; 放置点 (0,1400)m 与 import_osm_block 同步) ----
+import json
+# 绝对路径: UnrealEditor-Cmd 不继承 shell cwd (相对路径会静默读失败)
+OSM_JSON = os.path.join(ROOT, "ArtSrc", "osm", "parsed.json")
+OSM_OFF = (0.0, 1400.0)
+try:
+    od = json.load(open(OSM_JSON, encoding="utf-8"))
+except Exception:
+    od = {"roads": []}
+n_osm = 0
+for r in od.get("roads", []):
+    pts = r["pts"]
+    hw = r["w"] * 0.5
+    for i in range(len(pts) - 1):
+        (x0, y0), (x1, y1) = pts[i], pts[i + 1]
+        seg = math.hypot(x1 - x0, y1 - y0)
+        if seg < 4.0:
+            continue
+        t = rng.uniform(0.0, 40.0)
+        while t < seg:
+            if rng.random() < 0.08:
+                m, sc, _w = pick()
+                u = t / seg
+                px = x0 + (x1 - x0) * u
+                py = y0 + (y1 - y0) * u
+                nx, ny = -(y1 - y0) / seg, (x1 - x0) / seg
+                side = 1.0 if rng.random() < 0.5 else -1.0
+                off = hw + rng.uniform(1.5, 5.0)
+                pos = unreal.Vector((px + nx * off * side + OSM_OFF[0]) * 100.0,
+                                    (py + ny * off * side + OSM_OFF[1]) * 100.0, 0.0)
+                rot = unreal.Rotator(0.0, 0.0, rng.uniform(0.0, 360.0))
+                act = eas.spawn_actor_from_class(unreal.StaticMeshActor, pos, rot)
+                if not act:
+                    continue
+                comp = act.get_component_by_class(unreal.StaticMeshComponent)
+                if not comp:
+                    continue
+                comp.set_mobility(unreal.ComponentMobility.STATIC)
+                comp.set_editor_property("static_mesh", m)
+                s2 = sc * 0.35   # 模板道具原始尺度偏大, OSM 街区缩到 35% 免成废料场
+                act.set_actor_scale3d(unreal.Vector(s2, s2, s2))
+                act.set_actor_label(f"Prop_O{n_osm}_{int(pos.x)}_{int(pos.y)}")
+                n_osm += 1
+            t += 40.0
+W(f"[PROPS] OSM 路网道具 {n_osm}")
 W(f"[PROPS] 生成道具 {n}")
 ok = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level()
 W(f"[PROPS] save={ok} DONE")

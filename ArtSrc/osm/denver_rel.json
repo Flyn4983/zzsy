@@ -1,0 +1,220 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API 0.7.62.11 87bfad18",
+  "osm3s": {
+    "timestamp_osm_base": "2026-12-23T03:53:47Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+
+{
+  "type": "relation",
+  "id": 4297554,
+  "bounds": {
+    "minlat": 39.7470921,
+    "minlon": -104.9936834,
+    "maxlat": 39.7476986,
+    "maxlon": -104.9929371
+  },
+  "members": [
+    {
+      "type": "way",
+      "ref": 36729541,
+      "role": "outer",
+      "geometry": [
+         { "lat": 39.7470921, "lon": -104.9934172 },
+         { "lat": 39.7474602, "lon": -104.9929371 },
+         { "lat": 39.7476986, "lon": -104.9932464 },
+         { "lat": 39.7473636, "lon": -104.9936834 },
+         { "lat": 39.7471940, "lon": -104.9934633 },
+         { "lat": 39.7471609, "lon": -104.9935064 },
+         { "lat": 39.7470921, "lon": -104.9934172 }
+      ]
+    },
+    {
+      "type": "way",
+      "ref": 318343901,
+      "role": "inner",
+      "geometry": [
+         { "lat": 39.7473892, "lon": -104.9934237 },
+         { "lat": 39.7475248, "lon": -104.9932482 },
+         { "lat": 39.7474618, "lon": -104.9931657 },
+         { "lat": 39.7473261, "lon": -104.9933412 },
+         { "lat": 39.7473892, "lon": -104.9934237 }
+      ]
+    }
+  ],
+  "tags": {
+    "addr:city": "Denver",
+    "addr:housenumber": "918",
+    "addr:postcode": "80202",
+    "addr:state": "CO",
+    "addr:street": "17th Street",
+    "brand": "Renaissance",
+    "brand:wikidata": "Q2143252",
+    "building": "yes",
+    "building:colour": "#FFDEAD",
+    "building:levels": "8",
+    "name": "Renaissance Denver Downtown City Center Hotel",
+    "operator": "Colorado National Bank building",
+    "roof:colour": "#f5deb3",
+    "tourism": "hotel",
+    "type": "multipolygon",
+    "wikidata": "Q111394927"
+  }
+},
+{
+  "type": "relation",
+  "id": 8838129,
+  "bounds": {
+    "minlat": 39.7480886,
+    "minlon": -104.9910436,
+    "maxlat": 39.7489698,
+    "maxlon": -104.9899045
+  },
+  "members": [
+    {
+      "type": "way",
+      "ref": 635814037,
+      "role": "outer",
+      "geometry": [
+         { "lat": 39.7484722, "lon": -104.9910306 },
+         { "lat": 39.7484854, "lon": -104.9910137 },
+         { "lat": 39.7484946, "lon": -104.9910258 },
+         { "lat": 39.7485233, "lon": -104.9909889 },
+         { "lat": 39.7485182, "lon": -104.9909822 },
+         { "lat": 39.7487156, "lon": -104.9907286 },
+         { "lat": 39.7489178, "lon": -104.9904687 },
+         { "lat": 39.7489260, "lon": -104.9904795 },
+         { "lat": 39.7489599, "lon": -104.9904359 },
+         { "lat": 39.7489520, "lon": -104.9904255 },
+         { "lat": 39.7489569, "lon": -104.9904192 },
+         { "lat": 39.7489055, "lon": -104.9903516 },
+         { "lat": 39.7489698, "lon": -104.9902690 },
+         { "lat": 39.7489166, "lon": -104.9901990 },
+         { "lat": 39.7489272, "lon": -104.9901854 },
+         { "lat": 39.7487716, "lon": -104.9899806 },
+         { "lat": 39.7487613, "lon": -104.9899938 },
+         { "lat": 39.7486934, "lon": -104.9899045 },
+         { "lat": 39.7486658, "lon": -104.9899399 },
+         { "lat": 39.7486542, "lon": -104.9899247 },
+         { "lat": 39.7486341, "lon": -104.9899505 },
+         { "lat": 39.7486016, "lon": -104.9899077 },
+         { "lat": 39.7485444, "lon": -104.9899812 },
+         { "lat": 39.7485507, "lon": -104.9899895 },
+         { "lat": 39.7481513, "lon": -104.9905024 },
+         { "lat": 39.7481469, "lon": -104.9904966 },
+         { "lat": 39.7480886, "lon": -104.9905715 },
+         { "lat": 39.7481340, "lon": -104.9906313 },
+         { "lat": 39.7480927, "lon": -104.9906843 },
+         { "lat": 39.7481342, "lon": -104.9907389 },
+         { "lat": 39.7481580, "lon": -104.9907703 },
+         { "lat": 39.7481412, "lon": -104.9907918 },
+         { "lat": 39.7482950, "lon": -104.9909943 },
+         { "lat": 39.7483110, "lon": -104.9909738 },
+         { "lat": 39.7483640, "lon": -104.9910436 },
+         { "lat": 39.7484238, "lon": -104.9909668 },
+         { "lat": 39.7484583, "lon": -104.9910123 },
+         { "lat": 39.7484722, "lon": -104.9910306 }
+      ]
+    },
+    {
+      "type": "way",
+      "ref": 636963548,
+      "role": "inner",
+      "geometry": [
+         { "lat": 39.7488672, "lon": -104.9903070 },
+         { "lat": 39.7486705, "lon": -104.9900454 },
+         { "lat": 39.7481921, "lon": -104.9906609 },
+         { "lat": 39.7483900, "lon": -104.9909205 },
+         { "lat": 39.7488672, "lon": -104.9903070 }
+      ]
+    }
+  ],
+  "tags": {
+    "addr:city": "Denver",
+    "addr:housenumber": "1823",
+    "addr:postcode": "80202",
+    "addr:state": "CO",
+    "addr:street": "Stout Street",
+    "amenity": "courthouse",
+    "building": "civic",
+    "building:colour": "#f5deb3",
+    "building:levels": "4",
+    "height": "11",
+    "name": "Byron White Federal Courthouse",
+    "roof:colour": "#f5deb3",
+    "type": "multipolygon"
+  }
+},
+{
+  "type": "relation",
+  "id": 8859062,
+  "bounds": {
+    "minlat": 39.7417272,
+    "minlon": -104.9905809,
+    "maxlat": 39.7430235,
+    "maxlon": -104.9890988
+  },
+  "members": [
+    {
+      "type": "way",
+      "ref": 637980686,
+      "role": "outer",
+      "geometry": [
+         { "lat": 39.7422419, "lon": -104.9905809 },
+         { "lat": 39.7421085, "lon": -104.9904054 },
+         { "lat": 39.7417272, "lon": -104.9899039 },
+         { "lat": 39.7420138, "lon": -104.9895364 },
+         { "lat": 39.7420694, "lon": -104.9894654 },
+         { "lat": 39.7422471, "lon": -104.9892376 },
+         { "lat": 39.7422929, "lon": -104.9892986 },
+         { "lat": 39.7423603, "lon": -104.9893865 },
+         { "lat": 39.7424698, "lon": -104.9893876 },
+         { "lat": 39.7425457, "lon": -104.9892890 },
+         { "lat": 39.7425936, "lon": -104.9892249 },
+         { "lat": 39.7425924, "lon": -104.9890999 },
+         { "lat": 39.7426606, "lon": -104.9890988 },
+         { "lat": 39.7430235, "lon": -104.9895736 },
+         { "lat": 39.7427609, "lon": -104.9899134 },
+         { "lat": 39.7422419, "lon": -104.9905809 }
+      ]
+    },
+    {
+      "type": "way",
+      "ref": 712490836,
+      "role": "inner",
+      "geometry": [
+         { "lat": 39.7422496, "lon": -104.9902573 },
+         { "lat": 39.7425208, "lon": -104.9899073 },
+         { "lat": 39.7422568, "lon": -104.9895613 },
+         { "lat": 39.7419815, "lon": -104.9899127 },
+         { "lat": 39.7422496, "lon": -104.9902573 }
+      ]
+    }
+  ],
+  "tags": {
+    "addr:city": "Denver",
+    "addr:housenumber": "1550",
+    "addr:postcode": "80202",
+    "addr:state": "CO",
+    "addr:street": "Court Place",
+    "brand": "Sheraton",
+    "brand:wikidata": "Q634831",
+    "building": "yes",
+    "building:colour": "#f5deb3",
+    "building:levels": "22",
+    "fax": "+1 303-626-2543",
+    "height": "26",
+    "name": "Sheraton Denver Downtown Hotel",
+    "phone": "+1-303-893-3333",
+    "roof:colour": "brown",
+    "smoking": "no",
+    "tourism": "hotel",
+    "type": "multipolygon",
+    "website": "https://www.marriott.com/hotels/travel/dends-sheraton-denver-downtown-hotel/"
+  }
+}
+
+  ]
+}
