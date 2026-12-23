@@ -223,3 +223,7 @@
   `reimport_city_roofs.py` (FBX 回导同路径 replace_existing → actor 配槽 slot0=立面哈希三选一 slot1=水泥屋顶)。
 - **验证**: 回导后 in-game 探针 simple 凸包仍命中 (304cm@30m) → 碰撞无回归；r55 City `rc=124 png=6 pyerr=0 shdrfail=0`。
 - **注**: 回导触发一次 BodySetup ChaosConvex ensure (handled, 退出码 1), 碰撞实测正常。
+
+### 2026-12-23 — P5-d 城市开发 ⑭（街道人行道）
+- `build_city_roads.py`: 每段路两侧各铺 2.5m 宽人行道 (M_Ground_Urban, z=2cm 低于路面 1cm 防 z-fight)，命名 `Road_*_SW{N,P}` 随幂等删除。
+- **验收 r56**: City `rc=124 png=6 pyerr=0 shdrfail=0`，路面两侧可见浅色人行道。

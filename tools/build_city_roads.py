@@ -133,19 +133,31 @@ def runs_along(fixed, lo, hi, horizontal):
     return out
 
 
-def spawn_road(label, cx, cy, length):
+def spawn_plane(label, cx, cy, z, length, width, mat):
     # spawn_actor_from_object 只收 AActor 类对象, Plane 是 StaticMesh → 返回 None (静默)
-    act = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(cx, cy, 3.0), unreal.Rotator(0, 0, 0))
+    act = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(cx, cy, z), unreal.Rotator(0, 0, 0))
     if not act:
-        return False
+        return None
     act.set_actor_label(label)
     comp = act.get_component_by_class(unreal.StaticMeshComponent)
     if not comp:
-        return False
+        return None
     comp.set_mobility(unreal.ComponentMobility.MOVABLE)
     comp.set_editor_property("static_mesh", plane)
-    comp.set_material(0, asphalt)
-    act.set_actor_scale3d(unreal.Vector(length / 100.0, ROAD_W / 100.0, 1.0))
+    comp.set_material(0, mat)
+    act.set_actor_scale3d(unreal.Vector(length / 100.0, width / 100.0, 1.0))
+    return act
+
+
+def spawn_road(label, cx, cy, length):
+    if not spawn_plane(label, cx, cy, 3.0, length, ROAD_W, asphalt):
+        return False
+    # 人行道: 路两侧各 2.5m 浅色水泥条 (z=2cm 低于路面 1cm, 防 z-fight)
+    sidewalk = eal.load_asset("/Game/Art/PBR/M_Ground_Urban")
+    if sidewalk:
+        for sgn in (-1.0, 1.0):
+            off = ROAD_W * 0.5 + 250.0 * 0.5
+            spawn_plane(f"{label}_SW{sgn > 0 and 'P' or 'N'}", cx, cy + sgn * off, 2.0, length, 250.0, sidewalk)
     return True
 
 
