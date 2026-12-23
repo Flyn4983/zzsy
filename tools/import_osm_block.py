@@ -71,13 +71,16 @@ for a in meshes:
     FM = {"OSM_Bldg_A": "/Game/Art/PBR/M_Facade_Glass",
           "OSM_Bldg_B": "/Game/Art/PBR/M_Facade_Concrete",
           "OSM_Bldg_C": "/Game/Art/PBR/M_Facade_Brick"}
-    if nm in FM:
-        use = [eal.load_asset(FM[nm]), eal.load_asset("/Game/Art/PBR/M_Asphalt")]
+    if nm in FM:   # 建筑: [立面, 屋顶, 底层店面]
+        use = [eal.load_asset(FM[nm]), eal.load_asset("/Game/Art/PBR/M_Asphalt"),
+               eal.load_asset("/Game/Art/PBR/M_Facade_Glass")]
     elif nm.startswith("OSM_Bldg") or nm == "OSM_Buildings":
         use = [eal.load_asset("/Game/Art/PBR/M_Facade_Concrete"),
-               eal.load_asset("/Game/Art/PBR/M_Asphalt")]
-    else:
-        use = [eal.load_asset("/Game/Art/PBR/M_Asphalt")]
+               eal.load_asset("/Game/Art/PBR/M_Asphalt"),
+               eal.load_asset("/Game/Art/PBR/M_Facade_Glass")]
+    else:          # 道路: [沥青, 人行道]
+        use = [eal.load_asset("/Game/Art/PBR/M_Asphalt"),
+               eal.load_asset("/Game/Art/PBR/M_Ground_Urban")]
     for i, mi in enumerate(use):
         if mi and i < comp.get_num_materials():
             comp.set_material(i, mi)
