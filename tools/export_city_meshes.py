@@ -16,8 +16,8 @@ if not unreal.EditorLoadingAndSavingUtils.load_map("/Game/Maps/CityBattle"):
 w = unreal.EditorLevelLibrary.get_editor_world()
 got = unreal.GameplayStatics.get_all_actors_of_class(w, unreal.StaticMeshActor)
 acts = got[1] if isinstance(got, tuple) else got
-# 只处理高楼的网格 (屋顶从空中才看得见; 650 个 actor 共 ~500 网格全量回导风险大)
-MIN_H = 4000.0
+# 全量: 所有在用建筑网格 (先 26 个高楼验证过管线+碰撞, 现在推广)
+MIN_H = 0.0
 used = {}
 for a in acts:
     try:

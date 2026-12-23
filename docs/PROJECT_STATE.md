@@ -227,3 +227,10 @@
 ### 2026-12-23 — P5-d 城市开发 ⑭（街道人行道）
 - `build_city_roads.py`: 每段路两侧各铺 2.5m 宽人行道 (M_Ground_Urban, z=2cm 低于路面 1cm 防 z-fight)，命名 `Road_*_SW{N,P}` 随幂等删除。
 - **验收 r56**: City `rc=124 png=6 pyerr=0 shdrfail=0`，路面两侧可见浅色人行道。
+
+### 2026-12-23 — P5-d 城市开发 ⑮（屋顶修正全量推广 650 网格 + 工具速查）
+- `export_city_meshes.py` MIN_H 归零 → 650 个在用网格全量走 ①FBX 导出 ②Blender 拆屋顶 ③回导+配槽。
+- 结果: Blender 650/650, 回导 650/650, **配槽 actor 508**（其余 actor 的网格回导后 <2 槽或未含材质, 保持原样）。
+- 碰撞回归: in-game 探针 simple 凸包仍命中 (304cm@30m)。
+- **验收 r57**: City `rc=124 png=6 pyerr=0 shdrfail=0`；俯拍屋顶为水泥面而非窗格。
+- 新增 `tools/README.md`: 全部管线脚本速查表 (UE 调用约定/地形/城市/OSM/出图/冒烟钩子/Blender)。
