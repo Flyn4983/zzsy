@@ -2,6 +2,11 @@
 
 > 法律要求级署名。游戏内 "关于" 界面必须逐条呈现。持续更新。
 
+## 地理数据
+- **OpenStreetMap** 建筑轮廓/道路 (ArtSrc/osm/, /Game/Art/OSM) — © OpenStreetMap contributors,
+  **ODbL 1.0** (opendatacommons.org/licenses/odbl)。经 Overpass API 拉取, Blender 挤出成网格。
+- **Alps DEM** (ArtSrc/geo/real_alps*) — 见 docs/r8_visual_assets.md 原始登记。
+
 ## 代码
 - **FPV 飞控核心** — OwenTWebb/fpv-sim-unreal, © OwenTWebb, MIT License。
   派生模块 `Plugins/FPVFlight`。完整许可文本: `Plugins/FPVFlight/LICENSE-ThirdParty.txt`

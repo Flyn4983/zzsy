@@ -31,6 +31,8 @@ DEPLOY = {
                        # 城南入口朝北: spawn 街道机位, ovh 150m 俯 -20 看全城
                        "spawn": (unreal.Vector(-30000., -90000., 400.), unreal.Rotator(pitch=2., yaw=69.4)),
                        "ovh": (unreal.Vector(-60000., -150000., 26000.), unreal.Rotator(pitch=-18., yaw=69.4)),
+                       # OSM 街区 (城北 1.6km): 400m 南侧 80m 高俯 -12° 看过去
+                       "osm": (unreal.Vector(0., 120000., 8000.), unreal.Rotator(pitch=-12., yaw=90.)),
                        "gun": (unreal.Vector(2000., -2500., 700.), unreal.Rotator(pitch=-12., yaw=128.7))},
     "MountainBattle": {"center": unreal.Vector(-154343., -1303998., 81500.), "yaw": -175.4,
                        # 草甸停机坪: spawn_view 用独立机位 (地面+3.3m 俯 -6° 朝山谷)
@@ -152,6 +154,20 @@ class ShotPipeline:
         self.forced = (loc, rot)
         self._cam_set(cam)
         W(f"机位峰: ({loc.x/100:.0f},{loc.y/100:.0f},{loc.z/100:.0f})m pitch={rot.pitch:.0f} yaw={rot.yaw:.0f}")
+
+    def _cam_osm(self):
+        """可选机位: 地图配置了 osm 就拍 OSM 街区"""
+        c = next((v for k, v in DEPLOY.items() if k in self.map), DEPLOY["MainLevel"])
+        if "osm" not in c:
+            return
+        _w, pawn = self._pawn()
+        cam = self._get_fpv_cam(pawn)
+        if not cam:
+            return
+        loc, rot = c["osm"]
+        self.forced = (loc, rot)
+        self._cam_set(cam)
+        W(f"机位OSM: ({loc.x/100:.0f},{loc.y/100:.0f},{loc.z/100:.0f})m pitch={rot.pitch:.0f} yaw={rot.yaw:.0f}")
 
     def _cam_ovh(self):
         _w, pawn = self._pawn()
@@ -288,6 +304,9 @@ class ShotPipeline:
         if "peak" in next((v for k, v in DEPLOY.items() if k in self.map), {}):
             self.tasks += [(48.0, "cam_peak",  self._cam_peak),
                            (49.0, "shot_peak", lambda: self._shoot("peak_view"))]
+        if "osm" in next((v for k, v in DEPLOY.items() if k in self.map), {}):
+            self.tasks += [(48.0, "cam_osm",  self._cam_osm),
+                           (49.0, "shot_osm", lambda: self._shoot("osm_view"))]
         self.tasks.append((51.5, "quit", self._quit))
         if os.environ.get("FPV_SHOTPROBE") == "1":   # 只普查不出图 (nullrhi 可跑)
             self.tasks = [(1.5, "probe", self._probe), (2.5, "camtree", self._cam_tree), (8.0, "quit", self._quit)]

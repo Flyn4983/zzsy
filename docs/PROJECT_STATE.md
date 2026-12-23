@@ -178,3 +178,13 @@
 - **城市水泥面扩至 6km**（SimGround scale 2200→6000）: 2.2km 板边在半空可见（沙漠里一块灰菱形），6km 后边缘消失在地平线雾里。
 - **City 俯拍机位** 改到城南 1.5km / 260m 高俯 -18° → 城市全景（楼群/路网/道具/目标框一图全收）。
 - **验收 r44~r46**: City 三轮 `rc=124 png=5 pyerr=0 shdrfail=0`；街景道具/菱形锁定框/6km 水泥面均在图。
+
+### 2026-12-23 — P5-d 城市开发 ⑦（OSM → Blender → UE 真实街区管线 + Blender 发现）
+- **Blender 实况**: `/home/shy/opt/blender-4.5.18-linux-x64/blender` (4.5.18 LTS, 之前只查 PATH 误判未安装)。路线: 直接 `blender --background --python` 驱动 bpy, **不用 blender-mcp** (MCP 只是把 bpy 暴露给我)。
+- **管线**: Overpass/OSM map API (kumi.systems 镜像成功; 官方 overpass 满容量 502, osm.org 超时) →
+  `tools/osm_parse.py` (XML/JSON → 建筑闭合环+高度标签+道路折线, 局部米坐标) →
+  `tools/blender_osm_build.py` (bpy: 轮廓挤出+屋顶分材质槽+道路加宽带, 按立面变体合并成 3+1 网格) →
+  `tools/import_osm_block.py` (UE 导入 → 配项目材质 → CityBattle 城北 1.6km 放置 OSM_* actor)。
+- **数据**: 丹佛市中心 400m 方块 (39.7440,-104.9920,39.7480,-104.9880): 52 栋建筑 (高 3~216m, 中位 27m) + 115 条道路。ODbL 许可已入 CREDITS。
+- **坑**: ①JSON 分支所有 way 共用 g0..gN 节点键 → 后写覆盖前写, 建筑全退化 (闭合校验全假) ②Blender join 会删对象, 之后遍历旧引用报 StructRNA removed → 先收集分组再 join ③Interchange 导入建子目录 StaticMeshes/, AssetRegistry 要 recursive=True ④重命名资产后 replace_existing 不删旧 → 先手动删旧路径。
+- **验收 r47/r48**: City `rc=124 png=6 pyerr=0 shdrfail=0`; OSM 街区三立面 (玻璃/混凝土/砖) 渲染正确, 最高塔 216m。
