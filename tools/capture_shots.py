@@ -27,7 +27,7 @@ RES = "1920x1080"
 DEPLOY = {
     # 机位真值来自 tools/capture_shots.py 配套探针(dump CityBattle bounds): 建筑 actor 根全塌原点、
     # 几何在 mesh 偏移里; 天际线在南(y≈-581 有 155m 塔), 最密簇在北(26,838)。旧机位朝东拍空地。
-    "CityBattle":     {"center": unreal.Vector(3600., -800., 0.), "yaw": 80.3,
+    "CityBattle":     {"center": unreal.Vector(1800., 40000., 0.), "yaw": 80.3,
                        # 城南入口朝北: spawn 街道机位, ovh 150m 俯 -20 看全城
                        "spawn": (unreal.Vector(-30000., -90000., 400.), unreal.Rotator(pitch=2., yaw=69.4)),
                        "ovh": (unreal.Vector(-60000., -150000., 26000.), unreal.Rotator(pitch=-18., yaw=69.4)),

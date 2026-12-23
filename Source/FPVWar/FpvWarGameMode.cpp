@@ -106,7 +106,8 @@ void AFpvWarGameMode::SelectDeploySet()
 	if (Map.Contains(TEXT("CityBattle")))
 	{
 		// P5-d r35: Denver 城市从悬空 1622m 落地 (develop_city.py), 城市 2km 见方中心 (36,-8)m
-		DeployCenter = FVector(3600.f, -800.f, 0.f);             // 城市包围盒中心 (cm)
+		// P5-d: 模板城 (36,-8)m 与 OSM 城区 (0,1400)m 的联合重心 → 目标/高炮/植被覆盖两区
+		DeployCenter = FVector(1800.f, 40000.f, 0.f);
 		DeployStart  = FVector(-10000.f, -80000.f, 400.f);       // 城南入口空地 (探针 clearance>25m), 离地 4m
 		DeployYaw    = 80.3f;                                    // 面向城市中心 (atan2(792,136))
 		bCustomStart = true;
