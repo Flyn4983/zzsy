@@ -250,3 +250,9 @@
 - `jacaranda_tree` glTF 1k 下载（203MB bin）→ `tools/import_tree_gltf2.py`（fir 导入脚本泛化, TREE_ID env）→ `/Game/Art/Trees4`；资产重命名 `jacaranda_tree_01_LOD0`。
 - `tools/fix_tree4_nanite.py`（全编辑器 StartupScripts 通道, env FPV_FIXTREE4）: Nanite PRESERVE_AREA 生效（tris0=16823）。
 - **未启用**: Interchange 自动材质是 M_Default 兜底 MIC（非 PBR），散布池暂不加 Trees4；待材质重建。
+
+### 2026-12-23 — P5-d 植被扩展（jacaranda 材质重建并加入散布池）
+- Interchange 把 ARM 拆成 `*_rough`、叶 diffuse 与 alpha 合并在同一贴图（`..._diff-..._alpha`）→ 材质脚本按实际资产名采样。
+- `tools/rebuild_tree4_mats.py`: `M_Jacaranda_{Branches,Trunk}` 不透明（Diff→BaseColor, rough.R→Roughness, nor_gl→Normal）+ `M_Jacaranda_Leaves` MASKED 双面（diff.A→OpacityMask）；重绑 3 槽。
+- `ScatterScenery` 重新加入 Trees4 → 池 4+16。
+- **验收 r61**: Mountain `rc=124 png=6 pyerr=0 shdrfail=0`，草甸出现阔叶冠形树，植被层次明显丰富。
