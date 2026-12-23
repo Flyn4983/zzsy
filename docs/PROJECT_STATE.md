@@ -244,3 +244,9 @@
 - `osm_parse.py` 支持第三个参数: Overpass relation 文件 → outer 成员 way 拼闭合环 (端点匹配拼接) → 并入建筑 (同面积过滤)。
 - 数据源: overpass-api/kumi 当时都满容量, 改用 maps.mail.ru 镜像; 1.2km 范围 5 个 relation → 6 环, 建筑 545 → **551**。
 - **验收 r59**: City `rc=124 png=6 pyerr=0 shdrfail=0`。
+
+### 2026-12-23 — P5-d 植被扩展准备（jacaranda 阔叶导入 + Nanite 收尾）
+- Poly Haven API 树类资产普查 43 个（island_tree/quiver_tree/jacaranda/shrub/grass/fern 等）。
+- `jacaranda_tree` glTF 1k 下载（203MB bin）→ `tools/import_tree_gltf2.py`（fir 导入脚本泛化, TREE_ID env）→ `/Game/Art/Trees4`；资产重命名 `jacaranda_tree_01_LOD0`。
+- `tools/fix_tree4_nanite.py`（全编辑器 StartupScripts 通道, env FPV_FIXTREE4）: Nanite PRESERVE_AREA 生效（tris0=16823）。
+- **未启用**: Interchange 自动材质是 M_Default 兜底 MIC（非 PBR），散布池暂不加 Trees4；待材质重建。

@@ -182,6 +182,7 @@ void AFpvWarGameMode::ScatterScenery()
 		TArray<FString> TreeDirs;
 		TreeDirs.Add(TEXT("/Game/Art/Trees2"));
 		TreeDirs.Add(TEXT("/Game/Art/Trees3"));
+		// Trees4 (jacaranda): 几何+Nanite 已就绪, 自动材质仍是 M_Default 兜底 → 材质重建后再加入
 		ARM.Get().ScanPathsSynchronous(TreeDirs, /*bForceRescan=*/false);
 		TArray<FAssetData> Assets;
 		for (const FString& D : TreeDirs)
