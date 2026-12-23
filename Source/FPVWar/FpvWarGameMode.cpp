@@ -175,7 +175,7 @@ void AFpvWarGameMode::ScatterScenery()
 
 	// P5-c v2: 真树池 (Trees2=Poly Haven FBX 1k 带alpha), 资产注册表自发现免硬编码路径;
 	// 名含 shrub/searsia → 灌木池。缩放按原生 bounds 高度自适应 (换树种零调参)
-	TArray<UStaticMesh*> Pool, BushPool;
+	TArray<UStaticMesh*> Pool, BushPool, GroundPool;   // 乔木 / 灌木 / 地被(蕨·草)
 	{
 		FAssetRegistryModule& ARM = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 		// 新导入目录可能不在AR缓存里(命令行导入后游戏进程看到的注册表可能滞后): 定向同步扫一次
@@ -203,7 +203,9 @@ void AFpvWarGameMode::ScatterScenery()
 			if (A.PackageName.ToString().Contains(TEXT("/Trees2/")) && N.Contains(TEXT("fir"))) continue;
 			UStaticMesh* M = Cast<UStaticMesh>(A.GetAsset());
 			if (!M) continue;
-			(N.Contains(TEXT("shrub")) || N.Contains(TEXT("searsia")) ? BushPool : Pool).Add(M);
+			if (N.Contains(TEXT("shrub")) || N.Contains(TEXT("searsia"))) BushPool.Add(M);
+			else if (N.Contains(TEXT("fern")) || N.Contains(TEXT("grass")) || N.Contains(TEXT("weed")) || N.Contains(TEXT("nettle"))) GroundPool.Add(M);
+			else Pool.Add(M);
 		}
 	}
 	if (Pool.Num() == 0) { UE_LOG(LogTemp, Warning, TEXT("[SCENERY] 真树池空 (/Game/Art/Trees2), 放弃")); return; }
@@ -217,13 +219,13 @@ void AFpvWarGameMode::ScatterScenery()
 
 	FRandomStream Rng(20251221 + (bCity ? 1 : 2));
 	// 第12轮实拍教训: 5m 树在 24m 视角=针尖 → 加密+放大 (7~13m 针叶林体量, 远景成林线)
-	const int32 Want = bCity ? 260 : 320;
+	const int32 Want = bCity ? 560 : 700;   // 含地被: 每个散布点按概率选乔木/灌木/地被
 	const float RMin = bCity ? 3000.f : 3000.f;
 	const float RMax = bCity ? 90000.f : 80000.f;
 	const FVector Ctr = DeployCenter;   // 城=建筑质心 / 山=峰顶 (bCustomStart 两图皆真)
 
 	TArray<FVector> Placed;
-	int nTree = 0, nBush = 0, nSkipGround = 0, nSkipKeep = 0;
+	int nTree = 0, nBush = 0, nGround = 0, nSkipGround = 0, nSkipKeep = 0;
 	for (int32 i = 0; i < Want * 6 && (nTree + nBush) < Want; ++i)
 	{
 		const float A = Rng.FRandRange(0.f, 2.f * PI);
@@ -240,8 +242,12 @@ void AFpvWarGameMode::ScatterScenery()
 		if (!bKeep) for (const FVector& Q : Placed) if (FVector::Dist2D(P, Q) < 600.f) { bKeep = true; break; }
 		if (bKeep) { ++nSkipKeep; continue; }
 
-		const bool bBush = BushPool.Num() > 0 && Rng.GetFraction() < 0.25f;
-		UStaticMesh* M = bBush ? BushPool[Rng.RandRange(0, BushPool.Num() - 1)]
+		// 类别: 地被 30% / 灌木 20% / 乔木 50% (池空则回退)
+		const float Roll = Rng.GetFraction();
+		const bool bGround = GroundPool.Num() > 0 && Roll < 0.30f;
+		const bool bBush = !bGround && BushPool.Num() > 0 && Roll < 0.50f;
+		UStaticMesh* M = bGround ? GroundPool[Rng.RandRange(0, GroundPool.Num() - 1)]
+		               : bBush ? BushPool[Rng.RandRange(0, BushPool.Num() - 1)]
 		                       : Pool[Rng.RandRange(0, Pool.Num() - 1)];
 		FActorSpawnParameters Sp; Sp.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		AStaticMeshActor* T = W->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(),
@@ -250,14 +256,15 @@ void AFpvWarGameMode::ScatterScenery()
 		T->GetStaticMeshComponent()->SetStaticMesh(M);
 		// 自适应缩放: 按网格原生 bounds 高 → 乔木 7~14m / 灌木 1.2~3.0m
 		const float NativeH = FMath::Max(2.f * M->GetBounds().BoxExtent.Z, 10.f);
-		const float TargetH = bBush ? Rng.FRandRange(120.f, 300.f)
+		const float TargetH = bGround ? Rng.FRandRange(40.f, 150.f)
+		                    : bBush ? Rng.FRandRange(120.f, 300.f)
 		                            : (bCity ? Rng.FRandRange(1000.f, 1800.f) : Rng.FRandRange(700.f, 1400.f));
 		T->SetActorScale3D(FVector(TargetH / NativeH));
 		Placed.Add(P);
-		bBush ? ++nBush : ++nTree;
+		bGround ? ++nGround : (bBush ? ++nBush : ++nTree);
 	}
-	UE_LOG(LogTemp, Warning, TEXT("[SCENERY] '%s' 树=%d 灌木=%d 跳(地/顶)=%d 跳(禁區)=%d 池=%d+%d"),
-		*Map, nTree, nBush, nSkipGround, nSkipKeep, Pool.Num(), BushPool.Num());
+	UE_LOG(LogTemp, Warning, TEXT("[SCENERY] '%s' 树=%d 灌木=%d 地被=%d 跳(地/顶)=%d 跳(禁區)=%d 池=%d+%d+%d"),
+		*Map, nTree, nBush, nGround, nSkipGround, nSkipKeep, Pool.Num(), BushPool.Num(), GroundPool.Num());
 }
 
 void AFpvWarGameMode::BeginMission(int32 Index)

@@ -262,3 +262,10 @@
 - `tools/finish_tree_species.py`: shrub_02/03 是多网格 glTF（a~d 变体）且 quiver 网格名无 `_LOD0` 后缀 → 补名并重绑材质（8 网格 8 槽）。
 - `fix_tree4_nanite.py` 全量: 12 网格 Nanite=True, 22 材质 used_with_nanite。
 - **验收 r62**: Mountain `rc=124 png=6 pyerr=0 shdrfail=0`，池 6+25，草甸出现多种阔叶/灌木形态。
+
+### 2026-12-23 — P5-d 植被扩展（地被池: 蕨/草，三类别散布）
+- 新增 `fern_02` (a~d) 与 `grass_medium_01` (17 变体)。Interchange 多网格包 + Registry 滞后坑:
+  `finish_tree_species2.py` 改为**直接扫盘枚举 uasset**（绕过 Asset Registry），tid 由目录 `<tid>_1k_fixed` 得出，按"槽材质不在 /Game/Art/Trees4/M_* 下"判定是否重建。
+- `ScatterScenery` 三池: 乔木 / 灌木 / **地被**（名含 fern/grass/weed/nettle），散布比例 50/20/30%，地被高 0.4~1.5m；Want: City 560 / Mountain 700。
+- Nanite 全量 33 网格 / 26 材质。
+- **验收 r63**: Mountain 树497 灌203 地被315（池 6+25+21）；City 树409 灌151 地被230；双图 `rc=124 png=6 pyerr=0 shdrfail=0`。
