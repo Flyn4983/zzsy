@@ -32,7 +32,7 @@ DEPLOY = {
                        "spawn": (unreal.Vector(-30000., -90000., 400.), unreal.Rotator(pitch=2., yaw=69.4)),
                        "ovh": (unreal.Vector(-60000., -150000., 26000.), unreal.Rotator(pitch=-18., yaw=69.4)),
                        # OSM 街区 (城北 1.6km): 400m 南侧 80m 高俯 -12° 看过去
-                       "osm": (unreal.Vector(0., 120000., 8000.), unreal.Rotator(pitch=-12., yaw=90.)),
+                       "osm": (unreal.Vector(0., 95000., 12000.), unreal.Rotator(pitch=-15., yaw=90.)),
                        "gun": (unreal.Vector(2000., -2500., 700.), unreal.Rotator(pitch=-12., yaw=128.7))},
     "MountainBattle": {"center": unreal.Vector(-154343., -1303998., 81500.), "yaw": -175.4,
                        # 草甸停机坪: spawn_view 用独立机位 (地面+3.3m 俯 -6° 朝山谷)

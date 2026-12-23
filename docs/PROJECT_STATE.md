@@ -188,3 +188,9 @@
 - **数据**: 丹佛市中心 400m 方块 (39.7440,-104.9920,39.7480,-104.9880): 52 栋建筑 (高 3~216m, 中位 27m) + 115 条道路。ODbL 许可已入 CREDITS。
 - **坑**: ①JSON 分支所有 way 共用 g0..gN 节点键 → 后写覆盖前写, 建筑全退化 (闭合校验全假) ②Blender join 会删对象, 之后遍历旧引用报 StructRNA removed → 先收集分组再 join ③Interchange 导入建子目录 StaticMeshes/, AssetRegistry 要 recursive=True ④重命名资产后 replace_existing 不删旧 → 先手动删旧路径。
 - **验收 r47/r48**: City `rc=124 png=6 pyerr=0 shdrfail=0`; OSM 街区三立面 (玻璃/混凝土/砖) 渲染正确, 最高塔 216m。
+
+### 2026-12-23 — P5-d 城市开发 ⑧（OSM 城区扩至 800m 并与模板城拼接）
+- OSM bbox 400m → 800m (39.74241,-104.99468,39.74959,-104.98532): **167 楼 (3~218m, 中位 21m) + 456 条道路**。
+- 放置点 y=1600m → **1400m**（模板城边缘 990m + OSM 半径 400m = 无缝拼接）。
+- osm_view 机位改为城南 450m / 120m 高俯 -15°。
+- **验收 r49**: City `rc=124 png=6 pyerr=0 shdrfail=0`；街区密度/层次接近真实市中心。
