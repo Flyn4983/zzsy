@@ -101,7 +101,7 @@ for loc, sc in roads:
 import json
 # 绝对路径: UnrealEditor-Cmd 不继承 shell cwd (相对路径会静默读失败)
 OSM_JSON = os.path.join(ROOT, "ArtSrc", "osm", "parsed.json")
-OSM_OFF = (0.0, 1400.0)
+OSM_OFF = (0.0, 1650.0)   # 与 import_osm_block PLACE 同步
 try:
     od = json.load(open(OSM_JSON, encoding="utf-8"))
 except Exception:

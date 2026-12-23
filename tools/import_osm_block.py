@@ -11,7 +11,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 GLTF = os.path.join(ROOT, "ArtSrc", "generated", "osm_block.gltf")
 PKG = "/Game/Art/OSM"
 MAP = "/Game/Maps/CityBattle"
-PLACE = unreal.Vector(0.0, 140000.0, 0.0)   # 城北: 模板城边缘 990m + OSM 半径 400m → 无缝拼接
+PLACE = unreal.Vector(0.0, 165000.0, 0.0)   # 城北: 模板城边缘 990m + OSM 半径 600m → 无缝拼接
 
 ats = unreal.AssetToolsHelpers.get_asset_tools()
 eal = unreal.EditorAssetLibrary
