@@ -42,20 +42,37 @@ d = json.load(open(SRC, encoding="utf-8"))
 nb = nr = 0
 
 # ---- 建筑: 每栋一个 mesh, 立面侧面 + 屋顶面 (两个材质槽) ----
+def inset_ring(ring, f):
+    """轮廓向质心内收 (f=内收比例): 高层退台用"""
+    cx = sum(p[0] for p in ring) / len(ring)
+    cy = sum(p[1] for p in ring) / len(ring)
+    return [(cx + (x - cx) * (1.0 - f), cy + (y - cy) * (1.0 - f)) for x, y in ring]
+
+
 for b in d["buildings"]:
     ring = b["ring"]
     h = b["h"]
     n = len(ring)
     if n < 3:
         continue
-    verts = [(x, y, 0.0) for x, y in ring] + [(x, y, h) for x, y in ring]
-    faces, counts = [], []
-    for i in range(n):
-        j = (i + 1) % n
-        faces.append((i, j, n + j, n + i))   # 侧墙
-        counts.append(0)
-    faces.append(tuple(range(n, 2 * n)))      # 屋顶
-    counts.append(1)
+    # 退台: >30m 两段, >80m 三段 (底层满轮廓, 上层逐级内收) → 天际线像真塔楼
+    tiers = [(0.0, h)] if h <= 30.0 else ([(0.0, h * 0.6), (h * 0.6, h)] if h <= 80.0
+                                         else [(0.0, h * 0.55), (h * 0.55, h * 0.82), (h * 0.82, h)])
+    verts, faces, counts = [], [], []
+    for ti, (z0, z1) in enumerate(tiers):
+        rr = inset_ring(ring, 0.12 * ti)
+        o = len(verts)
+        verts += [(x, y, z0) for x, y in rr] + [(x, y, z1) for x, y in rr]
+        for i in range(n):
+            j = (i + 1) % n
+            faces.append((o + i, o + j, o + n + j, o + n + i))
+            counts.append(0)
+        if ti == len(tiers) - 1:
+            faces.append(tuple(o + n + k for k in range(n)))   # 顶面只在最高层
+            counts.append(1)
+        else:
+            faces.append(tuple(o + n + k for k in range(n)))   # 退台平台
+            counts.append(1)
     me = bpy.data.meshes.new(f"osm_bldg_{nb}")
     me.from_pydata(verts, [], faces)
     for k, c in enumerate(counts):
