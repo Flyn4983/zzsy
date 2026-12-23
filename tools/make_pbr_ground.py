@@ -106,10 +106,19 @@ if not eal.does_asset_exist(MAT):
 
     mao = unreal.MaterialEditingLibrary.create_material_expression(
         mat, unreal.MaterialExpressionMultiply, -100, 0)
+    # Tint: 逐实例调色 (城市水泥面=冷灰, 其余=白)
+    mtint = unreal.MaterialEditingLibrary.create_material_expression(
+        mat, unreal.MaterialExpressionVectorParameter, -300, 200)
+    mtint.set_editor_property("parameter_name", "Tint")
+    mtint.set_editor_property("default_value", unreal.LinearColor(1., 1., 1., 1.))
+    mtint2 = unreal.MaterialEditingLibrary.create_material_expression(
+        mat, unreal.MaterialExpressionMultiply, 60, 0)
     # 5.9 TextureSample 输出 pin 名 = RGB/R/G/B/A (旧写的 "Color" 不存在 → 连接静默 False → BaseColor=0 纯黑地面)
     r1 = unreal.MaterialEditingLibrary.connect_material_expressions(sd, "RGB", mao, "A")
     r2 = unreal.MaterialEditingLibrary.connect_material_expressions(sa, "RGB", mao, "B")
-    r3 = unreal.MaterialEditingLibrary.connect_material_property(mao, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    r3 = (unreal.MaterialEditingLibrary.connect_material_expressions(mao, "", mtint2, "A")
+          and unreal.MaterialEditingLibrary.connect_material_expressions(mtint, "", mtint2, "B")
+          and unreal.MaterialEditingLibrary.connect_material_property(mtint2, "", unreal.MaterialProperty.MP_BASE_COLOR))
     r4 = unreal.MaterialEditingLibrary.connect_material_property(sr, "R", unreal.MaterialProperty.MP_ROUGHNESS)
     r5 = unreal.MaterialEditingLibrary.connect_material_property(sn, "RGB", unreal.MaterialProperty.MP_NORMAL)
     if not all((r1, r2, r3, r4, r5)):
@@ -124,7 +133,7 @@ if not eal.does_asset_exist(MAT):
 BASE = eal.load_asset(MAT)
 
 # ---- 3. 三个地面实例 ---------------------------------------------------------
-def inst(name, textures):
+def inst(name, textures, tint=(1., 1., 1., 1.)):
     path = f"{PKG}/{name}"
     mic = eal.load_asset(path) if eal.does_asset_exist(path) else \
         ats.create_asset(name, PKG, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
@@ -133,6 +142,8 @@ def inst(name, textures):
         unreal.MaterialEditingLibrary.set_material_instance_texture_parameter_value(
             mic, pname, eal.load_asset(f"{PKG}/{tex_base}_{pname}"))
     unreal.MaterialEditingLibrary.set_material_instance_scalar_parameter_value(mic, "TileScale", 200.0)   # 2m/铺 (cm 语义)
+    unreal.MaterialEditingLibrary.set_material_instance_vector_parameter_value(
+        mic, "Tint", unreal.LinearColor(*tint))
     try:
         unreal.MaterialEditingLibrary.recompile_material(mic)
     except Exception:
@@ -145,7 +156,8 @@ mic_farm = inst("M_Ground_Farm", {k: "T_Farm" for k in ("Diff", "AO", "Rough", "
 mic_grass = inst("M_Ground_Grass", {k: "T_Grass" for k in ("Diff", "AO", "Rough", "Nor")})
 mic_dirt = inst("M_Ground_Dirt", {k: "T_Dirt" for k in ("Diff", "AO", "Rough", "Nor")})
 # 城镇水泥/沥青面: 岩面灰贴图, 城市 SimGround 用
-mic_urban = inst("M_Ground_Urban", {k: "T_Rock" for k in ("Diff", "AO", "Rough", "Nor")})
+# 冷灰水泥色: 岩石灰受暖阳偏黄 → Tint 压暖提冷
+mic_urban = inst("M_Ground_Urban", {k: "T_Rock" for k in ("Diff", "AO", "Rough", "Nor")}, tint=(0.62, 0.66, 0.72, 1.))
 
 # ---- 4. 换装 CityBattle 地面 (仅替换用 M_SimGround 的面板) -------------------
 def dress(map_path, want, fallback_mic):

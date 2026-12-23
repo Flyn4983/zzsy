@@ -164,3 +164,10 @@
 - **runner** 加 `EXTRA_ENV` 通道（追加环境变量，`env` 前缀）。
 - **验收**: `FPV_TEST_KILL_ALL=1` 全目标起爆无崩溃 → `[SFX] detonation fallback loaded=2` → `MISSION #0 COMPLETE score=450`；City 渲染轮 r41 `rc=124 png=5 pyerr=0 shdrfail=0`。爆炸为瞬态特效，截图管线抓不到（目标被楼遮挡/未致死），视觉终判留人工试飞。
 - **顺带**: `capture_shots._quit` 改用 5.9 完整签名 `quit_game(w, 0, QuitPreference.QUIT, False)`；`FPV_BLDGPROBE` 探针入 capture_shots。
+
+### 2026-12-23 — P5-d 城市开发 ④（隐藏地面真凶 + 调色 + 山体明暗斑块）
+- **真凶: SimGround 在游戏里 hidden=True** —— 城市水泥地面从建图起从未显示过，一直看到的是 MegaGround 草皮（前几轮"地面偏暖棕"全是假象）。修法: `set_actor_hidden_in_game(False)`。r43 起城市脚下为冷灰水泥面 + 沥青路网。
+- **PBR 母材质加 Tint 参数**（BaseColor = Diff×AO×Tint）: `M_Ground_Urban` 用 (0.62,0.66,0.72) 压暖提冷。
+- **山体大尺度明暗斑块**: `M_MountainGround` BaseColor 乘 (1 + 0.2·sin(x·k)·sin(y·k))（k=0.00004，~250m 周期）→ 破 2km 均匀地毯感，r42 peak_view 山坡明暗自然。
+- **CityBackdrop_Denver** 原与实体城重叠 (60,550)m → 移至城北 (60,2800)m 作远景天际线（现值仍 hidden，留作后续）。
+- **探针经验**: nullrhi 编辑器里材质参数全对也可能不显示 → 必须查运行时 actor 的 hidden/可见性（`get_editor_property("hidden")`）；`is_hidden()` python 不存在。

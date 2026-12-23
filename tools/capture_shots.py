@@ -293,9 +293,35 @@ class ShotPipeline:
             self.tasks = [(1.5, "probe", self._probe), (2.5, "camtree", self._cam_tree), (8.0, "quit", self._quit)]
         if os.environ.get("FPV_BLDGPROBE") == "1":   # 建筑碰撞真实性探针 (-game nullrhi 可跑)
             self.tasks = [(1.5, "bldg", self._bldg_probe), (3.0, "quit", self._quit)]
+        if os.environ.get("FPV_GROUNDPROBE") == "1":
+            self.tasks = [(1.5, "ground", self._ground_probe), (3.0, "quit", self._quit)]
         if os.environ.get("FPV_PROBEDROP") == "1":   # 贴地诊断: 每秒打机体高度 vs 射线地面
             self.tasks = [(1.0 * i, f"drop{i}", (lambda i=i: self._drop_probe(i))) for i in range(1, 13)]
             self.tasks.append((13.5, "quit", self._quit))
+
+    def _ground_probe(self):
+        w, _pawn = self._pawn()
+        got = unreal.GameplayStatics.get_all_actors_of_class(w, unreal.Actor)
+        actors = got[1] if isinstance(got, tuple) else got
+        for a in actors:
+            try:
+                lbl = a.get_actor_label()
+                if lbl not in ("SimGround", "MegaGround", "CityBackdrop_Denver"):
+                    continue
+                c = None
+                cs = a.get_components_by_class(unreal.StaticMeshComponent)
+                cs = cs[1] if isinstance(cs, tuple) else cs
+                c = cs[0] if cs else None
+                vis = c.is_visible() if c else None
+                try:
+                    hidden = a.get_editor_property("hidden") if a.get_editor_property("hidden") is not None else None
+                except Exception:
+                    hidden = "n/a"
+                o, e = a.get_actor_bounds(False)
+                mat = c.get_material(0).get_name() if c else None
+                W(f"[GP] {lbl} visible_comp={vis} hidden={hidden} mat={mat} origin=({o.x:.0f},{o.y:.0f},{o.z:.0f}) ext=({e.x:.0f},{e.y:.0f},{e.z:.0f})")
+            except Exception as ex:
+                W(f"[GP] err {type(ex).__name__}: {ex}")
 
     def _bldg_probe(self):
         w, _pawn = self._pawn()
@@ -336,6 +362,7 @@ class ShotPipeline:
             unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, False, [], unreal.DrawDebugTrace.NONE, True)
         t = res.to_tuple() if hasattr(res, "to_tuple") else ()
         gz = t[4].z if t and t[0] else None
+        W(f"[DROP] trace repr={str(res)[:300]}")
         W(f"[DROP] t={i}s pawn=({loc.x:.0f},{loc.y:.0f},{loc.z:.0f}) groundZ={gz} dz={round(loc.z - gz) if gz is not None else None}")
 
     def on_tick(self, dt):

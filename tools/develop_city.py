@@ -83,6 +83,34 @@ for a in acts:
     except Exception as e:
         W(f"[CITYDEV] SimGround 缩放失败 {e}")
 
+# ⑥ SimGround 在游戏里被隐藏过 → 城市水泥地面从未显示 (一直看到 MegaGround 草皮)
+for a in acts:
+    try:
+        if a.get_actor_label() != "SimGround":
+            continue
+        a.set_actor_hidden_in_game(False)
+        try:
+            a.set_actor_hidden(False)
+        except Exception:
+            pass
+        W("[CITYDEV] SimGround 已取消隐藏")
+    except Exception as e:
+        W(f"[CITYDEV] SimGround 取消隐藏失败 {e}")
+
+# ⑤ 远景剪影城 CityBackdrop_Denver: 原落在实体城内 (60,550)m 与楼重叠 → 移到城北 2.8km 作远景天际线
+for a in acts:
+    try:
+        if a.get_actor_label() != "CityBackdrop_Denver":
+            continue
+        o, ext = a.get_actor_bounds(False)
+        if o.y < 200000.0:
+            a.set_actor_location(unreal.Vector(o.x, 280000.0, a.get_actor_location().z - (o.z - ext.z)),
+                                 False, False)
+        o2, e2 = a.get_actor_bounds(False)
+        W(f"[CITYDEV] CityBackdrop → ({o2.x/100:.0f},{o2.y/100:.0f})m base={(o2.z-e2.z)/100:.1f}m")
+    except Exception as e:
+        W(f"[CITYDEV] backdrop 失败 {e}")
+
 if n or terrain or n_scaled:
     ok = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level()
     W(f"[CITYDEV] save={ok}")
