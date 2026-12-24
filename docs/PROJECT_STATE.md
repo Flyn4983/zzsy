@@ -330,4 +330,10 @@
 - **r73 验收**（CityBattle, `FPV_THERMAL=1`）: `rc=124 png6/pyerr0/shdrfail0 keep_qwen38`——**shdrfail=0 实锤 RDG 热像 shader 在 5.9 Linux/Vulkan 运行期编译通过**。截图人眼确认 ironbow 效果: aaa_close 楼体紫调、发光窗"热点"橙黄(亮度→热 heuristics 生效)、天空紫黑；overhead45 全城铁彩虹——天空纯黑冷端、地面建筑紫、城市灯光/热源橙红发光、地平线利落，锁定框 ARMOR 1873m 与全 HUD 干净叠顶。**酷炫"像真飞机"达成**。
 
 ### 2026-12-24 — P6 CCIP pipper 重力下垂弹道升级（r74 进行中）
-CCIP 调研建议升级直线射线为**前向积分小重力下垂制导弹道**（`impact=p0+v·T+k·½g·T²`, k≈0.18，逐段 Visibility trace），使 pipper 浅俯冲/平飞时**恒存在**且真实下垂（仍非全 `½gt²`）。改 `DrawAttackHud` pipper 块: 48 步积分(≤~9.6s)每段 trace，`Spd>3` 门控。踩坑: 局部 `G`(重力)与 HUD 绿 `G` 同名 `-Wshadow`→`Grav`。编译 `Succeeded`。**静态截图不触发(Spd≈0)，动态手感须 `tools/play.sh` 人飞俯冲看琥珀 IMP 落点**; r74 仅验合并二进制(FLIR+CCIP-sag)无编译/加载/shader/崩溃回退。
+CCIP 调研建议升级直线射线为**前向积分小重力下垂制导弹道**（`impact=p0+v·T+k·½g·T²`, k≈0.18，逐段 Visibility trace），使 pipper 浅俯冲/平飞时**恒存在**且真实下垂（仍非全 `½gt²`）。改 `DrawAttackHud` pipper 块: 48 步积分(≤~9.6s)每段 trace，`Spd>3` 门控。踩坑: 局部 `G`(重力)与 HUD 绿 `G` 同名 `-Wshadow`→`Grav`。编译 `Succeeded`。**静态截图不触发(Spd≈0)，动态手感须 `tools/play.sh` 人飞俯冲看琥珀 IMP 落点**; r74 仅验合并二进制(FLIR+CCIP-sag)无编译/加载/shader/崩溃回退。r74 绿(`rc=124 png6/pyerr0/shdr0`)，已随 FLIR 提交 `43aad84`。
+
+### 2026-12-24 — P6 FLIR 调色板切换 white-hot/black-hot（集成者策略，r75 进行中）
+"集成者"侦察 D 段建议给热像加 white-hot/black-hot 切换（MIT `FLIR-style-thermal-color-palettes`）。实查插件: 调色板是 `.usf` 里 `ThermalPalette()` **解析式** ironbow ramp（非纹理采样），而 white-hot/black-hot 本就是简单数学——**无需引入外部调色板纹理**（MIT 数组留给将来 Arctic/rainbow 等花哨模式）。
+- **改 vendored MIT 插件 3 层**: `.usf` `ThermalPalette(temp, Index)` 分支(0=ironbow/1=white-hot 灰阶/2=black-hot 反相)+全局 `int PaletteIndex`；`ThermalVisionShaders.h` composite `FParameters` 加 `SHADER_PARAMETER(int32, PaletteIndex)`；`ThermalVisionSceneViewExtension.cpp` 加 cvar `r.ThermalVision.Palette`(默认 0, ECVF_RenderThreadSafe) + 穿参到 composite pass。游戏侧 `BeginPlay` 加 `FPV_THERMAL_PALETTE=N` env 强制调色板（出图取证用）。
+- **验证**: 编译两模块 `Succeeded`（ThermalVision + FPVFlight 增量）；r75 用 `FPV_THERMAL=1 FPV_THERMAL_PALETTE=1` 出图取 white-hot 灰阶实锤（判据同前 + shdrfail=0 证分支 shader 运行期编译）。
+- **遗留(排队)**: 游戏内键盘循环调色板 + HUD 标签随调色板改字(当前固定 "FLIR IRONBOW"，默认 ironbow 下正确)；真引入 MIT 数组做 Arctic 等第 4+ 调色板。

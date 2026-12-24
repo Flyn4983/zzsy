@@ -113,6 +113,8 @@ public:
 		SHADER_PARAMETER(float, NoiseTemporalAmount)
 		// Peak to peak amplitude in Celsius of the static pattern: per pixel plus per column, like a bolometer's readout offsets.
 		SHADER_PARAMETER(float, NoiseFixedPatternAmount)
+		// 本项目扩展: 调色板索引 0=ironbow / 1=white-hot / 2=black-hot。
+		SHADER_PARAMETER(int32, PaletteIndex)
 		// Render targets written by this pass. RenderTargets[0] is the pass output (OverrideOutput or a new texture).
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()

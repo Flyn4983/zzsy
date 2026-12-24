@@ -56,6 +56,12 @@ static TAutoConsoleVariable<float> CVarThermalVisionNoiseFixedPattern(
 	TEXT("Peak to peak amplitude in Celsius of the static per pixel and per column pattern noise. 0 disables it."),
 	ECVF_RenderThreadSafe);
 
+// 本项目扩展: 热像调色板 0=ironbow 铁彩虹(默认) / 1=white-hot 白热 / 2=black-hot 黑热。
+static TAutoConsoleVariable<int32> CVarThermalVisionPalette(
+	TEXT("r.ThermalVision.Palette"), 0,
+	TEXT("Thermal palette: 0=ironbow, 1=white-hot, 2=black-hot."),
+	ECVF_RenderThreadSafe);
+
 // Reads scene color, custom stencil and scene depth, and writes raw Celsius into a texture of its own.
 static FRDGTextureRef AddThermalVisionTemperaturePass(FRDGBuilder& GraphBuilder, const FSceneView& View, const FSceneTextureShaderParameters& SceneTextures, const FScreenPassTextureViewport& InputViewport, FRDGTextureRef SceneColorTexture, const FRDGTextureDesc& TemperatureDesc,	float AmbientTemperature, float LuminanceTemperatureGain, float SkyTemperature)
 {
@@ -130,7 +136,7 @@ static FRDGTextureRef AddThermalVisionBlurPasses(FRDGBuilder& GraphBuilder,	cons
 
 // Normalizes the temperature, applies the palette and writes the pass output. Raster, because
 // OverrideOutput is not guaranteed to support UAV writes.
-static void AddThermalVisionCompositePass(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassTextureViewport& InputViewport, const FScreenPassTextureViewport& OutputViewport, FRDGTextureRef SceneColorTexture, FRDGTextureRef TemperatureTexture, const FScreenPassRenderTarget& Output, float TemperatureRangeMin, float TemperatureRangeMax, float NoiseTemporalAmount, float NoiseFixedPatternAmount)
+static void AddThermalVisionCompositePass(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassTextureViewport& InputViewport, const FScreenPassTextureViewport& OutputViewport, FRDGTextureRef SceneColorTexture, FRDGTextureRef TemperatureTexture, const FScreenPassRenderTarget& Output, float TemperatureRangeMin, float TemperatureRangeMax, float NoiseTemporalAmount, float NoiseFixedPatternAmount, int32 PaletteIndex)
 {
 	// Allocated in the graph builder memory because the pass executes after this function returns.
 	FThermalVisionCompositePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FThermalVisionCompositePS::FParameters>();
@@ -149,6 +155,7 @@ static void AddThermalVisionCompositePass(FRDGBuilder& GraphBuilder, const FScen
 	PassParameters->View = View.ViewUniformBuffer;
 	PassParameters->NoiseTemporalAmount = NoiseTemporalAmount;
 	PassParameters->NoiseFixedPatternAmount = NoiseFixedPatternAmount;
+	PassParameters->PaletteIndex = PaletteIndex;
 
 	// Compiled at startup into the global shader map for this feature level.
 	TShaderMapRef<FThermalVisionCompositePS> PixelShader(GetGlobalShaderMap(View.GetFeatureLevel()));
@@ -249,7 +256,8 @@ FScreenPassTexture FThermalVisionSceneViewExtension::PostProcessPassAfterTonemap
 		CVarThermalVisionTemperatureMin.GetValueOnRenderThread(),
 		CVarThermalVisionTemperatureMax.GetValueOnRenderThread(),
 		FMath::Max(CVarThermalVisionNoiseTemporal.GetValueOnRenderThread(), 0.0f),
-		FMath::Max(CVarThermalVisionNoiseFixedPattern.GetValueOnRenderThread(), 0.0f));
+		FMath::Max(CVarThermalVisionNoiseFixedPattern.GetValueOnRenderThread(), 0.0f),
+		FMath::Clamp(CVarThermalVisionPalette.GetValueOnRenderThread(), 0, 2));
 
 	// The next post process pass reads this texture. If we were the last pass, it's already the final target.
 	return MoveTemp(Output);

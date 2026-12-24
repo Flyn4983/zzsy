@@ -317,6 +317,13 @@ void AFpvQuadPawn::BeginPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("FpvCam="), CamMode); CamMode = FMath::Clamp(CamMode, 0, int32(NumCams) - 1);
 	// P6-FLIR: 出图轮可用环境变量 FPV_THERMAL=1 强制进红外模式 (无头截图取证); 日常编辑器/冒烟无影响
 	if (FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_THERMAL")) == TEXT("1")) ToggleIR();
+	// 可选 FPV_THERMAL_PALETTE=N 强制热像调色板 (0 ironbow / 1 white-hot / 2 black-hot), 出图取证各模式用
+	{
+		const FString Pal = FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_THERMAL_PALETTE"));
+		if (!Pal.IsEmpty())
+			if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ThermalVision.Palette")))
+				CVar->Set(FCString::Atoi(*Pal), ECVF_SetByCode);
+	}
 }
 
 // ------------------------------------------------------------------------------------------------ 场地 / 设置

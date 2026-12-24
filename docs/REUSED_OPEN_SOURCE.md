@@ -18,6 +18,8 @@
 
 **接入方式（ThermalVision，零改动 port）**：直接拷 `Plugins/ThermalVision/`；`.uproject` 置 `"ThermalVision": {"Enabled": true}`；`DefaultEngine.ini` 置 `r.CustomDepth=3`（插件读 custom-stencil 作显式温度标签所需）。游戏侧仅在 `AFpvQuadPawn` 绑 `I` 键切 `r.ThermalVision.Enable`，HUD 画 "FLIR IRONBOW" 标签。5.8→5.9 **API 零漂移**（`SubscribeToPostProcessingPass(EPostProcessingPass, const FSceneView&, …)` 签名与 5.9 `SceneViewExtension.h:228` 一致）。
 
+**⚠️ 我们对上游的改动（发布/回溯上游时注意）**：为加 white-hot/black-hot 调色板切换，改了 vendored 插件 3 处——`Shaders/Private/ThermalVision.usf`（`ThermalPalette(temp, Index)` 解析式分支 + `int PaletteIndex` 参数）、`Source/.../ThermalVisionShaders.h`（composite `FParameters` 加 `PaletteIndex`）、`Source/.../ThermalVisionSceneViewExtension.cpp`（新 cvar `r.ThermalVision.Palette`）。均为附加、不删上游逻辑。原 §B 的 MIT `FLIR-style-thermal-color-palettes` 数组因此**未被引入**（white/black-hot 用数学实现），仅留作将来 Arctic/rainbow 等花哨模式。
+
 ---
 
 ## B. 研究入库、暂未并入的参考件（`/tmp/opencode/ref/`，不随工程编译）

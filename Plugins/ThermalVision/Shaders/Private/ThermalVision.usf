@@ -27,10 +27,23 @@ int   BlurRadius;
 float BlurSigma;
 float NoiseTemporalAmount;
 float NoiseFixedPatternAmount;
+int   PaletteIndex;   // 本项目扩展: 0=ironbow 铁彩虹 / 1=white-hot 白热(灰阶) / 2=black-hot 黑热(反相)
 
 // Ironbow-style ramp evaluated analytically. Each lerp only starts once the previous segment is saturated.
-float3 ThermalPalette(float NormalizedTemperature)
+float3 ThermalPalette(float NormalizedTemperature, int Index)
 {
+    // 白热: 真热像仪的灰阶模式, 冷黑→热白。
+    if (Index == 1)
+    {
+        return NormalizedTemperature.xxx;
+    }
+    // 黑热: 白热的反相, 冷白→热黑(人眼对暗部细节更敏感时更好读)。
+    if (Index == 2)
+    {
+        return (1.0 - NormalizedTemperature).xxx;
+    }
+
+    // 0 = ironbow 铁彩虹(默认)。
     const float3 Cold = float3(0.00, 0.00, 0.05); // near black, slightly blue
     const float3 Purple = float3(0.28, 0.00, 0.42);
     const float3 Red = float3(0.85, 0.15, 0.20);
@@ -173,5 +186,5 @@ void CompositePS(
     // Real ironbow spends most of its low end in the darks, so a linear ramp leaves an ambient scene sitting
     // mid palette and competing with the targets. Bias the ramp down without touching any temperature.
     const float PaletteGamma = 1.6;
-    OutColor = float4(ThermalPalette(pow(NormalizedTemperature, PaletteGamma)), SceneColor.a);
+    OutColor = float4(ThermalPalette(pow(NormalizedTemperature, PaletteGamma), PaletteIndex), SceneColor.a);
 }
