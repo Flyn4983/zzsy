@@ -290,3 +290,9 @@
 - 回应 P5-c 遗留"远距树冠偏稀（可试 MaxPixelsPerEdge 0.5）"：`DefaultEngine.ini [/Script/Engine.RendererSettings]` 加 `r.Nanite.MaxPixelsPerEdge=0.5`。引擎源码实锤（NaniteCullRaster.cpp `CVarNaniteMaxPixelsPerEdge` 默认 1.0f）= Nanite 运行时目标三角形边长（像素），减半→远距 cluster 细分更密。同段 `r.Nanite.ProjectEnabled` 既有生效经验佐证本段 cvar 会被应用。
 - **r67 验收**（`ROUND=67 MAPS="CityBattle MountainBattle"`）: 双图 `rc=124 png=6 pyerr=0 shdrfail=0`；树特写机位实跑 `fir_tree_01_c` @(-1513,-13040)m 8m/35m；Mountain tree_far 阔叶冠实心、**89fps**（与改前 88fps 持平→cluster 增密无性能回退）。视觉远距冠密度人眼复核 OK。
 - 遗留(不变): MegaGround↔landscape 低空接缝、人工试飞手感、CityBackdrop 远景剪影（现 hidden）。
+
+### 2026-12-24 — P5-d 城市开发 ⑳（竖直路朝向 bug + 中央标线）+ 出图轮显存自适应
+- **竖直路朝向 bug**（潜伏多轮）: `build_city_roads.py` 的 `spawn_plane` 全程 yaw=0，竖直路(Road_V，长轴应沿 Y)被铺成沿 X 的长条——运行时探针实锤 `Road_V0`@x=-961 的 N-S 净空道 ext=(1028,6) 半长轴全在 X、rot0 = 一条 2km 横穿市心的 E-W 沥青带。即路网此前**只有 E-W 路面，N-S 大街是裸地**（正交网格俯拍 + 两向落点都恰好是净空道，故前几轮误判正常）。修法: spawn_plane 加 yaw 参(V=90) + 人行道随长轴垂直方向偏(H 沿 Y 偏/V 沿 X 偏) + 每条路中央乳白实线(新材质 `M_RoadMark` BaseColor(0.82,0.80,0.66)/R0.5, 18cm, 长0.9×路面避插路口)。复探: V0 ext=(6,1028) rot yaw90 ✅。106 段重建 save=True。
+- **r68**（仅 CityBattle）: `rc=124 png=6 pyerr=0 shdrfail=0`，86fps；spawn_view 现见完整双向沥青路网 + 中央标线（前景路带清晰）。
+- **出图轮显存自适应**（用户要求"够就别关模型"）: `run_shot_round.sh` 读 `nvidia-smi memory.free`，≥7GB（`FPV_GPU_NEED_MB` 可调）→ 不关 qwen38；不足才停、收尾才拉起。实测 UE `-RenderOffscreen` 离屏进程仅占 ~3.5GB，单卡 48GB 留余即够，无需每次关停推理引擎。覆盖开关 `FPV_KEEP_GPU=1`/`FPV_FORCE_STOP=1`。
+- **显存实况订正**: qwen38 在跑时实测仅占 ~22GB（48GB 单卡），**空闲 ~26GB** → UE 窗口游戏 + 离屏出图均可与模型共存，旧"qwen 占 47GB 必须关"过时。`play.sh` 同步改自适应（窗口游戏阈值 10GB，`FPV_PLAY_NEED_MB` 调），空闲够即保留模型直接飞。
