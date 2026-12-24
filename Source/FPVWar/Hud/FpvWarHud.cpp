@@ -405,6 +405,10 @@ void AFpvWarHud::DrawAttackHud(float Sc)
 		TxtLocal(Canvas, TEXT("ATT"), Cx + 26.f * Sc, Cy - 8.f * Sc, G, 0.7f, false);
 	}
 
+	// ---- P6 FLIR: 红外模式标签 (ironbow 热像由 MIT ThermalVision RDG 后处理驱动; 琥珀色, 底中带)
+	if (Q->IsThermalIR())
+		TxtLocal(Canvas, TEXT("▣ FLIR  IRONBOW"), Cx, Cy + Hp * 0.40f, FLinearColor(1.f, 0.62f, 0.15f), 0.9f, true);
+
 	// ---- 俯仰梯 + 飞行路径矢量 (仅第一人称 FPV/WPN): 与插件地平线同式, roll 基 Dir/Nrm
 	if (bFP)
 	{
@@ -465,16 +469,30 @@ void AFpvWarHud::DrawAttackHud(float Sc)
 			}
 		}
 
-		// 地面命中点 CCIP pipper: 沿机体速度射线 trace 命中地面/建筑 → 投屏画琥珀菱形 (自杀投放"我会撞哪")
+		// 地面命中点 CCIP pipper: 前向积分"匀速 + 小重力下垂(k≈0.18)"制导弹道, 逐段 Visibility trace
+		// 命中地面/建筑 → 投屏画琥珀菱形。调研: 纯直线射线在浅俯冲/平飞时不落地且不下垂; 加权重重力 +
+		// 俯冲加速积分后 pipper 恒存在且真实下垂(仍非 ½gt² 全弹道——那是死引擎滑翔/投放弹, 会重复计重力)。
 		if (Spd > 3.f)
 		{
-			FHitResult Hit;
 			FCollisionQueryParams QR(TEXT("FpvCcip"), false, Q);   // 忽略自身机体
-			const FVector o = Q->GetActorLocation();
-			const FVector vdir = Q->GetWorldVelocityUe().GetSafeNormal();
-			if (W->LineTraceSingleByChannel(Hit, o, o + vdir * 150000.f, ECC_Visibility, QR) && Hit.bBlockingHit)
+			FVector p = Q->GetActorLocation();
+			FVector v = Q->GetWorldVelocityUe();                   // cm/s 全矢量 (含俯仰/滚转合成)
+			const FVector Grav(0.f, 0.f, -981.f);                  // cm/s²
+			const float Ksag = 0.18f, dt = 0.2f;                   // 制导重力下垂系数 / 积分步长 s
+			FVector Impact = p; bool bHit = false;
+			for (int32 ci = 0; ci < 48 && !bHit; ++ci)             // 最多积分 ~9.6s 弹道
 			{
-				FVector2D P; PC->ProjectWorldLocationToScreen(Hit.Location, P, false);
+				const FVector p0 = p;
+				p = p + v * dt + Ksag * 0.5f * Grav * dt * dt;     // 位置: 匀速 + 小重力下垂
+				v = v + Ksag * Grav * dt;                          // 速度: 俯冲随重力缓加速
+				if ((p - p0).Size() < 1.f) continue;
+				FHitResult Hit;
+				if (W->LineTraceSingleByChannel(Hit, p0, p, ECC_Visibility, QR) && Hit.bBlockingHit) { Impact = Hit.Location; bHit = true; }
+				else if (p.Z < -100000.f) break;                   // 掉出世界
+			}
+			if (bHit)
+			{
+				FVector2D P; PC->ProjectWorldLocationToScreen(Impact, P, false);
 				if (!P.ContainsNaN() && P.X > 0.f && P.X < Wp && P.Y > 0.f && P.Y < Hp)
 				{
 					const float d = 9.f * Sc; const FLinearColor Am(1.f, 0.82f, 0.25f, 0.95f);

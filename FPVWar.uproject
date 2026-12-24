@@ -36,6 +36,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ThermalVision",
+			"Enabled": true
+		},
+		{
 			"Name": "PythonScriptPlugin",
 			"Enabled": true
 		},

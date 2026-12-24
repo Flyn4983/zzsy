@@ -26,6 +26,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "HAL/PlatformTime.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformMisc.h"
 #include "Components/FpvPartsDriver.h"
 #include "FpvFlightField.h"
 #if WITH_EDITOR
@@ -313,6 +315,8 @@ void AFpvQuadPawn::BeginPlay()
 	bTestFlight = FParse::Param(FCommandLine::Get(), TEXT("FpvTestFlight"));   // -FpvTestFlight: 剧本化打杆, 自动化验证用
 	bFlyHold = FParse::Param(FCommandLine::Get(), TEXT("FPVFlyHold"));         // -FPVFlyHold: 永恒悬停 (截图/展示: 爬至15m定点)
 	FParse::Value(FCommandLine::Get(), TEXT("FpvCam="), CamMode); CamMode = FMath::Clamp(CamMode, 0, int32(NumCams) - 1);
+	// P6-FLIR: 出图轮可用环境变量 FPV_THERMAL=1 强制进红外模式 (无头截图取证); 日常编辑器/冒烟无影响
+	if (FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_THERMAL")) == TEXT("1")) ToggleIR();
 }
 
 // ------------------------------------------------------------------------------------------------ 场地 / 设置
@@ -467,6 +471,7 @@ void AFpvQuadPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 	PlayerInputComponent->BindKey(EKeys::T, IE_Pressed, this, &ThisClass::ToggleTurtle);         // T: turtle (翻面起飞)
 	PlayerInputComponent->BindKey(EKeys::H, IE_Pressed, this, &ThisClass::ToggleSticks);         // H:  OSD 杆量显示
 	PlayerInputComponent->BindKey(EKeys::O, IE_Pressed, this, &ThisClass::ToggleCleanView);      // O: 纯净录制画面
+	PlayerInputComponent->BindKey(EKeys::I, IE_Pressed, this, &ThisClass::ToggleIR);              // I: FLIR 红外瞄准 (MIT ThermalVision 后处理)
 	PlayerInputComponent->BindKey(EKeys::F5, IE_Pressed, this, &ThisClass::ReloadSettingsKey);   // F5: 重读设置
 	PlayerInputComponent->BindKey(EKeys::F9, IE_Pressed, this, &ThisClass::SaveSettingsKey);     // F9: 保存设置
 	// ESC 交给引擎/关卡自己处理 (原设置菜单已删除)
@@ -499,6 +504,13 @@ void AFpvQuadPawn::CycleCamera() { CamMode = (CamMode + 1) % int32(NumCams); }
 void AFpvQuadPawn::ToggleTurtle() { bTurtleKey = !bTurtleKey; Say(bTurtleKey ? TEXT("TURTLE 模式 ON — 解锁后会翻正 (再按 T 关闭)") : TEXT("TURTLE 模式 OFF")); }
 void AFpvQuadPawn::ToggleSticks() { bShowSticks = !bShowSticks; }
 void AFpvQuadPawn::ToggleCleanView() { bCleanView = !bCleanView; if (!bCleanView) Say(TEXT("OSD on")); }
+void AFpvQuadPawn::ToggleIR()
+{
+	bThermalIR = !bThermalIR;
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ThermalVision.Enable")))
+		CVar->Set(bThermalIR ? 1 : 0, ECVF_SetByCode);   // MIT ThermalVision 插件场景视图扩展的总开关
+	Say(bThermalIR ? TEXT("FLIR 红外 ON — ironbow 调色板 (再按 I 关闭)") : TEXT("FLIR 红外 OFF"));
+}
 void AFpvQuadPawn::ReloadSettingsKey() { LoadSettings(); Say(TEXT("设置已重新加载 (fpv_settings.json)")); }
 void AFpvQuadPawn::SaveSettingsKey() { SaveSettings(); Say(TEXT("设置已保存 (fpv_settings.json)")); }
 

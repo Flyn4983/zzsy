@@ -2,11 +2,13 @@
 
 > 每阶段更新。这是项目的"仓库内记忆"，与 memory 知识图谱同步。
 
-## 0. 铁律 (用户授权, 2026-12-20)
+## 0. 铁律 (用户授权, 2026-12-20；2026-12-24 增补 5/6)
 1. **先查本机再安装**：任何软件/依赖安装前必须先搜索本机是否已有。
 2. **执行权限已下放**：文件写入/命令执行直接做，不逐项询问。
 3. **不造轮子**：优先复用 GitHub 开源资源；复用需记录许可证。
 4. **高质量写实标准**；**持续开发**；每阶段总结→写入本文件 + memory。
+5. **做开源资源的"集成者与缝合者"**：能用现成开源件/资产/系统解决的，绝不自研；新功能先扫一遍"有没有人能直接拿来缝的"，再决定自研。自研只用于"确无可用开源"的部分（如军用 HUD 符号）。缝合时优先 MIT/CC0/Apache/BSD 等宽松件，可直接 port/并入；GPL/AGPL 仅借鉴架构、不链接不拷贝；专有件仅观察行为自绘目标。每次并入/借鉴记入 `docs/REUSED_OPEN_SOURCE.md`。
+6. **许可策略（本项目特化）**：验证型原型样机，不对外发布 → 开发期不受版权/许可限制，可径用任意开源（含 GPL port/借鉴）加速验证；但**每处复用必须登记出处**（同上台账），将来真要发布时再据台账逐项处理（替换/重写/保留 LICENSE/致谢）。
 
 ## 1. 环境 (已验证 2026-12-20)
 | 项 | 值 |
@@ -34,7 +36,7 @@
 - [ ] **P3 爆炸目标** ✅ 复核通过(2026-12-21)：UFpvDetonationComponent(灰盒兜底光+破片+径向衰减伤害+冲量) / AFpvTargetActor(部位kind+自爆+OnTargetDestroyed) / AFpvWarGameMode(4目标+自杀战斗部600伤/10m半径+计分) / AFpvWarHud(四角锁定框+边缘箭头+击杀feed)。冒烟: WAR:targets=4, DETONATE测试 hp=100 精确, 无Fatal
 - [x] **P4 防空AI+任务+经济** ✅ 复核通过(2026-12-21)：雷达站LOCK/高炮预测拦截(曳光弹+½gt²抬高+枪口FireOrigin视差修正)/任务循环(库存→FAILED/清目标→COMPLETE→存档→下一任务)/库存经济(补给扣款+credits结算)/伤害类型下沉FPVFlight插件。我亲跑: BUILD=0 HARNESS=0 冒烟A(静止机被锁被射fire×107)/B(自杀:HIT×12,stock 3→0递减,FAILED)/C(+4700→COMPLETE→#1 begin)。注意: **冒烟前必须 rm -rf Saved/SaveGames**(存档会串台, 读档后任务号/库存非初始态)
 - [ ] **P5 写实打磨**（资产换实网 B4→城市布防 B5→山地 B6、音频、性能）🔄 B1✅B2✅B3✅B4✅B5✅B6✅(2026-12-21, 见 ASSET_INTEGRATION.md) 截图管线✅(同日 P5-s) 旋翼loop音✅(a6e7fd3) 内容写实化(P5-b/c/d)✅ Nanite性能✅(r67) 人工试飞手感✅(用户"手感不错")
-- [ ] **P6 拟真座舱/视角**（像真飞机 HUD+攻击相机）🔄 战斗机攻击 HUD(空速/高度/航向带+坡度弧+俯仰梯+飞行路径矢量)✅ WPN 终端变焦攻击相机✅ REC 叠层✅(2026-12-24 r71, N 键切 HUD/V 键切相机) 余: FLIR/红外、航炮 CCIP 弹道线
+- [ ] **P6 拟真座舱/视角**（像真飞机 HUD+攻击相机）🔄 战斗机攻击 HUD(空速/高度/航向带+坡度弧+俯仰梯+飞行路径矢量)✅ WPN 终端变焦攻击相机✅ REC 叠层✅(2026-12-24 r71, N 键切 HUD/V 键切相机) CCIP 地面命中点 pipper✅(r72) **FLIR/红外瞄准模式✅(r73, 复用 MIT `ThermalVision` 插件, I 键, ironbow 截图实锤)** CCIP 重力下垂弹道升级🔄(r74) 余: 航炮漏斗/EEGS、HUD 符号打磨(模式菜单/水线 W/declutter)、调色板 white-hot/black-hot 切换(复用 MIT FLIR 调色板)
 
 ## 4. 阶段日志
 ### 2026-12-20 — P0b + P1 完成
@@ -314,3 +316,18 @@
 - **r71 验收**（CityBattle）: `rc=124 png=6 pyerr=0 shdrfail=0` `keep_qwen38`；`aaa_close`(t47) 实锤完整攻击 HUD 且**姿态驱动正确**（坡度弧随滚转倾斜、俯仰梯随姿态旋转、刻度/缺口/飞行矢量无错位）；`overhead45` 61fps、`aaa_close` draw call 与改前同（HUD 走 Canvas 不加几何）→ 无帧率/几何回退。（`spawn_view` 的 9fps 是 shot0 首帧预热 `00.00/9` 爬坡；`overhead45` 单帧未现 HUD 是 HighResShot 单帧偶发，两处 FPV 视角均完整，非状态 bug。）
 - **编译踩坑(UE5.9)已修**: 漏 `WpnCam` 成员声明；checked-format 拒绝 int 传 `%f`→改 `%d`；`FMod` 宏未含→`FMath::Fmod`；整数取模 `FMath::Fmod(int,int)` 重载歧义→`%`。
 - 遗留(排队): FLIR/红外瞄准模式(需后处理材质)、航炮漏斗/CCIP 弹道线；HUD 打磨(空速带 Spd=0 时现负刻度属停机态观感小瑕、真飞>0 即滚走；overhead45 单帧偶发可后续加 HighResShot 稳定帧)。
+
+### 2026-12-24 — P6 调研四路 + CCIP 命中点 pipper（r72）✅
+用户"建议调研已有成熟产品，且先看是否有开源实现"→ 并行派 4 只读调研 agent（FPV-OSD / 战斗机 HUD 符号 / FLIR 红外 / CCIP-相机），全部含 SPDX + UE5 复用裁决。用户随后定调：**验证型原型样机、不对外发布→开发期不受版权限制可径用开源，但每处复用登记出处**（建 `docs/REUSED_OPEN_SOURCE.md` 追溯台账，发布前再处理）。
+- **CCIP 命中点 pipper**（`FpvWarHud.cpp` `DrawAttackHud` 的 `bFP` 段）: 沿机体速度射线 `LineTraceSingleByChannel(VISIBILITY, 忽略自身)` 命中地面/建筑→投屏琥珀菱形+上尾+"IMP"，与绿 ⊙ 配对。空速带抑制 Spd=0 负刻度。
+- **调研反证**: 动力自杀机保持速度矢量，**直线射线是正确基线**（加 `½gt²` 会把死引擎/投放弹道误算，重复计重力；实算 30m/s 俯 30° 80m 斜距下多落 33m）。`ujinf74/ballistic-solver`(MIT) 仅将来加航炮才需。
+- **r72 验收**: `rc=124 png6/pyerr0/shdr0 keep_qwen38`；aaa_close 确认负刻度已抑制、各带正常、pipper 因静止(Spd≈0)正确隐藏；每帧 trace 无崩溃/卡顿。提交 `a721352`。
+
+### 2026-12-24 — P6 FLIR/红外瞄准模式（复用 MIT `ThermalVision` 插件，r73）✅
+调研金矿：`github.com/jlparreno/ThermalVision`（**MIT**, © Javier Lapeña 2026, UE5.8, RDG scene-view-extension 热像后处理，温度场 R16F→可分离高斯模糊→ironbow 调色板+传感器噪声，实测 0.41ms）。用户许可放行后**直接并入**（非自写后处理材质）。
+- **零改动 port**: 拷 `Plugins/ThermalVision/`；`.uproject` 启用；`DefaultEngine.ini` `r.CustomDepth=3`（插件读 custom-stencil 作显式温度标签所需）。**5.8→5.9 API 零漂移**（`SubscribeToPostProcessingPass(EPostProcessingPass, const FSceneView&, FPostProcessingPassDelegateArray&, bool)` 与 5.9 `SceneViewExtension.h:228` 一致；`CopyFromSlice` 仍在）。插件独立编译链接 `libUnrealEditor-ThermalVision.so` 通过。
+- **游戏接入**: `AFpvQuadPawn` 绑 **`I` 键** `ToggleIR`（`IConsoleManager` 查 `r.ThermalVision.Enable` 置 0/1，运行期查询免模块依赖）+ public `IsThermalIR()`；`BeginPlay` 读环境变量 `FPV_THERMAL=1` 强制进红外（无头出图取证用，日常零影响）；HUD 底中带画琥珀 **"▣ FLIR IRONBOW"** 标签。
+- **r73 验收**（CityBattle, `FPV_THERMAL=1`）: `rc=124 png6/pyerr0/shdrfail0 keep_qwen38`——**shdrfail=0 实锤 RDG 热像 shader 在 5.9 Linux/Vulkan 运行期编译通过**。截图人眼确认 ironbow 效果: aaa_close 楼体紫调、发光窗"热点"橙黄(亮度→热 heuristics 生效)、天空紫黑；overhead45 全城铁彩虹——天空纯黑冷端、地面建筑紫、城市灯光/热源橙红发光、地平线利落，锁定框 ARMOR 1873m 与全 HUD 干净叠顶。**酷炫"像真飞机"达成**。
+
+### 2026-12-24 — P6 CCIP pipper 重力下垂弹道升级（r74 进行中）
+CCIP 调研建议升级直线射线为**前向积分小重力下垂制导弹道**（`impact=p0+v·T+k·½g·T²`, k≈0.18，逐段 Visibility trace），使 pipper 浅俯冲/平飞时**恒存在**且真实下垂（仍非全 `½gt²`）。改 `DrawAttackHud` pipper 块: 48 步积分(≤~9.6s)每段 trace，`Spd>3` 门控。踩坑: 局部 `G`(重力)与 HUD 绿 `G` 同名 `-Wshadow`→`Grav`。编译 `Succeeded`。**静态截图不触发(Spd≈0)，动态手感须 `tools/play.sh` 人飞俯冲看琥珀 IMP 落点**; r74 仅验合并二进制(FLIR+CCIP-sag)无编译/加载/shader/崩溃回退。

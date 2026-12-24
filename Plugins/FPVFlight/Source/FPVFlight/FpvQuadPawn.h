@@ -106,10 +106,13 @@ public:
 	float GetAltAglM() const { return float(Sim.pos.z - StartCm.Z / 100.0 + AirStartM); }
 	/** 航向角 0..360 (机头朝向) */
 	float GetHeadingDeg() const { return float(Sim.HeadingDeg()); }
+	/** 是否处于 FLIR/红外瞄准模式 (供 AFpvWarHud 画 IR 标签; 效果由 MIT ThermalVision 插件后处理实现) */
+	bool IsThermalIR() const { return bThermalIR; }
 
 	// ---- OSD 遥测
 	bool bShowSticks = true;
 	bool bCleanView = false;          // O: 录制模式, 无 OSD
+	bool bThermalIR = false;          // I: FLIR/红外瞄准 (复用 MIT ThermalVision RDG 后处理插件)
 	double AirStartM = 0;             // 空中起步高度 (插件版通常为 0, HUD 用于算相对高度)
 	double FlightTime = 0;            // 解锁后飞行时间 s
 	float Fps = 0, PhysMs = 0;
@@ -174,6 +177,7 @@ private:
 	void ToggleTurtle();
 	void ToggleSticks();
 	void ToggleCleanView();
+	void ToggleIR();                  // I: FLIR 红外瞄准模式 (切 r.ThermalVision.Enable)
 	void ReloadSettingsKey();
 	void SaveSettingsKey();
 	void UpdateInputs(float Dt);
