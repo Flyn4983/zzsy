@@ -291,6 +291,15 @@
 - **r67 验收**（`ROUND=67 MAPS="CityBattle MountainBattle"`）: 双图 `rc=124 png=6 pyerr=0 shdrfail=0`；树特写机位实跑 `fir_tree_01_c` @(-1513,-13040)m 8m/35m；Mountain tree_far 阔叶冠实心、**89fps**（与改前 88fps 持平→cluster 增密无性能回退）。视觉远距冠密度人眼复核 OK。
 - 遗留(不变): MegaGround↔landscape 低空接缝、人工试飞手感、CityBackdrop 远景剪影（现 hidden）。
 
+### 2026-12-24 — P5-e 兜底材质和谐 + 修路连带 bug 跟进（r69/r70）
+- **Mountain 兜底面材质和谐**（`tools/harmonize_backstop.py`，幂等）: MegaGround(z=-2.3km 平面兜底) 由 `M_Ground_Grass`→同族 `M_Ground_Mountain`(世界坐标 UV/Z 海拔混合, 该处远低于草线→取草带), 让真地平线读作地形延续而非异质灰板。**探针实锤接缝其实"不在战场"**: landscape 覆盖 ±27198m、玩家部署/目标在中心 ±1-2km → z=-2300 兜底与 landscape 边缘 ~2km 落差均在真实视野外; r69 `peak_view`/`aaa_close` 地面材质语言连续、无直线缝、90fps。→ 结论: 该"低空直线缝"标准机位本就不可见, 不做边缘几何冒险。提交见下。
+- **修路连带 bug 跟进**: ①`build_city_props.py` 沿路撒道具把长轴写死世界 X, 且道具生成早于修路(V 路 yaw=90)→道具相对新路网错位; 改: 读 `get_actor_rotation().yaw` 沿真实轴+垂直偏移撒放, 并只认主沥青段(排除 `_SW`/`_MK`)。重跑落图(删旧 1932→模板 599+OSM 173)。②全 tools 审计"局部 scale.x 当世界轴"模式: 仅此一处, 余均对称缩放或已随 yaw 转, 闭环。
+- **VRAM keep 端到端实锤**: r69/r70 均 `keep_qwen38 (free≈28GB≥7000MB)`, 收尾 `qwen38 未关, 无需拉起`——UE 出图与推理模型全程共存, 不再关停。
+- **r70**（props 重对齐验证，CityBattle）: `rc=124 png=6 pyerr=0 shdrfail=0` 80fps, keep 模型。`overhead45` 实测: 双向路网成格带中央虚线, 红/白/绿道具沿格线分布, 无"沿世界 X 横穿/越出路端"的旧错位痕迹, OSM 道具填充格内——道具已贴合修好的双向路网, 无回归。
+
+### 2026-12-24 — 本会话提交链
+`fbfebe5` Nanite ppe0.5 → `99cf2ce` V路朝向+标线+runner自适应 → `63e352e`/`13abfaa` play.sh自适应+显存实况订正 → (兜底材质和谐) → (props重对齐)。
+
 ### 2026-12-24 — P5-d 城市开发 ⑳（竖直路朝向 bug + 中央标线）+ 出图轮显存自适应
 - **竖直路朝向 bug**（潜伏多轮）: `build_city_roads.py` 的 `spawn_plane` 全程 yaw=0，竖直路(Road_V，长轴应沿 Y)被铺成沿 X 的长条——运行时探针实锤 `Road_V0`@x=-961 的 N-S 净空道 ext=(1028,6) 半长轴全在 X、rot0 = 一条 2km 横穿市心的 E-W 沥青带。即路网此前**只有 E-W 路面，N-S 大街是裸地**（正交网格俯拍 + 两向落点都恰好是净空道，故前几轮误判正常）。修法: spawn_plane 加 yaw 参(V=90) + 人行道随长轴垂直方向偏(H 沿 Y 偏/V 沿 X 偏) + 每条路中央乳白实线(新材质 `M_RoadMark` BaseColor(0.82,0.80,0.66)/R0.5, 18cm, 长0.9×路面避插路口)。复探: V0 ext=(6,1028) rot yaw90 ✅。106 段重建 save=True。
 - **r68**（仅 CityBattle）: `rc=124 png=6 pyerr=0 shdrfail=0`，86fps；spawn_view 现见完整双向沥青路网 + 中央标线（前景路带清晰）。
