@@ -10,6 +10,8 @@
 #include "Engine/Canvas.h"
 #include "CanvasItem.h"
 #include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "Engine/HitResult.h"
 #include "EngineUtils.h"
 
 namespace
@@ -307,6 +309,7 @@ void AFpvWarHud::DrawAttackHud(float Sc)
 		const float lo = Spd - span / px, hi = Spd + span / px;
 		for (float s = FMath::FloorToFloat(lo / 5.f) * 5.f; s <= hi; s += 5.f)
 		{
+			if (s < 0.f) continue;   // 空速无负值: 抑制停机/低速带现的负刻度
 			const float y = Cy - (s - Spd) * px;
 			const bool maj = FMath::IsNearlyZero(FMath::Fmod(s, 10.f), 0.05f);
 			const float L = (maj ? 15.f : 8.f) * Sc;
@@ -459,6 +462,29 @@ void AFpvWarHud::DrawAttackHud(float Sc)
 				DrawLine(S2.X - r, S2.Y, S2.X - r - 14.f * Sc, S2.Y, G, 2.f);
 				DrawLine(S2.X + r, S2.Y, S2.X + r + 14.f * Sc, S2.Y, G, 2.f);
 				DrawLine(S2.X, S2.Y - r, S2.X, S2.Y - r - 9.f * Sc, G, 2.f);
+			}
+		}
+
+		// 地面命中点 CCIP pipper: 沿机体速度射线 trace 命中地面/建筑 → 投屏画琥珀菱形 (自杀投放"我会撞哪")
+		if (Spd > 3.f)
+		{
+			FHitResult Hit;
+			FCollisionQueryParams QR(TEXT("FpvCcip"), false, Q);   // 忽略自身机体
+			const FVector o = Q->GetActorLocation();
+			const FVector vdir = Q->GetWorldVelocityUe().GetSafeNormal();
+			if (W->LineTraceSingleByChannel(Hit, o, o + vdir * 150000.f, ECC_Visibility, QR) && Hit.bBlockingHit)
+			{
+				FVector2D P; PC->ProjectWorldLocationToScreen(Hit.Location, P, false);
+				if (!P.ContainsNaN() && P.X > 0.f && P.X < Wp && P.Y > 0.f && P.Y < Hp)
+				{
+					const float d = 9.f * Sc; const FLinearColor Am(1.f, 0.82f, 0.25f, 0.95f);
+					DrawLine(P.X, P.Y - d, P.X + d, P.Y, Am, 2.f);
+					DrawLine(P.X + d, P.Y, P.X, P.Y + d, Am, 2.f);
+					DrawLine(P.X, P.Y + d, P.X - d, P.Y, Am, 2.f);
+					DrawLine(P.X - d, P.Y, P.X, P.Y - d, Am, 2.f);
+					DrawLine(P.X, P.Y - d, P.X, P.Y - d - 12.f * Sc, Am, 1.5f);   // 上尾竖线
+					TxtLocal(Canvas, TEXT("IMP"), P.X + d + 4.f * Sc, P.Y - 8.f * Sc, Am, 0.62f, false);
+				}
 			}
 		}
 	}
