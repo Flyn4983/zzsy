@@ -107,4 +107,5 @@ private:
 	bool bDiag = false;          // 首轮扫描一次性诊断日志 (排障用)
 	float LosTimer = 0.f;        // 自身 LOS 阻塞累计 (雷达 fed 目标超 3s 阻塞则放弃)
 	float RadarFeedAge = 0.f;    // 雷达共享保鲜计时 (雷达站死/失联 1.5s → 退回自身感知)
+	bool bThreatReported = false; // 已向交战子系统报告"我锁住玩家"的边沿缓存 (State!=Idle && Target 有效)
 };

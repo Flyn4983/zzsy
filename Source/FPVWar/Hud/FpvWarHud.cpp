@@ -4,6 +4,7 @@
 #include "../FpvWarGameMode.h"
 #include "../Combat/FpvTargetActor.h"
 #include "../Mission/FpvEconomySubsystem.h"
+#include "../Engagement/FpvEngagementSubsystem.h"
 #include "FpvQuadPawn.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InputComponent.h"
@@ -101,6 +102,21 @@ void AFpvWarHud::DrawLocks(float Sc)
 	const float Wp = Canvas->SizeX, Hp = Canvas->SizeY, Cx = Wp * 0.5f, Cy = Hp * 0.5f;
 	const float Focal = Cx / FMath::Tan(FMath::DegreesToRadians(CM->GetFOVAngle() * 0.5f));
 	const FLinearColor White(0.9f, 0.95f, 1.f, 0.9f), Red(1.f, 0.25f, 0.2f), Dim(1.f, 0.75f, 0.3f, 0.8f);
+	const FLinearColor Amb(1.f, 0.8f, 0.2f, 0.9f);   // 捕获中 (amber)
+
+	// 权威锁定态来自交战子系统 (HUD 是纯消费者): 锁定目标 = 子系统玩家武器航向锥选出的 PlayerTrack
+	UFpvEngagementSubsystem* Eng = W->GetSubsystem<UFpvEngagementSubsystem>();
+	AFpvTargetActor* KeyT = Eng ? Eng->GetPlayerTrack() : nullptr;
+	const EFpvLockState LockSt = Eng ? Eng->GetPlayerLockState() : EFpvLockState::None;
+	const float LockProg = Eng ? Eng->GetPlayerLockProgress() : 0.f;
+	const bool bTerm = Eng ? Eng->IsTerminal() : false;
+	const bool bThreat = Eng ? Eng->IsThreatLocked() : false;
+	// 接近率/TTC 用机体真实速度 (与锁定态无关, 仅给锁定目标标注)
+	AFpvQuadPawn* QP = PC ? Cast<AFpvQuadPawn>(PC->GetPawn()) : nullptr;
+	if (!QP)
+		for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)
+			if (!(*It)->IsQuadDestroyed()) { QP = *It; break; }
+	const FVector PawnVel = QP ? QP->GetWorldVelocityUe() : FVector::ZeroVector;
 
 	// ---- 第一遍: 投影收集可见目标, 记录最近者
 	struct FVis { AFpvTargetActor* T; FVector2D S; float Half; float Dist; };
@@ -131,16 +147,36 @@ void AFpvWarHud::DrawLocks(float Sc)
 		DrawLine(X0, Y1, X0 + L, Y1, C, Th); DrawLine(X0, Y1, X0, Y1 - L, C, Th);   // 左下
 		DrawLine(X1, Y1, X1 - L, Y1, C, Th); DrawLine(X1, Y1, X1, Y1 - L, C, Th);   // 右下
 	};
-	// 脉冲: 最近目标框 0.65~1.0 alpha 呼吸 (军事 OSD 的锁定感)
-	const float Pulse = 0.65f + 0.35f * (0.5f + 0.5f * FMath::Sin(float(W->GetTimeSeconds()) * 6.f));
+	// 脉冲: 键框 0.65~1.0 alpha 呼吸; 终端攻击时快闪 (6Hz→12Hz)
+	const float Beat = float(W->GetTimeSeconds());
+	const float Pulse = 0.65f + 0.35f * (0.5f + 0.5f * FMath::Sin(Beat * (bTerm ? 12.f : 6.f)));
+	// 兜底: 子系统缺失 (理论上不会) → 退回"屏面最近目标"为键, 保持零回归
+	if (!Eng && Nearest >= 0) KeyT = Vis[Nearest].T;
 	for (int32 i = 0; i < Vis.Num(); ++i)
 	{
 		const FVis& V = Vis[i];
-		const bool bKey = i == Nearest;
-		const FLinearColor KeyC(Red.R, Red.G, Red.B, Pulse);
-		Corners(V.S, V.Half, bKey ? KeyC : White, bKey ? 2.5f : 1.5f);
+		const bool bKey = (V.T == KeyT);
+		// 捕获中=琥珀; 锁定/终端=红。键框终端时向内收拢 (collapse), 营造投近感
+		const FLinearColor Base = (LockSt == EFpvLockState::Locked || bTerm) ? Red : Amb;
+		const FLinearColor KeyC(Base.R, Base.G, Base.B, Pulse);
+		const float Collapse = bKey && bTerm ? FMath::Lerp(1.f, 0.58f, 0.5f + 0.5f * FMath::Sin(Beat * 4.f)) : 1.f;
+		Corners(V.S, V.Half * Collapse, bKey ? KeyC : White, bKey ? 2.5f : 1.5f);
 		if (bKey)
 		{
+			// 捕获进度弧 (Acquiring): 从顶部顺时针生长的一圈弧, 满圈=锁定 (取代"永远红"的旧拟真)
+			if (LockSt == EFpvLockState::Acquiring)
+			{
+				const float Ra = V.Half * 1.15f, ArcTot = 2.f * PI * FMath::Clamp(LockProg, 0.f, 1.f);
+				float px2 = V.S.X, py2 = V.S.Y - Ra;   // 起点正上方
+				const int32 Seg = 32;
+				for (int32 k = 1; k <= Seg; ++k)
+				{
+					const float th = -PI * 0.5f + ArcTot * k / Seg;
+					const float nx = V.S.X + FMath::Cos(th) * Ra, ny = V.S.Y + FMath::Sin(th) * Ra;
+					DrawLine(px2, py2, nx, ny, Amb, 2.5f);
+					px2 = nx; py2 = ny;
+				}
+			}
 			// 中心菱形标点 + 十字刻度 (OWL 风格目标指示)
 			const float D = FMath::Clamp(V.Half * 0.18f, 6.f * Sc, 16.f * Sc);
 			DrawLine(V.S.X, V.S.Y - D, V.S.X + D, V.S.Y, KeyC, 2.f);
@@ -149,13 +185,37 @@ void AFpvWarHud::DrawLocks(float Sc)
 			DrawLine(V.S.X - D, V.S.Y, V.S.X, V.S.Y - D, KeyC, 2.f);
 			DrawLine(V.S.X - D * 1.8f, V.S.Y, V.S.X - D * 1.2f, V.S.Y, KeyC, 1.5f);
 			DrawLine(V.S.X + D * 1.2f, V.S.Y, V.S.X + D * 1.8f, V.S.Y, KeyC, 1.5f);
+			// 接近率/TTC: 机速在"指向目标"方向的分量 (cm/s→m/s)
+			const FVector DirT = (V.T->GetLockPoint() - CamLoc).GetSafeNormal();
+			const float Clos = FVector::DotProduct(PawnVel, DirT) / 100.f;
+			const float Ttc = Clos > 0.5f ? (V.Dist / 100.f) / Clos : -1.f;
+			const FString StTag = bTerm ? TEXT("TERMINAL")
+				: (LockSt == EFpvLockState::Locked ? TEXT("LOCKED") : FString::Printf(TEXT("LOCKING %d%%"), int32(FMath::Clamp(LockProg, 0.f, 1.f) * 100.f)));
 			const float Hp0 = V.T->GetHealthFraction_Implementation();
-			TxtLocal(Canvas, FString::Printf(TEXT("%s  %.0fm"), *V.T->TargetKind.ToString().ToUpper(), V.Dist / 100.f),
-				V.S.X, V.S.Y - V.Half - 30.f * Sc, Red, 0.8f, true);
+			TxtLocal(Canvas, FString::Printf(TEXT("%s  %.0fm  %s"), *V.T->TargetKind.ToString().ToUpper(), V.Dist / 100.f, *StTag),
+				V.S.X, V.S.Y - V.Half - 30.f * Sc, Base, 0.8f, true);
+			if (bTerm && Ttc > 0.f) TxtLocal(Canvas, FString::Printf(TEXT("T-%.1fs"), Ttc), V.S.X, V.S.Y + V.Half + 26.f * Sc, Red, 0.95f, true);
+			else if (Clos > 0.5f) TxtLocal(Canvas, FString::Printf(TEXT("CL %+.0fm/s"), Clos), V.S.X, V.S.Y + V.Half + 26.f * Sc, Amb, 0.7f, true);
 			const float Bw = V.Half * 2.f;   // 血条 (框下方)
 			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), V.S.X - V.Half, V.S.Y + V.Half + 6.f * Sc, Bw, 7.f * Sc);
 			DrawRect(Hp0 > 0.5f ? FLinearColor(0.4f, 1.f, 0.45f) : FLinearColor(1.f, 0.4f, 0.2f),
 				V.S.X - V.Half, V.S.Y + V.Half + 6.f * Sc, Bw * Hp0, 7.f * Sc);
+		}
+	}
+
+	// 威胁告警横幅 (敌锁我: 雷达/高炮威胁引用计数 > 0): 屏幕中上红闪 "▲ THREAT LOCK" (与战术音频同源事件)
+	if (bThreat)
+	{
+		const bool bFlash = FMath::Fmod(Beat, 0.6f) < 0.35f;
+		if (bFlash)
+		{
+			const FLinearColor Wr(1.f, 0.2f, 0.15f, 0.95f);
+			TxtLocal(Canvas, TEXT("▲ THREAT LOCK ▲"), Cx, Hp * 0.16f, Wr, 1.25f, true);
+			// 四边红色告警角框 (RWR 味)
+			const float M = 26.f * Sc, L = 70.f * Sc;
+			auto Warn = [&](float x, float y, float sx, float sy)
+			{ DrawLine(x, y, x + L * sx, y, Wr, 3.f); DrawLine(x, y, x, y + L * sy, Wr, 3.f); };
+			Warn(M, M, 1.f, 1.f); Warn(Wp - M, M, -1.f, 1.f); Warn(M, Hp - M, 1.f, -1.f); Warn(Wp - M, Hp - M, -1.f, -1.f);
 		}
 	}
 

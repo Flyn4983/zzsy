@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "../Engagement/FpvEngagementSubsystem.h"
 
 // ══════════════════════════════════════════════════ 曳光弹 ══════════════════════════════════════════════
 
@@ -392,6 +393,18 @@ void AFpvAntiAirGun::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	if (!GetWorld()) return;
+
+	// 威胁上报 (边沿): 跟踪态(State!=Idle)且目标有效 → 报告"我锁住玩家"; 否则撤销。
+	// 放在本 Tick 最前, 读取的是上一 Tick 结算后的状态, 对全部 lose 路径鲁棒 (最多滞后一帧)。
+	{
+		const bool bHasThreat = (State != EFpvAaaState::Idle) && IsValid(Target);
+		if (bHasThreat != bThreatReported)
+		{
+			bThreatReported = bHasThreat;
+			if (UFpvEngagementSubsystem* Eng = GetWorld()->GetSubsystem<UFpvEngagementSubsystem>())
+				bHasThreat ? Eng->ReportThreatLock(this) : Eng->ReportThreatClear(this);
+		}
+	}
 
 	// 感知节拍: 无目标时每 0.3s 自扫一轮
 	if (!Target)

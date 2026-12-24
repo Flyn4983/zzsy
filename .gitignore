@@ -21,3 +21,4 @@ third_party/**/
 
 # Python 字节码
 __pycache__/
+.slim/deepwork/

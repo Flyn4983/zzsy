@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "../Engagement/FpvEngagementSubsystem.h"
 
 AFpvRadarStation::AFpvRadarStation()
 {
@@ -118,6 +119,7 @@ void AFpvRadarStation::Tick(float Dt)
 		{
 			UE_LOG(LogTemp, Display, TEXT("[RADAR] LOST quad=%s (station destroyed)"), *GetNameSafe(LockedQuad));
 			LockedQuad = nullptr;
+			if (UFpvEngagementSubsystem* Eng = W->GetSubsystem<UFpvEngagementSubsystem>()) Eng->ReportThreatClear(this);
 			ShareToGuns();   // 撤走预警网共享
 		}
 		return;
@@ -142,6 +144,7 @@ void AFpvRadarStation::Tick(float Dt)
 			{
 				UE_LOG(LogTemp, Display, TEXT("[RADAR] LOST quad=%s"), *GetNameSafe(LockedQuad));
 				LockedQuad = nullptr;
+				if (UFpvEngagementSubsystem* Eng = W->GetSubsystem<UFpvEngagementSubsystem>()) Eng->ReportThreatClear(this);
 			}
 		}
 	}
@@ -155,6 +158,7 @@ void AFpvRadarStation::Tick(float Dt)
 				LockedQuad = Cand;
 				LockProgress = 0.f;
 				LostTimer = 0.f;
+				if (UFpvEngagementSubsystem* Eng = W->GetSubsystem<UFpvEngagementSubsystem>()) Eng->ReportThreatLock(this);
 				UE_LOG(LogTemp, Display, TEXT("[RADAR] LOCK quad=%s dist=%.0fm"), *Cand->GetName(),
 					float((Cand->GetActorLocation() - GetActorLocation()).Size()) / 100.f);
 			}

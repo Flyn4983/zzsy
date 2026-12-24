@@ -20,6 +20,21 @@
 
 **⚠️ 我们对上游的改动（发布/回溯上游时注意）**：为加 white-hot/black-hot 调色板切换，改了 vendored 插件 3 处——`Shaders/Private/ThermalVision.usf`（`ThermalPalette(temp, Index)` 解析式分支 + `int PaletteIndex` 参数）、`Source/.../ThermalVisionShaders.h`（composite `FParameters` 加 `PaletteIndex`）、`Source/.../ThermalVisionSceneViewExtension.cpp`（新 cvar `r.ThermalVision.Palette`）。均为附加、不删上游逻辑。原 §B 的 MIT `FLIR-style-thermal-color-palettes` 数组因此**未被引入**（white/black-hot 用数学实现），仅留作将来 Arctic/rainbow 等花哨模式。
 
+### A1 CC0 战术音频（Lane B / P7 战斗音频通道，2026-12-24 入库）
+
+> 源件下载→`ffmpeg` 统一转 **48 kHz / 16-bit PCM / 单声道 wav**，暂存 `ArtSrc/audio_tactical/`（不碰只读的 `ArtSrc/vendor/`）；`.uasset` 由主控会话导入到 `/Game/Audio/`。接线处：`Source/FPVWar/Engagement/FpvCombatAudioSubsystem.cpp`（订阅 `UFpvEngagementSubsystem` 边沿委托，`PlaySound2D` + `TimerManager` 循环）。**六件逐件核对过来源页徽章，全 CC0，无署名义务**（登记仅为可追溯）。
+
+| 目标资产 | 源 URL | 作者 / 出处页 | SPDX | 实测时长 | 本项目用途（角色） | 状态 |
+|---|---|---|---|---|---|---|
+| `/Game/Audio/S_Lock_Beep` | `https://cdn.freesound.org/previews/561/561772_1507805-hq.mp3` | alphatone · [freesound.org/people/alphatone/sounds/561772](https://freesound.org/people/alphatone/sounds/561772/) | **CC0-1.0** | 218.16 s | **lock-beep** 锁定蜂鸣（`OnPlayerLockAcquired` → 每 0.5 s） | 已接线；⚠️ 源预览实为 3 段爆发 + 长静音的长录音，导入前建议裁成单发短击或设 loop 区间 |
+| `/Game/Audio/S_Threat_Warning` | `https://cdn.freesound.org/previews/882/882940_19512113-hq.mp3` | Qvantor · [freesound.org/people/Qvantor/sounds/882940](https://freesound.org/people/Qvantor/sounds/882940/) | **CC0-1.0** | 3.68 s | **RWR threat siren** 受锁警笛（`OnThreatAcquired` → 每 0.7 s） | 已接线 |
+| `/Game/Audio/S_Terminal_Alarm` | `https://opengameart.org/sites/default/files/alarm_2.wav` | bonzille · [opengameart.org/content/alarm-sound-effect](https://opengameart.org/content/alarm-sound-effect) | **CC0-1.0** | 5.57 s | **terminal alarm** 终端俯冲告警（`OnPlayerTerminalEnter` → 每 0.35 s） | 已接线 |
+| `/Game/Audio/S_Missile_Launch` | `https://opengameart.org/sites/default/files/missile.wav` | mikeask · [opengameart.org/content/missile-sound](https://opengameart.org/content/missile-sound) | **CC0-1.0** | 2.69 s | **missile-launch** 发射 outgoing 音（本轮仅入资产库） | Pass 1 未接线 |
+| `/Game/Audio/S_Explosion_Deep` | `https://opengameart.org/sites/default/files/NenadSimic%20-%20Muffled%20Distant%20Explosion.wav` | NenadSimic · [opengameart.org/content/muffled-distant-explosion](https://opengameart.org/content/muffled-distant-explosion) | **CC0-1.0** | 5.14 s | **deep-boom** 远爆低频铺底（本轮仅入资产库） | Pass 1 未接线 |
+| `/Game/Audio/S_Impact_Metal` | `https://opengameart.org/sites/default/files/thud2.wav` | Brian MacIntosh (BMacZero) · [opengameart.org/content/metal-impact-sounds](https://opengameart.org/content/metal-impact-sounds) | **CC0-1.0** | 0.58 s | **metal-impact** 金属撞击闷响（本轮仅入资产库） | Pass 1 未接线 |
+
+**发布时处理建议**：CC0 无强制署名，保留本表即可；两件 freesound 取的是 **HQ 预览 mp3（128 kbps）**而非原始上传件，正式发布前应回源页取原始 wav/flac 重转，或直接换 Sonniss GDC 包同名层。
+
 ---
 
 ## B. 研究入库、暂未并入的参考件（`/tmp/opencode/ref/`，不随工程编译）
@@ -104,6 +119,38 @@
 - **无 LICENSE 仅参考**（不拷贝）：`tomlooman/ActionRoguelike`（注：Epic 官方 ActionRoguelike/Lyra 是 **UE EULA 样例**，可在 UE 游戏内用、再分发限 UE 生态，可学可仿）、`Pantong51/GASContent`、`SimulatedFlow/ue-plugin-AlertLadder`（告警梯 + 最后已知位置 AI）、`gedeschaines/propNav` 等。
 - **缺口**：授权良好的 AAA/炮塔 AI 仅 #2/#3；**电子战/干扰无任何开源 UE 实现** → 自研（最干净钩子：干扰体 → 对 Cosys 式雷达网格施加探测概率乘子）。
 - **共存**：`EmpiresCommunity/ECSProjectiles`（**MIT**，UE4，FLECS-ECS 承载海量弹道 line-trace）管海量弹幕；`EnhancedProjectile` 管英雄级射击——两者并存。此条即首次入库登记。
+
+### D4 无人机地面循环：起飞 / 装弹 / 换弹 行为（用户 2026-12-24 追加待办，⏳ 适当时候开发）
+
+> 用户原话记要：**"后续加上无人机的起飞、装弹、换弹等行为（包括但不限于），充分参考成熟商业软件的设计，尽可能模仿与完善。先记下来，在适当时候开发。"**
+> 本节 = 设计观察清单 + 落地蓝图。**先观察、后自研**（军用地面流程无授权开源可直接 port，参照铁律 5/6：宽松件借鉴、GPL/专有仅观察行为自绘）。
+
+**要做的行为（不止这些，可续加）**
+- **起飞 (launch)**：解锁→自检→怠速/旋翼 spin-up→起飞方式（手抛 / 弹射 / 网捕 / 地面滑跑）；出保护窗后进入交战。
+- **装弹 / 挂载战斗部 (arm/load)**：给机体挂战斗部（聚能/破片/温压），"装弹"作为出击前置动作而非瞬间完成。
+- **换弹 (reload/rearm)**：发射装置/挂具的**弹药筒 (magazine)** 概念——打空后到补给点/地勤再装填，带**装填冷却**与**弹药计数**（自杀机=库存机体数，见现有 `LaunchNextAirframe`/库存经济）。
+- **回收 (recovery)**：可回收无人机（非自杀弹型）落地→折叠桨/断电/重新挂载。
+- **配套**：低电量/失联返航 (RTL/failsafe)、地勤动画、发射车/掩体交互、热/冷舱（热舱=旋翼已在转的快速出击）。
+
+**观察清单（成熟软件 → 学什么；许可证=观察纪律）**
+
+| 参考 | 类型 | 许可 | 重点借鉴 |
+|---|---|---|---|
+| **Arma 3**（Bohemia）后勤系统 | 商业游戏 | 专有（仅观察） | "再补给"抽象：补给车/弹药箱→`setAmmo`/magazine 容量/分品类再装、虚拟货物、地勤动作；再装时机与交互距离 |
+| **DCS World**（Eagle Dynamics） | 商业模拟 | 专有（仅观察） | 地勤**热舱/冷舱再装填**、机场弹药装载页(loadout)、地勤车到位→逐站挂弹流程、装填进度与耗时 |
+| **QGroundControl / PX4** | **开源** | **Apache-2.0**（可借） | 真无人机 GCS **预检(pre-arm check)→解锁(arm)→起飞(takeoff)→RTL** 状态机、检查项失败阻断解锁、模式(Mission/Position/Stab)切换——最贴"起飞/解锁序列"的合法参考 |
+| **Mission Planner / ArduPilot** | 开源 | **GPL-3.0**（仅观察，不链接） | Arming 检查清单、Failsafe（低电量/RC 丢失/GPS 丢失→RTL/落地）行为语义——净室复刻行为 |
+| **Betaflight / iNav** | 开源 | **GPL-3.0**（仅观察） | Arm/disarm、pre-arm 阻塞原因提示、低电/失控保护(failsafe)手感——见 §C 红线（读语义不拷码） |
+| **LockOnTarget**（`J1blCblu`）/ EnhancedProjectile / GAS 冷却 GE | 开源 | **MIT** | 已在 D3；发射能力/弹药 definition/装填冷却用 GAS GameplayEffect cooldown tag 表达（引擎自带 GAS/GameplayDamage，开关即用，勿 vendored） |
+
+**落地蓝图（开工时）**
+- **发射装置 Actor**：`MagazineSize`、`ReloadSec`、`bRearmInProgress`、可交互半径；出击走 `AFpvWarGameMode::LaunchNextAirframe`（已存在），改为扣装置弹药 + 进入装填冷却而非无限秒发。
+- **起飞/解锁状态机**：StateTree（引擎自带）表达 `Idle→SpinningUp→Cleared→Airborne→(RTL/Failsafe)`；参考 QGC 预检把"未解锁/未装弹/低电"做成阻断条件。
+- **换弹交互**：到补给点触发 `装填`（计时 + 进度 HUD + 地勤动画占位），完成 +1 到装置弹药；与库存经济（credits/补给扣款）打通。
+- **HUD**：复用现 P7 HUD 加"装置弹药 ×N / 装填 xx%"与出击状态标签。
+- **音频**：复用 D2 rotors（起飞嗡鸣 spin-up）+ 发射音 + 装填金属声（CC0）。
+
+**开工时机建议**：P7（交战/HUD/音频）与 D1 写实资产（Fab 领取后）之后；届时它让"出击循环"从"点一下无限出机"升级为"地勤运转"，是沉浸感的大台阶。
 
 ### D 段合规红线（缝合时勿踩）
 - **避 copyleft 并入**：`Filmimic`(GPL-2.0)、`Evols/DroneSimulator`(GPL-3.0)、Betaflight/iNav — 仅读架构，不链接不拷贝。

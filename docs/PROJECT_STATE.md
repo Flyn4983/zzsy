@@ -37,6 +37,8 @@
 - [x] **P4 防空AI+任务+经济** ✅ 复核通过(2026-12-21)：雷达站LOCK/高炮预测拦截(曳光弹+½gt²抬高+枪口FireOrigin视差修正)/任务循环(库存→FAILED/清目标→COMPLETE→存档→下一任务)/库存经济(补给扣款+credits结算)/伤害类型下沉FPVFlight插件。我亲跑: BUILD=0 HARNESS=0 冒烟A(静止机被锁被射fire×107)/B(自杀:HIT×12,stock 3→0递减,FAILED)/C(+4700→COMPLETE→#1 begin)。注意: **冒烟前必须 rm -rf Saved/SaveGames**(存档会串台, 读档后任务号/库存非初始态)
 - [ ] **P5 写实打磨**（资产换实网 B4→城市布防 B5→山地 B6、音频、性能）🔄 B1✅B2✅B3✅B4✅B5✅B6✅(2026-12-21, 见 ASSET_INTEGRATION.md) 截图管线✅(同日 P5-s) 旋翼loop音✅(a6e7fd3) 内容写实化(P5-b/c/d)✅ Nanite性能✅(r67) 人工试飞手感✅(用户"手感不错")
 - [ ] **P6 拟真座舱/视角**（像真飞机 HUD+攻击相机）🔄 战斗机攻击 HUD(空速/高度/航向带+坡度弧+俯仰梯+飞行路径矢量)✅ WPN 终端变焦攻击相机✅ REC 叠层✅(2026-12-24 r71, N 键切 HUD/V 键切相机) CCIP 地面命中点 pipper✅(r72) **FLIR/红外瞄准模式✅(r73, 复用 MIT `ThermalVision` 插件, I 键, ironbow 截图实锤)** CCIP 重力下垂弹道升级🔄(r74) 余: 航炮漏斗/EEGS、HUD 符号打磨(模式菜单/水线 W/declutter)、调色板 white-hot/black-hot 切换(复用 MIT FLIR 调色板)
+- [ ] **P7 交战/锁定权威态 + HUD 符号 + 战术音频**🔄（Deepwork `combat-hud-audio`，2026-12-24）统一"玩家武器锁定 + 敌方威胁"单一权威状态(`UFpvEngagementSubsystem`)，HUD 锁定分划(捕获进度弧/LOCKED/终端 collapse+TTC)/威胁告警横幅、CC0 战术音频(锁定蜂鸣/RWR 警笛/终端警报)、Kalman 航迹+数据驱动弹药(Pass 2)
+- [ ] **P8 无人机地面循环：起飞 / 装弹 / 换弹 行为**⏳（用户 2026-12-24 追加待办，**适当时候开发**）：让机体有"真无人机"的地面运转流程——**起飞**解锁序列、**装弹/挂载战斗部**、**换弹**（发射装置弹药筒补给/装填冷却）、**回收**。充分**观察成熟商业/开源软件设计**（详见 `docs/REUSED_OPEN_SOURCE.md` §D4 观察清单：Arma3 后勤再补给、DCS 地勤热/冷舱再装、QGroundControl(Apache-2.0) 预检→解锁→起飞 FSM 等；GPL/专有仅观察自研）。接现有 `LaunchNextAirframe`/库存经济/StateTree/GAS 冷却 GE。
 
 ## 4. 阶段日志
 ### 2026-12-20 — P0b + P1 完成
