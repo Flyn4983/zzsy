@@ -33,7 +33,7 @@
 - [ ] **P2 飞行MVP** ✅ 无头验收全绿(2026-12-21)：FPVFlight插件(MIT QuadSim移植)+键盘输入+程序化训练场+BF风格OSD，冒烟 quads=1/pc=ok/field=ok/0警告/无Fatal；harness实测：悬停油门28%、推重比8.4、600°/s响应t90≈30ms、俯冲138km/h、30m坠落触发解锁断开、turtle 0.33s翻正。**剩人工试飞确认手感**
 - [ ] **P3 爆炸目标** ✅ 复核通过(2026-12-21)：UFpvDetonationComponent(灰盒兜底光+破片+径向衰减伤害+冲量) / AFpvTargetActor(部位kind+自爆+OnTargetDestroyed) / AFpvWarGameMode(4目标+自杀战斗部600伤/10m半径+计分) / AFpvWarHud(四角锁定框+边缘箭头+击杀feed)。冒烟: WAR:targets=4, DETONATE测试 hp=100 精确, 无Fatal
 - [x] **P4 防空AI+任务+经济** ✅ 复核通过(2026-12-21)：雷达站LOCK/高炮预测拦截(曳光弹+½gt²抬高+枪口FireOrigin视差修正)/任务循环(库存→FAILED/清目标→COMPLETE→存档→下一任务)/库存经济(补给扣款+credits结算)/伤害类型下沉FPVFlight插件。我亲跑: BUILD=0 HARNESS=0 冒烟A(静止机被锁被射fire×107)/B(自杀:HIT×12,stock 3→0递减,FAILED)/C(+4700→COMPLETE→#1 begin)。注意: **冒烟前必须 rm -rf Saved/SaveGames**(存档会串台, 读档后任务号/库存非初始态)
-- [ ] **P5 写实打磨**（资产换实网 B4→城市布防 B5→山地 B6、音频、性能）🔄 B1✅B2✅B3✅B4✅B5✅B6✅(2026-12-21, 见 ASSET_INTEGRATION.md) 截图管线✅(同日 P5-s) 余: 旋翼loop音/内容写实化(P5-b)/Nanite性能/人工试飞
+- [ ] **P5 写实打磨**（资产换实网 B4→城市布防 B5→山地 B6、音频、性能）🔄 B1✅B2✅B3✅B4✅B5✅B6✅(2026-12-21, 见 ASSET_INTEGRATION.md) 截图管线✅(同日 P5-s) 旋翼loop音✅(a6e7fd3) 内容写实化(P5-b/c/d)✅ Nanite性能✅(r67) 余: 人工试飞手感
 
 ## 4. 阶段日志
 ### 2026-12-20 — P0b + P1 完成
@@ -285,3 +285,8 @@
 - 最终 556 楼 (面积过滤后) + 1106 道路 → Blender → UE。
 - **验收 r66**: City `rc=124 png=6 pyerr=0 shdrfail=0`；天际线形体/高度更真实。
 - **工具**: `/tmp/opencode/ov` venv 内的 `overturemaps download --bbox=minx,miny,maxx,maxy -f geojson --type=building`。
+
+### 2026-12-24 — P5-e Nanite 远距树冠密度调优（r67）
+- 回应 P5-c 遗留"远距树冠偏稀（可试 MaxPixelsPerEdge 0.5）"：`DefaultEngine.ini [/Script/Engine.RendererSettings]` 加 `r.Nanite.MaxPixelsPerEdge=0.5`。引擎源码实锤（NaniteCullRaster.cpp `CVarNaniteMaxPixelsPerEdge` 默认 1.0f）= Nanite 运行时目标三角形边长（像素），减半→远距 cluster 细分更密。同段 `r.Nanite.ProjectEnabled` 既有生效经验佐证本段 cvar 会被应用。
+- **r67 验收**（`ROUND=67 MAPS="CityBattle MountainBattle"`）: 双图 `rc=124 png=6 pyerr=0 shdrfail=0`；树特写机位实跑 `fir_tree_01_c` @(-1513,-13040)m 8m/35m；Mountain tree_far 阔叶冠实心、**89fps**（与改前 88fps 持平→cluster 增密无性能回退）。视觉远距冠密度人眼复核 OK。
+- 遗留(不变): MegaGround↔landscape 低空接缝、人工试飞手感、CityBackdrop 远景剪影（现 hidden）。
