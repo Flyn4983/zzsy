@@ -407,3 +407,15 @@ CCIP 调研建议升级直线射线为**前向积分小重力下垂制导弹道*
 - **范围界定**：引擎侧只保证"火控子管线"(探测噪声+散布)可重放；曳光 Tick/炮塔 slew 仍随渲染帧 dt，整机逐位重放需引擎级定步/确定性物理标志（非本步范畴）——权威逐位可重放测试台 = UE-free harness（与引擎共用 `FpvTrackCore`）。
 - **验证**：每提交 `FPVWarEditor BUILD_EXIT=0`（`-Werror` 0 警告，含新 UCLASS/UHT）；各离屏跑 Fatal/NaN 标志全 0，仅已知非致命 `SQVisitor`（自 r81）。
 - **下一步（Pass2 续）**：③数据驱动弹药轻 DataTable + G 表/目标航向 leader HUD → ④P8 地面循环；（可选）专用近距交战场景做真杀伤 A/B 后再评估翻 `FPV.FC.Mode` 默认。
+
+
+### 2026-12-24 — Pass2·步骤3a 实弹火控 A/B 近距靶场（`-FCTest`，坐实 Mode0 默认决定，`360404a`）
+用户选定"建专用近距交战场景做实弹 A/B"——把 Pass2·步骤2 那句"曳光杀伤 A/B 此设定不可判"真正做成可判。
+- **靶场布设（确定性·隔离）**：`-FCTest` 令 `AFpvWarGameMode` **跳过整套任务生成**（目标/高炮群/出击循环），在 CityBattle 空地只放 **一门高炮 + 一架脚本靶机**；`SetupFcTestRig` 每 0.2s **持续清扫**任何非靶机机体（插件预生成/重生的玩家机在 `FPV_AUTO_ENGAGE` 下会飞越全图被高炮误锁污染样本——此为踩过的坑）。
+- **脚本靶机（插件）**：`FpvQuadPawn::SetScriptedCourse` 解析航路 = 匀速直线 + 横向正弦机动，在 `Tick` 顶强制贴合（绕过飞行/场地/坠毁逻辑）；pos(t)/vel(t) 全程解析 → 同种子逐位可重放。航路参数命令行可调不写死：`-FCTAlt`(默认200m，高于全城建筑保证纯空道) `-FCTCpa`(60m) `-FCTSpeed`(22m/s) `-FCTWeave`(±5m) `-FCTWeaveHz`(0.3Hz)。默认 200m 高空 → 实际横向机动加速度 `A·ω²≈18 m/s²`。
+- **度量（把稀有二值变成每发分级）**：曳光弹全程追踪"弹道 vs 靶机最近接近距离"，各终止路径幂等上报 `[FCX] miss approach=.. range=.. HIT/miss`（`FPV.FC.MissLog=1`，靶场模式默认打开）。45cm 判定球 + 米级航迹误差下命中本就稀少，二值无法区分两法 → 用**最近接近距离分位**为主指标。`tools/fctest_ab.sh` = 双模同种子跑 + 分位统计（可移植 awk，不依赖 gawk）。
+- **A/B 结果（近距交战 range≤300m，n=35 对称，同种子）**：**Mode0（裸真值 pos/vel＝上帝作弊）median 2.0m 优于 Mode1（Kalman+PIP·仅噪声位置）median 3.8m**（mean 2.0 vs 3.7，≤2m 命中球 17 vs 8 发）。
+- **根因（物理，非 bug）**：核对 `FpvTrackCore` Kalman 数学为标准 CV+CWNA 无误。两法**都不建模弹丸飞行期的目标加速度**，各吃 `½·a·TOF²≈2.7m` 残差底（这一项本身就解释了零噪声 Mode0 为何 median≈2m 而非 0）；Mode0 另握**零噪声瞬时速度**，Kalman 在此之上再付 ~1m 测量噪声 + 机动跟踪滞后成本 → 必然略逊。**翻 Mode1 为默认需要 CA/加速度增强 PIP**（本步范围外，已记后续），而非调 σ_a 可得。
+- **结论**：本测台量化坐实了步骤2"保守保持 Mode0 默认、Mode1 可选保留"的决定。**公平口径对照**：两法同吃噪声的对比仍以 UE-free `tools/fire_control_harness` 为准（那里 KF-PIP 五场景全胜）；本引擎内 A/B 是"现实传感器 vs 上帝作弊"的实用性对照，两者结论自洽。
+- **验证**：`FPVWarEditor` `BUILD_EXIT=0`（`-Werror` 0 警）；靶场双模 Fatal=0；shipping 默认路径（无 `-FCTest`）`FCTEST`/`[FCX]`/`[FC]` **全 0**（新代码休眠），`锁定=3 终端=2 演示命中=1`、Fatal/NewTransform/InverseFast/Quat790 全 0（`锁定` 计数与更早基线的差系演示非确定性帧率抖动）。
+- **后续**：① 真翻默认需加速度增强拦截（CA 滤波或 PIP 带 a·t²/8 项）→ 再跑本靶场 A/B；② 可选把靶场航路升级为**有界多圈（定常盘旋）**以密采更多近距样本（现脚本为单程过顶，分析端已 range 过滤）。
