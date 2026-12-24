@@ -37,7 +37,7 @@
 - [x] **P4 防空AI+任务+经济** ✅ 复核通过(2026-12-21)：雷达站LOCK/高炮预测拦截(曳光弹+½gt²抬高+枪口FireOrigin视差修正)/任务循环(库存→FAILED/清目标→COMPLETE→存档→下一任务)/库存经济(补给扣款+credits结算)/伤害类型下沉FPVFlight插件。我亲跑: BUILD=0 HARNESS=0 冒烟A(静止机被锁被射fire×107)/B(自杀:HIT×12,stock 3→0递减,FAILED)/C(+4700→COMPLETE→#1 begin)。注意: **冒烟前必须 rm -rf Saved/SaveGames**(存档会串台, 读档后任务号/库存非初始态)
 - [ ] **P5 写实打磨**（资产换实网 B4→城市布防 B5→山地 B6、音频、性能）🔄 B1✅B2✅B3✅B4✅B5✅B6✅(2026-12-21, 见 ASSET_INTEGRATION.md) 截图管线✅(同日 P5-s) 旋翼loop音✅(a6e7fd3) 内容写实化(P5-b/c/d)✅ Nanite性能✅(r67) 人工试飞手感✅(用户"手感不错")
 - [ ] **P6 拟真座舱/视角**（像真飞机 HUD+攻击相机）🔄 战斗机攻击 HUD(空速/高度/航向带+坡度弧+俯仰梯+飞行路径矢量)✅ WPN 终端变焦攻击相机✅ REC 叠层✅(2026-12-24 r71, N 键切 HUD/V 键切相机) CCIP 地面命中点 pipper✅(r72) **FLIR/红外瞄准模式✅(r73, 复用 MIT `ThermalVision` 插件, I 键, ironbow 截图实锤)** CCIP 重力下垂弹道升级🔄(r74) 余: 航炮漏斗/EEGS、HUD 符号打磨(模式菜单/水线 W/declutter)、调色板 white-hot/black-hot 切换(复用 MIT FLIR 调色板)
-- [ ] **P7 交战/锁定权威态 + HUD 符号 + 战术音频**🔄（Deepwork `combat-hud-audio`，2026-12-24）统一"玩家武器锁定 + 敌方威胁"单一权威状态(`UFpvEngagementSubsystem`)，HUD 锁定分划(捕获进度弧/LOCKED/终端 collapse+TTC)/威胁告警横幅、CC0 战术音频(锁定蜂鸣/RWR 警笛/终端警报)、Kalman 航迹+数据驱动弹药(Pass 2)
+- [ ] **P7 交战/锁定权威态 + HUD 符号 + 战术音频**🔄（Deepwork `combat-hud-audio`，2026-12-24）**Pass1 ✅(r78 `5f87cb5`)** 统一"玩家武器锁定 + 敌方威胁"单一权威状态(`UFpvEngagementSubsystem`)、HUD 锁定分划(捕获进度弧/LOCKED/终端 collapse+TTC)/威胁告警横幅、CC0 战术音频(锁定蜂鸣/RWR 警笛/终端警报 6 委托接通)；**Pass2 ⏳** Kalman 航迹+数据驱动弹药+分层爆炸/发射音+G-meter+目标 leader+人飞眼验动态项
 - [ ] **P8 无人机地面循环：起飞 / 装弹 / 换弹 行为**⏳（用户 2026-12-24 追加待办，**适当时候开发**）：让机体有"真无人机"的地面运转流程——**起飞**解锁序列、**装弹/挂载战斗部**、**换弹**（发射装置弹药筒补给/装填冷却）、**回收**。充分**观察成熟商业/开源软件设计**（详见 `docs/REUSED_OPEN_SOURCE.md` §D4 观察清单：Arma3 后勤再补给、DCS 地勤热/冷舱再装、QGroundControl(Apache-2.0) 预检→解锁→起飞 FSM 等；GPL/专有仅观察自研）。接现有 `LaunchNextAirframe`/库存经济/StateTree/GAS 冷却 GE。
 
 ## 4. 阶段日志
@@ -348,3 +348,12 @@ CCIP 调研建议升级直线射线为**前向积分小重力下垂制导弹道*
 - **高度带趋势导引**：`Vvi×10s` 前瞻，沿带内缘画预测高度竖线+端帽，颜色随爬/降复用既有 `VC`。
 （梯实线上/虚线下、地平线中心缺口此前已实现，本轮不重复。）
 - **验证**: FPVWar 模块增量编译 `Succeeded`；r77（CityBattle）验无回退 + 水线 W 出图（梯非速度门控应显）。**趋势导引 Spd/加速门控（|lenPx|>3U），悬停截图不显**——同 CCIP pipper，动态视觉须 `tools/play.sh` 人飞看空速/高度带绿/琥珀导引线；投影与门控逻辑已编译核对。
+
+### 2026-12-24 — P7 Deepwork `combat-hud-audio` Pass 1：交战/锁定权威态 seam + HUD 消费者 + 战术音频（r78）✅ 提交 `5f87cb5`
+用户令三路线（HUD 视觉拟真 / CC0 音频 / 战斗系统 port）全做、高质量、自定序。Deepwork 走 Pass1=先定"共享权威状态"seam（HUD/音频/战斗三路单一真源），再薄而真接通。
+- **SEAM**（新建 `Engagement/FpvEngagementSubsystem.{h,cpp}`）：`UTickableWorldSubsystem`（每地图=每出击生命期，oracle REDO 定稿，**非** GameInstance）。玩家武器锁定 FSM `None→Acquiring→Locked`（相机前向锥 12°+距离 ≤450m，HoldSec1.0/BreakSec0.6，**不经 viewport**→HUD 关掉仍在跑）；敌方**威胁引用计数**（键=持有者 actor，0→1/→0 边沿）；**终端攻击滞回锁**（进：已锁+接近>5m/s+<120m；退：!锁||远离||>120×1.35）。6 委托 `OnPlayerLockAcquired/Broken`、`OnPlayerTerminalEnter/Exit`、`OnThreatAcquired/Cleared`。
+- **上报点缝入**：雷达 `FpvRadarStation.cpp` 锁/失/站毁→`ReportThreatLock/Clear`；高炮 `FpvAntiAirGun` 加 `bThreatReported` + Tick 顶一处边沿检查（跟踪态判定，对所有 lose 路径鲁棒）。**爆炸组件委托有意暂缓**（爆炸音已内联 Kenney CC0，瞬态组件委托绑不上）。
+- **Lane A HUD→纯消费者**（`FpvWarHud.cpp`）：键定目标改权威 `Eng->GetPlayerTrack()`（原屏面最近，保留 null 兜底）。按状态出符号——**捕获中**=琥珀框+生长进度弧+`LOCKING n%`；**锁定**=红框+菱形+种类/距离/血条+`LOCKED`；**终端**=红快闪(12Hz)+框体收拢+`TERMINAL`+`T-xx.xs` 倒计时；附接近率 `CL +xx m/s` 与 **"▲ THREAT LOCK ▲"** 告警横幅+四角告警框（与战术音频同一事件源）。
+- **Lane B CC0 战术音频通道**（新建 `Engagement/FpvCombatAudioSubsystem.{h,cpp}`）：`UWorldSubsystem`，`Initialize` `AddDynamic` 绑 6 委托→边沿起停三条循环音轨（锁定蜂鸣 0.5s/终端警报 0.35s/RWR 警笛 0.7s，TimerManager 重复定时器 + 边沿即时一响）；惰性 `DoesPackageExist(GetLongPackageName)` 守卫→导入前整路静默零报错、零回归。6 CC0 wav（`ArtSrc/audio_tactical`，逐页核验）导入 `/Game/Audio`；**S_Lock_Beep 源为 218s HQ 预览（多静音）→ 裁 0.30s + 限幅 -4.8dBFS 使可闻**。出处登记 `docs/REUSED_OPEN_SOURCE.md §A1`。
+- **验证**：`FPVWarEditor BUILD_EXIT=0`（seam+雷达/高炮 feed+HUD 消费者+音频子系统，含 UHT 修：`UFUNCTION` 形参须有名）；导入 6/6（`S_Lock_Beep dur=0.30s`）；r78（CityBattle）`rc=124 png=6 pyerr=0 shdrfail=0`，渲染日志实锤 `[AUD] 战术音频通道已接 6 路交战委托` 启动、`该路静音`=0（资产已就位）、无 ensure/crash（仅 `SpecificPlayer` 蓝图 nativize 旧警，r70 起即有非本次）。
+- **遗留（Pass 2 排队）**：① **锁定/终端/趋势/飞行矢量均为动态门控，静态截图不显**→须 `tools/play.sh` 人飞眼验（V 相机/N 攻击 HUD，飞朝目标看 LOCKING 弧→LOCKED→TERMINAL；触发敌雷达/高炮锁→THREAT LOCK 横幅+警笛）；② Lane C Kalman（seashield MIT `sim/tracking.h` 6 态 Joseph-form）并入 `AFpvAntiAirGun` 替 raw-vel lead；③ 数据驱动弹药轻 DataTable 于 `AFpvTracerProjectile`；④ 分层爆炸音 + 发射音接线（`S_Missile_Launch`/`S_Explosion_Deep`/`S_Impact_Metal` 已入库为库音，暂未接）；⑤ G-meter + 目标 heading-leader。详见 `.slim/deepwork/combat-hud-audio/progress.md`（已 gitignore）。
