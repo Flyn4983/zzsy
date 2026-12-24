@@ -117,5 +117,6 @@ private:
 
 	// ---- Pass2·步骤2 航迹传感器层 (commit3): 光电探测 → 带种子噪声位置量测 → 上报 UFpvTrackManager (与开火路径并行) ----
 	FRandomStream DetectionRng;      // 种子化探测噪声 (跨帧可重放; 绝不用全局 FRand → 数字试验场可复现)
+	FRandomStream FireRng;           // 种子化开火散布 (独立流; 同 FCSeed=同散布序列 → 火控可逐位重放)
 	UFpvTrackManager* TrackMgr = nullptr;   // 世界航迹子系统 (BeginPlay 解析一次; 非 UPROPERTY: 世界持有)
 };

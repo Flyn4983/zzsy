@@ -237,6 +237,7 @@ void AFpvAntiAirGun::BeginPlay()
 	EnsureFcCvars();
 	const int32 BaseSeed = GFCSeedCVar ? GFCSeedCVar->GetInt() : 20251224;
 	DetectionRng.Initialize(BaseSeed ^ (int32)(GetUniqueID() * 2654435761u));   // 每炮唯一但确定性
+	FireRng.Initialize(BaseSeed ^ (int32)(GetUniqueID() * 40503u) ^ 0x5A5A5A5A); // 散布独立流, 同种子可重放
 	TrackMgr = GetWorld()->GetSubsystem<UFpvTrackManager>();
 
 	UE_LOG(LogTemp, Display, TEXT("[AAA] gun online @ (%.0f,%.0f) sight=%.0fm protect=%.0fs"),
@@ -451,8 +452,8 @@ void AFpvAntiAirGun::FireBurstTick(float Dt)
 	const bool bUseL = (BurstLeft % 2) == 0;
 	const USceneComponent* Muzzle = bUseL ? MuzzleL : MuzzleR;
 	const FVector MuzzleLoc = Muzzle ? Muzzle->GetComponentLocation() : PitchArm->GetComponentLocation();
-	const float A = FMath::FRandRange(0.f, 2.f * PI);
-	const float R = FMath::Sqrt(FMath::FRand()) * FMath::DegreesToRadians(SpreadDeg);
+	const float A = FireRng.FRand() * 2.f * PI;                                  // 种子流散布 (原全局 FRand → 不可重放)
+	const float R = FMath::Sqrt(FireRng.FRand()) * FMath::DegreesToRadians(SpreadDeg);
 	const FVector Dir = (AimDir + (Perp * FMath::Cos(A) + T2 * FMath::Sin(A)) * FMath::Tan(R)).GetSafeNormal();
 
 	FActorSpawnParameters SP;
