@@ -369,6 +369,55 @@ class ShotPipeline:
                 (7.0, "shot_locked",  lambda: self._shoot("locked")),
                 (9.5, "quit", self._quit),
             ]
+        if os.environ.get("FPV_AUTOENG") == "1":   # 机体自动俯冲(插件 bAutoEngage)→LOCKING/LOCKED/TERMINAL/THREAT, 按态抓帧
+            # 不设 self.forced → 由机体(插件逐帧正对目标)的 FpvCam 当视图; 离屏 sim 比墙钟慢, 故按 [GetEngageBits] 状态触发抓帧, 不靠估时
+            self.ae_state_driven = True
+            self.ae_shot = set()
+            self.tasks = [(1.2, "ae_setup", self._ae_setup), (150.0, "quit", self._quit)]
+
+    def _ae_setup(self):
+        """FPV_AUTOENG 取证记录: 打机体出生位 + 最近目标(应优先雷达), 供与各 [ENG] 时刻/截图对齐。"""
+        import math
+        w, pawn = self._pawn()
+        if not pawn:
+            W("AE 无 pawn"); return
+        anchor = pawn.get_actor_location()
+        got = unreal.GameplayStatics.get_all_actors_of_class(w, unreal.Actor)
+        actors = got[1] if isinstance(got, tuple) else got
+        best = None; best_d = 1e18; radar = None; rd = 1e18
+        for a in actors:
+            try:
+                if a.get_class().get_name() != "FpvTargetActor":
+                    continue
+                kind = ""
+                try:
+                    kind = a.get_editor_property("target_kind").get_name() if a.has_editor_property("target_kind") else ""
+                except Exception:
+                    kind = ""
+                loc = a.get_actor_location()
+            except Exception:
+                continue
+            d = math.dist((anchor.x, anchor.y, anchor.z), (loc.x, loc.y, loc.z))
+            if d < best_d:
+                best_d = d; best = (a.get_actor_label(), kind, d)
+            if kind == "radar" and d < rd:
+                rd = d; radar = (a.get_actor_label(), d)
+        W(f"AE 出生位=({anchor.x/100:.0f},{anchor.y/100:.0f},{anchor.z/100:.0f})m 最近目标={best} 最近雷达={radar}")
+
+    def _ae_probe(self):
+        """FPV_AUTOENG: 每帧读权威交战态位掩码, 每个态首次出现抓一帧 (acquiring/locked/terminal/threat)。"""
+        bits = int(unreal.FpvShotProbe.get_engage_bits())
+        shot = self.ae_shot
+        plan = []
+        if (bits & 1) and "acquiring" not in shot: plan.append("acquiring")
+        if (bits & 2) and "locked"    not in shot: plan.append("locked")
+        if (bits & 4) and "terminal"  not in shot: plan.append("terminal")
+        if (bits & 8) and "threat"    not in shot: plan.append("threat")
+        for name in plan:
+            shot.add(name)
+            W(f"AE 态触发 {name} (bits={bits}) → 抓帧")
+            self._shoot("ae_" + name)
+        self.ae_shot = shot
 
     def _ground_probe(self):
         w, _pawn = self._pawn()
@@ -445,6 +494,12 @@ class ShotPipeline:
             W(f"检测到 {_dt_fmt(jump)} 大跳变(疑似休眠), 时间轴已重新锚定")
         if self.stage_done():
             return
+        # FPV_AUTOENG: 每帧读交战态位掩码按态抓帧 (离屏 sim 慢, 靠状态触发不靠估时)
+        if getattr(self, "ae_state_driven", False):
+            try:
+                self._ae_probe()
+            except Exception:
+                W("ae_probe 异常:\n" + traceback.format_exc())
         # FPV_ENGAGE: 每帧把相机挪到目标侧正对目标 (set self.forced, 下面统一重申)
         if getattr(self, "eng_tgt", None):
             try:

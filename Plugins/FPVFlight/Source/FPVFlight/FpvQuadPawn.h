@@ -111,6 +111,15 @@ public:
 	/** 当前热像调色板索引 0=ironbow / 1=white-hot / 2=black-hot (供 HUD 画标签名; 读 r.ThermalVision.Palette) */
 	int32 GetThermalPalette() const;
 
+	// ---- FPV_AUTO_ENGAGE 演示自动接战 (仅 env 开启时由游戏侧交战子系统每帧喂目标; 日常 bAutoEngage=false 零影响)
+	/** 交战子系统每帧调用: 打开后, 物理步后机体匀速平推至 TgtCmCm(世界 cm), Sim.vel 写成解析速度(真接近率→终端判定),
+	 *  FpvCam 逐帧正对目标(权威 seam 前向锥必满足→LOCKING→LOCKED)。插件只拿一个世界坐标, 不依赖游戏类。 */
+	void SetAutoEngage(bool bOn, const FVector& TgtCmCm, float SpeedMps = 45.f) { bAutoEngage = bOn; if (!TgtCmCm.IsZero()) AutoEngageTgtCm = TgtCmCm; AutoEngageSpeedMps = SpeedMps; }
+	bool IsAutoEngage() const { return bAutoEngage; }
+	bool bAutoEngage = false;                       // 演示自动接战开关
+	FVector AutoEngageTgtCm = FVector::ZeroVector;  // 目标世界坐标 (cm)
+	float AutoEngageSpeedMps = 45.f;                // 演示推进速度 (m/s)
+
 	// ---- OSD 遥测
 	bool bShowSticks = true;
 	bool bCleanView = false;          // O: 录制模式, 无 OSD

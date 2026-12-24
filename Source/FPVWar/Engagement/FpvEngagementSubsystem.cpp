@@ -6,6 +6,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "HAL/PlatformMisc.h"
 
 void UFpvEngagementSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -40,10 +41,41 @@ void UFpvEngagementSubsystem::ReportThreatClear(AActor* Holder)
 }
 
 // ------------------------------------------------------------------------------------------------ 主 Tick
+// FPV_AUTO_ENGAGE 演示: 选一个交战目标喂机体自动平推 (优先雷达站, 逼近中顺带触发敌方 THREAT 锁; 否则最近存活目标)
+static AFpvTargetActor* PickDemoTarget(UWorld* W, const FVector& From)
+{
+	AFpvTargetActor* Radar = nullptr; float RadarD = 1e18f;
+	AFpvTargetActor* Near  = nullptr; float NearD  = 1e18f;
+	for (TActorIterator<AFpvTargetActor> It(W); It; ++It)
+	{
+		AFpvTargetActor* T = *It;
+		if (!T || !T->IsAliveFPV_Implementation()) continue;
+		const float D = static_cast<float>((T->GetLockPoint() - From).Size());
+		if (D < NearD) { NearD = D; Near = T; }
+		if (T->TargetKind == TEXT("radar") && D < RadarD) { RadarD = D; Radar = T; }
+	}
+	return Radar ? Radar : Near;
+}
+
 void UFpvEngagementSubsystem::Tick(float Dt)
 {
 	UWorld* W = GetWorld();
 	if (!W || !W->HasBegunPlay()) return;
+
+	// 0) FPV_AUTO_ENGAGE 演示驱动: 选目标→喂机体自动平推 (相机持靶 + 真速度由插件逐帧写, 权威 seam 照常判 LOCKING/LOCKED/TERMINAL)
+	if (!bAutoDemoResolved) { bAutoDemo = !FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_AUTO_ENGAGE")).IsEmpty(); bAutoDemoResolved = true;
+		if (bAutoDemo) UE_LOG(LogTemp, Display, TEXT("[ENG] ▶ FPV_AUTO_ENGAGE 演示自动接战启用 (朝最近雷达/目标平推)")); }
+	if (bAutoDemo)
+	{
+		if (APawn* P = W->GetFirstPlayerController() ? W->GetFirstPlayerController()->GetPawn() : nullptr)
+			if (AFpvQuadPawn* Q = Cast<AFpvQuadPawn>(P))
+			{
+				// 飞"当前已锁定/捕获"的目标 → 与终端接近率同源(否则相机锥里更近的别的目标被锁, 机体却朝别处飞→closing≈0→终端永不触发)
+				AFpvTargetActor* T = GetPlayerTrack();
+				if (!T) T = PickDemoTarget(W, Q->GetActorLocation());   // 尚未入锁: 朝最近雷达/目标推进以进锥进距
+				if (T) Q->SetAutoEngage(true, T->GetLockPoint());
+			}
+	}
 
 	// 1) 玩家武器锁定: 相机前向 + 距离选最近-in-锥目标 (无 viewport)
 	AFpvTargetActor* Best = nullptr;

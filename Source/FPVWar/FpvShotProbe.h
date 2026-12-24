@@ -20,4 +20,8 @@ public:
 	/** 地图名 (UWorld::GetMapName 未反射, python 分支要用) */
 	UFUNCTION(BlueprintCallable, Category = "FPV|ShotProbe")
 	static FString GetGameMapName();
+
+	/** 交战态位掩码 (供无头出图按态精确抓帧): bit0=捕获中 bit1=锁定 bit2=终端攻击 bit3=威胁告警 */
+	UFUNCTION(BlueprintCallable, Category = "FPV|ShotProbe")
+	static int32 GetEngageBits();
 };

@@ -65,6 +65,9 @@ private:
 	float LostTimer = 0.f;          // 候选丢失累计 (容差)
 	bool  bTerminal = false;        // 终端攻击滞回态
 
+	bool  bAutoDemo = false;        // FPV_AUTO_ENGAGE: 演示自动接战驱动开 (env 首帧解析一次)
+	bool  bAutoDemoResolved = false;
+
 	TSet<TWeakObjectPtr<AActor>> ThreatHolders;
 
 	/** 相机前向锥内、范围内、活的目标 → 最近最居中者 (打分=距离/cos角); 无则 null */

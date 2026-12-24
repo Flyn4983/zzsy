@@ -366,3 +366,12 @@ CCIP 调研建议升级直线射线为**前向积分小重力下垂制导弹道*
 - **手感发现（待用户定夺）**：锁定要 相机前向锥 12° + 相机 `CamUptiltDeg=25°` 上仰 + 保持 1.0s，对地攻击须俯冲压杆把目标压进窄锥 1s——**对新手偏苛刻，疑为用户"锁不上"的另一主因**；候选放宽：加锥半角/减上仰/缩 HoldSec（属手感调参，交用户判断）。
 - **验证**：`FPVWarEditor BUILD_EXIT=0`（仅 seam.cpp + capture_shots.py，无插件改动）；`FPV_ENGAGE` 离屏跑 `EXIT=124`（timeout 正常）出 2 png、`pyerr=0`、无 crash。
 - **下一步（终端/威胁带声演示分叉，待用户选）**：①A 我做 env 门控 `FPV_AUTO_ENGAGE` C++ 自动俯冲（脚本化 `Sim.pos/vel` 撞最近目标，复用 TestPin 先例；相机持靶），窗口模式跑→LOCK/TERMINAL/THREAT 三态 HUD+**音频可闻**+截图；②B 用户自飞（终端已修，放宽锥后更易）；③C 先放宽锁定手感再演示。
+
+### 2026-12-24 — P7 `FPV_AUTO_ENGAGE` 自动接战演示 + 按态抓帧取证（r80）✅
+用户 2026-12-24 令"你自己操作演示一遍供我判断"→ 走 **A 路线**（不逐条请示）：env 门控 C++ 自动驾驶全程飞完 LOCKING→LOCKED→TERMINAL→THREAT，无手操，先无头出图取证、再窗口带声实机。
+- **插件侧自动接战**（`FpvQuadPawn.{h,cpp}` 新增 `SetAutoEngage(bool,FVector,SpeedMps)` + `bAutoEngage`/`AutoEngageTgtCm`/`AutoEngageSpeedMps`）：复用 `bTestPin` 物理步后脚本化覆盖先例——`bAutoEngage` 时物理步后把机体匀速平推到目标（>1.5m 才推进，到点停留终端/坠毁判定），`Sim.vel` 写成**解析速度**（真接近率→权威 seam 终端判定，正是 r79 修好那条），并 `UpdateCameras` 后逐帧 `FpvCam->SetWorldRotation(正对目标)`（seam 读此视图算前向锥→LOCK 必满足）。**插件只拿一个世界坐标，不依赖游戏模块类**（插件不能引 `AFpvTargetActor`）。`bAutoEngage=false`（日常）零影响。
+- **seam 侧驱动**（`FpvEngagementSubsystem.cpp`）：`FPV_AUTO_ENGAGE` env 首帧解析一次 → 每帧喂机体目标；**关键修正**：优先飞 `GetPlayerTrack()`（seam 当前已锁/捕获目标），无锁才 `PickDemoTarget`（优先雷达站,使途中触发敌 THREAT）。**根因**：run2 里机体朝雷达飞、但相机锥里更近的 armor 被 seam 锁定→接近率按 armor 算(≈0)→终端永不触发；飞"已锁目标"使飞行目标与终端接近率同源。
+- **按态抓帧遥测**（`FpvShotProbe.{h,cpp}` 新增 `GetEngageBits()`：bit0 捕获/bit1 锁定/bit2 终端/bit3 威胁）：离屏 sim 比墙钟慢 ~11×，估时抓帧抓不准→改 `tools/capture_shots.py` `FPV_AUTOENG=1` 每帧读位掩码、**每个态首次出现抓一帧**（`_ae_probe`），时序无关。
+- **r80 取证（CityBattle，3 次离屏迭代收敛）**：`EXIT=124`（timeout 正常），`[ENG]` 日志实锤全链——`捕获中… 候选 armor`→`LOCK ✓ 锁定 armor`→**`TERMINAL 终端攻击! 接近 45m/s 距离 119m`**（r79 修复在真物理下可达）→`退出终端`→`⚠ THREAT 我被 FpvRadarStation_0 锁定 → 告警`。`[SHOT] AE 态触发 acquiring/locked/terminal/threat` 四态各抓帧。`_ae_montage.png` 人眼确认 HUD 符号：ACQUIRING=`LOCKING 8%`+琥珀框弧+IMP；LOCKED=`R 388m LOCKED`+红框菱形+`CL +45m/s`；TERMINAL=`118m TERMINAL`+收拢红框+绿虚线引导+**`T-2.6s`** 倒计时；THREAT=告警横幅（该帧机体已撞入几何故偏暗）。
+- **验证**：`FPVWarEditor BUILD_EXIT=0`（插件 + seam + probe 增量，含 `-Werror`）；`py_compile` OK；三离屏跑 `pyerr=0`、无 crash。
+- **下一步**：窗口模式（`tools/play.sh CityBattle` + `FPV_AUTO_ENGAGE=1`）实机带声演示——离屏 `-RenderOffscreen` 无音频设备故无声，窗口 -game 才有可闻锁定蜂鸣/终端警报/RWR 警笛；待启动给用户看+听。

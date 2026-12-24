@@ -739,7 +739,31 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 		Sim.pos = FromUe(Loc);
 		Sim.vel = V3(0.0, 0.0, 1.5 * FMath::Cos(TestPinClock * 1.5));   // bob 解析导数 (m/s)
 	}
+	// FPV_AUTO_ENGAGE 演示自动接战: 物理步后把机体匀速平推到目标 (同 TestPin 先例), Sim.vel 写成解析速度
+	// (真接近率→权威 seam 终端判定), 相机在下方 UpdateCameras 后再逐帧正对目标(锁锥必满足→LOCKING→LOCKED)。
+	if (bAutoEngage && !bQuadDestroyed && !Sim.crashed)
+	{
+		const FVector Here = ToUe(Sim.pos);
+		FVector Dir = AutoEngageTgtCm - Here;
+		const float Dist = static_cast<float>(Dir.Size());
+		if (Dist > 150.f)   // >1.5m 才推进 (到点附近停, 留给终端判定/坠毁)
+		{
+			Dir /= Dist;
+			const FVector Next = Here + Dir * (static_cast<double>(AutoEngageSpeedMps) * 100.0 * Dt);   // cm
+			SetActorLocation(Next);
+			Sim.pos = FromUe(Next);
+			const V3 DirS = FromUeDir(Dir);
+			Sim.vel = V3(DirS.x * AutoEngageSpeedMps, DirS.y * AutoEngageSpeedMps, DirS.z * AutoEngageSpeedMps);   // 解析速度 (m/s)
+		}
+		else { Sim.vel = V3(); }
+		Sim.armed = true;   // 演示需解锁态 (HUD/OSD 正常, 速度由上面直接写)
+	}
 	UpdateCameras(Dt);
+	if (bAutoEngage && FpvCam && !bQuadDestroyed)   // 相机逐帧正对目标 (权威 seam 读此视图算前向锥/锁定)
+	{
+		FVector Aim = AutoEngageTgtCm - FpvCam->GetComponentLocation();
+		if (!Aim.IsNearlyZero()) FpvCam->SetWorldRotation(Aim.Rotation());
+	}
 }
 
 void AFpvQuadPawn::ApplyPose()
