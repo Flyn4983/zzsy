@@ -62,6 +62,28 @@ eal.save_asset(ASPH)
 asphalt = eal.load_asset(ASPH)
 W(f"[ROAD] M_Asphalt 建成 {asphalt is not None}")
 
+# ---- 标线材质 M_RoadMark (幂等, 乳白实线) ----
+MARK = f"{PKG}/M_RoadMark"
+if eal.does_asset_exist(MARK):
+    eal.delete_asset(MARK)
+mmat = ats.create_asset("M_RoadMark", PKG, unreal.Material, unreal.MaterialFactoryNew())
+try:
+    cbase = mel.create_material_expression(mmat, unreal.MaterialExpressionConstant3Vector, -400, 0)
+    cbase.set_editor_property("constant", unreal.LinearColor(0.82, 0.80, 0.66, 1.0))
+    mel.connect_material_property(cbase, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    crgh = mel.create_material_expression(mmat, unreal.MaterialExpressionConstant, -400, 200)
+    crgh.set_editor_property("r", 0.5)
+    mel.connect_material_property(crgh, "", unreal.MaterialProperty.MP_ROUGHNESS)
+except Exception as e:
+    W(f"[ROAD] 标线材质节点失败 {e}")
+try:
+    mel.recompile_material(mmat)
+except Exception:
+    pass
+eal.save_asset(MARK)
+mark = eal.load_asset(MARK)
+W(f"[ROAD] M_RoadMark 建成 {mark is not None}")
+
 # ---- 城市 ----
 if not unreal.EditorLoadingAndSavingUtils.load_map(MAP):
     E(f"[ROAD] load_map 失败 {MAP}")
@@ -133,9 +155,10 @@ def runs_along(fixed, lo, hi, horizontal):
     return out
 
 
-def spawn_plane(label, cx, cy, z, length, width, mat):
+def spawn_plane(label, cx, cy, z, length, width, mat, yaw=0.0):
     # spawn_actor_from_object 只收 AActor 类对象, Plane 是 StaticMesh → 返回 None (静默)
-    act = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(cx, cy, z), unreal.Rotator(0, 0, 0))
+    # yaw=0 长轴沿 X (H 路); yaw=90 长轴沿 Y (V 路, 旧版漏转致竖直路横铺)
+    act = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(cx, cy, z), unreal.Rotator(roll=0, pitch=0, yaw=yaw))
     if not act:
         return None
     act.set_actor_label(label)
@@ -149,15 +172,23 @@ def spawn_plane(label, cx, cy, z, length, width, mat):
     return act
 
 
-def spawn_road(label, cx, cy, length):
-    if not spawn_plane(label, cx, cy, 3.0, length, ROAD_W, asphalt):
+def spawn_road(label, cx, cy, length, horizontal=True):
+    yaw = 0.0 if horizontal else 90.0
+    if not spawn_plane(label, cx, cy, 3.0, length, ROAD_W, asphalt, yaw):
         return False
-    # 人行道: 路两侧各 2.5m 浅色水泥条 (z=2cm 低于路面 1cm, 防 z-fight)
     sidewalk = eal.load_asset("/Game/Art/PBR/M_Ground_Urban")
     if sidewalk:
+        off = ROAD_W * 0.5 + 250.0 * 0.5
         for sgn in (-1.0, 1.0):
-            off = ROAD_W * 0.5 + 250.0 * 0.5
-            spawn_plane(f"{label}_SW{sgn > 0 and 'P' or 'N'}", cx, cy + sgn * off, 2.0, length, 250.0, sidewalk)
+            tag = f"{label}_SW{sgn > 0 and 'P' or 'N'}"
+            # 人行道在路两侧 = 垂直于长轴方向; H 沿 Y 偏, V 沿 X 偏
+            if horizontal:
+                spawn_plane(tag, cx, cy + sgn * off, 2.0, length, 250.0, sidewalk, 0.0)
+            else:
+                spawn_plane(tag, cx + sgn * off, cy, 2.0, length, 250.0, sidewalk, 90.0)
+    if mark:
+        # 中央实线 (乳白, 18cm, 略短于路面避免插进路口)
+        spawn_plane(f"{label}_MK", cx, cy, 4.0, length * 0.9, 18.0, mark, yaw)
     return True
 
 
@@ -166,14 +197,14 @@ y = Y0
 yi = 0
 while y <= Y1:
     for a0, a1 in runs_along(y, X0, X1, True):
-        if spawn_road(f"Road_H{yi}_{int(a0)}", (a0 + a1) / 2, y, a1 - a0):
+        if spawn_road(f"Road_H{yi}_{int(a0)}", (a0 + a1) / 2, y, a1 - a0, True):
             n += 1
     y += SPACING; yi += 1
 x = X0
 xi = 0
 while x <= X1:
     for a0, a1 in runs_along(x, Y0, Y1, False):
-        if spawn_road(f"Road_V{xi}_{int(a0)}", x, (a0 + a1) / 2, a1 - a0):
+        if spawn_road(f"Road_V{xi}_{int(a0)}", x, (a0 + a1) / 2, a1 - a0, False):
             n += 1
     x += SPACING; xi += 1
 W(f"[ROAD] 生成路段 {n}")

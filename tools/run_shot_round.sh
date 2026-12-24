@@ -13,8 +13,25 @@ WORK=/tmp/opencode; SHOTS="$WORK/shots"; STATUS="$WORK/run_r${ROUND}.status"
 mkdir -p "$WORK" "$SHOTS" "$SHOTS/prev"
 log(){ echo "$(date +%H:%M:%S) $*" >> "$STATUS"; }
 log "START r${ROUND}(${TAG})"
-bash ~/llm-deployment/scripts/manage.sh stop qwen38 >>"$STATUS" 2>&1 || true
-sleep 5; log "qwen38_stopped"
+# 显存自适应: UE 离屏渲染实测仅需 ~3.5GB, 空余够(默认≥7GB)就不关 qwen, 不够才腾显存。
+# 可用 FPV_KEEP_GPU=1 强制不关 / FPV_FORCE_STOP=1 强制关。
+NEED_MB="${FPV_GPU_NEED_MB:-7000}"
+FREE_MB=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | head -1)
+FREE_MB="${FREE_MB:-0}"
+STOPPED=1
+if [ "${FPV_KEEP_GPU:-0}" = "1" ]; then
+  STOPPED=0; log "keep_qwen38 (FPV_KEEP_GPU=1, free=${FREE_MB}MB)"
+elif [ "${FPV_FORCE_STOP:-0}" = "1" ]; then
+  log "stop_qwen38 (FPV_FORCE_STOP=1)"
+elif [ "$FREE_MB" -ge "$NEED_MB" ]; then
+  STOPPED=0; log "keep_qwen38 (free=${FREE_MB}MB >= ${NEED_MB}MB, 不关模型)"
+else
+  log "stop_qwen38 (free=${FREE_MB}MB < ${NEED_MB}MB, 腾显存)"
+fi
+if [ "$STOPPED" = "1" ]; then
+  bash ~/llm-deployment/scripts/manage.sh stop qwen38 >>"$STATUS" 2>&1 || true
+  sleep 5; log "qwen38_stopped"
+fi
 for MAP in $MAPS; do
   mkdir -p "$SHOTS/prev/r${ROUND}"
   mv "$SHOTS"/${MAP}_*.png "$SHOTS/prev/r${ROUND}/" 2>/dev/null || true
@@ -30,5 +47,9 @@ for MAP in $MAPS; do
   log "$MAP rc=$RC png=$PNG pyerr=$PYERR shdrfail=$SHDR"
 done
 rm -rf "$PROJ/Saved/SaveGames"
-bash ~/llm-deployment/scripts/manage.sh start qwen38 >>"$STATUS" 2>&1 || true
+if [ "$STOPPED" = "1" ]; then
+  bash ~/llm-deployment/scripts/manage.sh start qwen38 >>"$STATUS" 2>&1 || true
+else
+  log "qwen38 未关, 无需拉起"
+fi
 log "ALL_DONE"
