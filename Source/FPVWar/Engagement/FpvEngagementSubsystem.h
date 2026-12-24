@@ -9,10 +9,15 @@
 #include "FpvEngagementSubsystem.generated.h"
 
 class AFpvTargetActor;
+class IConsoleVariable;
 
 /** 玩家武器锁定状态 */
 UENUM(BlueprintType)
 enum class EFpvLockState : uint8 { None = 0, Acquiring = 1, Locked = 2 };
+
+/** 锁定手感预设档 (不写死; 供 GUI 下拉菜单选择, 控制台 FPV.LockProfile 0/1/2 等价)。数值见 ApplyLockProfile() */
+UENUM(BlueprintType)
+enum class EFpvLockProfile : uint8 { Relaxed = 0, Normal = 1, Tactical = 2 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnFpvPlayerLock,  class AFpvTargetActor*, Target);   // →Locked (锁成立, 带目标)
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnFpvPlayerUnlock);                                           // Locked→None (断裂)
@@ -50,6 +55,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Engagement") float TerminalExitMargin = 1.35f;      // 退出滞回 (距离 > 进×此值 退)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Engagement") float TerminalClosingMps = 5.f;        // 进终端接近速度下限 (deadband)
 
+	// ---- 锁定手感预设 (下拉可选项, 见 §PROJECT_STATE 复用/设计说明; 改此值或调 SetLockProfile 均即时生效) ----
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Engagement", Meta = (DisplayName = "Lock Profile")) EFpvLockProfile LockProfile = EFpvLockProfile::Relaxed;
+
+	/** GUI 下拉直接绑: 切换锁定手感预设 (Relaxed/Normal/Tactical), 立即写锥角/捕获时长。控制台等价: FPV.LockProfile 0|1|2 */
+	UFUNCTION(BlueprintCallable, Category = "FPV|Engagement")
+	void SetLockProfile(EFpvLockProfile P);
+
+	/** 当前预设的显示名 (供 GUI 下拉回显): "宽松 Relaxed" / "标准 Normal" / "战术 Tactical" */
+	UFUNCTION(BlueprintPure, Category = "FPV|Engagement")
+	FString GetLockProfileDisplayName() const;
+
 	// ---- 事件 (BlueprintAssignable, 供音频管理器/蓝图订阅) ----
 	UPROPERTY(BlueprintAssignable, Category = "FPV|Engagement") FOnFpvPlayerLock   OnPlayerLockAcquired;
 	UPROPERTY(BlueprintAssignable, Category = "FPV|Engagement") FOnFpvPlayerUnlock  OnPlayerLockBroken;
@@ -67,8 +83,13 @@ private:
 
 	bool  bAutoDemo = false;        // FPV_AUTO_ENGAGE: 演示自动接战驱动开 (env 首帧解析一次)
 	bool  bAutoDemoResolved = false;
+	TWeakObjectPtr<AFpvTargetActor> DemoTarget;   // 演示黏性单目标 (每出击锁一个, 不中途换靶→消除 180° 翻转失控螺旋)
+	IConsoleVariable* CVarLockProfile = nullptr;  // FPV.LockProfile (与 GUI 下拉同步)
 
 	TSet<TWeakObjectPtr<AActor>> ThreatHolders;
+
+	/** 按 LockProfile 写 LockConeHalfDeg/LockHoldSec/LockBreakSec (Relaxed/Normal/Tactical) */
+	void ApplyLockProfile();
 
 	/** 相机前向锥内、范围内、活的目标 → 最近最居中者 (打分=距离/cos角); 无则 null */
 	AFpvTargetActor* SelectBest(const FVector& CamLoc, const FVector& CamFwd) const;

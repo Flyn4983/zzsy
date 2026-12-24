@@ -112,12 +112,14 @@ public:
 	int32 GetThermalPalette() const;
 
 	// ---- FPV_AUTO_ENGAGE 演示自动接战 (仅 env 开启时由游戏侧交战子系统每帧喂目标; 日常 bAutoEngage=false 零影响)
-	/** 交战子系统每帧调用: 打开后, 物理步后机体匀速平推至 TgtCmCm(世界 cm), Sim.vel 写成解析速度(真接近率→终端判定),
-	 *  FpvCam 逐帧正对目标(权威 seam 前向锥必满足→LOCKING→LOCKED)。插件只拿一个世界坐标, 不依赖游戏类。 */
-	void SetAutoEngage(bool bOn, const FVector& TgtCmCm, float SpeedMps = 45.f) { bAutoEngage = bOn; if (!TgtCmCm.IsZero()) AutoEngageTgtCm = TgtCmCm; AutoEngageSpeedMps = SpeedMps; }
+	/** 交战子系统每帧调用: 打开后, 物理步后机体匀速平推至 FlyTo(世界 cm; 省略则=Aim), 相机(FpvCam)始终正对 Aim,
+	 *  Sim.vel 写成解析速度(真接近率→终端判定)。分离 FlyTo/Aim 是为做"高空接近走廊"(Aim 在锥内必满足锁, FlyTo 抬高避开建筑)。
+	 *  插件只拿世界坐标, 不依赖游戏类。 */
+	void SetAutoEngage(bool bOn, const FVector& AimCm, float SpeedMps = 45.f, const FVector& FlyToCm = FVector::ZeroVector) { bAutoEngage = bOn; if (!AimCm.IsZero()) AutoEngageTgtCm = AimCm; if (!FlyToCm.IsZero()) AutoEngageFlyToCm = FlyToCm; AutoEngageSpeedMps = SpeedMps; }
 	bool IsAutoEngage() const { return bAutoEngage; }
 	bool bAutoEngage = false;                       // 演示自动接战开关
-	FVector AutoEngageTgtCm = FVector::ZeroVector;  // 目标世界坐标 (cm)
+	FVector AutoEngageTgtCm = FVector::ZeroVector;  // 相机瞄准点 (真实靶, 世界 cm)
+	FVector AutoEngageFlyToCm = FVector::ZeroVector; // 机体推进点 (可为抬高走廊; 零→用瞄准点)
 	float AutoEngageSpeedMps = 45.f;                // 演示推进速度 (m/s)
 
 	// ---- OSD 遥测

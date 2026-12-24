@@ -375,3 +375,12 @@ CCIP 调研建议升级直线射线为**前向积分小重力下垂制导弹道*
 - **r80 取证（CityBattle，3 次离屏迭代收敛）**：`EXIT=124`（timeout 正常），`[ENG]` 日志实锤全链——`捕获中… 候选 armor`→`LOCK ✓ 锁定 armor`→**`TERMINAL 终端攻击! 接近 45m/s 距离 119m`**（r79 修复在真物理下可达）→`退出终端`→`⚠ THREAT 我被 FpvRadarStation_0 锁定 → 告警`。`[SHOT] AE 态触发 acquiring/locked/terminal/threat` 四态各抓帧。`_ae_montage.png` 人眼确认 HUD 符号：ACQUIRING=`LOCKING 8%`+琥珀框弧+IMP；LOCKED=`R 388m LOCKED`+红框菱形+`CL +45m/s`；TERMINAL=`118m TERMINAL`+收拢红框+绿虚线引导+**`T-2.6s`** 倒计时；THREAT=告警横幅（该帧机体已撞入几何故偏暗）。
 - **验证**：`FPVWarEditor BUILD_EXIT=0`（插件 + seam + probe 增量，含 `-Werror`）；`py_compile` OK；三离屏跑 `pyerr=0`、无 crash。
 - **下一步**：窗口模式（`tools/play.sh CityBattle` + `FPV_AUTO_ENGAGE=1`）实机带声演示——离屏 `-RenderOffscreen` 无音频设备故无声，窗口 -game 才有可闻锁定蜂鸣/终端警报/RWR 警笛；待启动给用户看+听。
+
+### 2026-12-24 — P7 自动演示三大观感 bug 修复 + 锁定手感"预设档"(GUI 下拉可选项)（r81）
+用户窗口实机反馈：①穿墙而过、②偶尔整体失控螺旋、⑤终端撞后卡住——根因全在**我的脚本化自动驾驶**（非游戏本体）：机体 `NoCollision`（撞毁靠每帧 overlap 球判定），而自动驾驶用 `SetActorLocation` 瞬移→**穿墙**；每帧重选靶致机体/相机 **180° 反复翻转**→**失控螺旋观感**；到靶 <1.5m 置 `Sim.vel=0` 悬停且永不复位→**卡住**。另 ③要求"别写死、做成下拉可选项"、④手动锁定还没体感。
+- **黏性单目标**（seam `DemoTarget` 弱引用）：一出击只咬一个靶，不中途换靶→消除翻转螺旋。
+- **高空接近走廊**（插件 `SetAutoEngage(bOn, Aim, Speed, FlyTo)` 分离推进点/瞄准点）：水平 >130m 时 FlyTo 抬到目标上空 55m，末段自动下俯——**相机始终正对真实靶**(Aim 在 12°锥内必满足锁)，机体走抬高路径**避开贴地撞/穿建筑**。
+- **干净命中→复位循环**：3D 距离 <28m 时于目标处起一个**非破坏殉爆特效**（`UFpvDetonationComponent` MaxDamage=0，靶留场可反复演示）+ `ResetToStart()` 回出生点→下一出击。**不再穿进建筑、不再悬停卡死、无残骸螺旋**，循环清爽可反复看。
+- **锁定手感预设档 `EFpvLockProfile`（不写死，§A 设计原则"数据非代码"延伸→GUI 下拉）**：`Relaxed(锥30°/捕获0.45s)｜Normal(16°/0.8s)｜Tactical(10°/1.3s)`，集中 `ApplyLockProfile()` 一处数值；暴露 **`UFUNCTION BlueprintCallable SetLockProfile(EFpvLockProfile)` + `BlueprintPure GetLockProfileDisplayName()`**（蓝图/GM UI 下拉直绑 enum）+ 控制台 `FPV.LockProfile 0|1|2`（Tick 轮询同步，UE5.9 已无 `RegisterConsoleVariableFDelegate`→改普通 int CVar 轮询）。**默认 Relaxed**→手动飞（不带 `FPV_AUTO_ENGAGE` 跑 `tools/play.sh`）即可体感锁定，纠正此前"太苛刻锁不上"。
+- **验证**：`FPVWarEditor BUILD_EXIT=0`（插件+seam+UHT 新枚举/UFUNCTION，`-Werror`）；离屏 `FPV_AUTOENG` 复跑四态抓帧仍全 + `💥 演示命中 …→ 复位` 循环多次（证不再卡死）。
+- **③"下拉可选项"落地范围（后续 GUI 统一封装）**：锁定手感档、热像调色板（已有 `r.ThermalVision.Palette`/P 键）、战术音轨选择、终端接近速度档——均按"参数化 + 预设名/下拉"组织，待做设置面板时归拢为 `ComboBox`。

@@ -744,7 +744,9 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 	if (bAutoEngage && !bQuadDestroyed && !Sim.crashed)
 	{
 		const FVector Here = ToUe(Sim.pos);
-		FVector Dir = AutoEngageTgtCm - Here;
+		// 推进到 FlyTo (零则回退瞄准点): seam 可用抬高 FlyTo 做高空接近走廊避开建筑; 相机始终另瞄真实靶(见下方 FpvCam 块)
+		const FVector FlyTo = AutoEngageFlyToCm.IsZero() ? AutoEngageTgtCm : AutoEngageFlyToCm;
+		FVector Dir = FlyTo - Here;
 		const float Dist = static_cast<float>(Dir.Size());   // cm
 		// 距离自适应速度: >120m 巡航(快接近), ≤120m 降到 ~11m/s 使终端 HUD + T- 倒计时多停留(~11s)便于观察,
 		// 且撞毁瞬间不突兀; 终端判定需接近率>5m/s, 11>5 仍满足。

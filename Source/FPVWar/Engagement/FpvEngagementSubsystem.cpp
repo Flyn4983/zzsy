@@ -1,12 +1,14 @@
 // FPV War — P7 交战/锁定权威状态实现. 见头文件设计说明.
 #include "FpvEngagementSubsystem.h"
 #include "../Combat/FpvTargetActor.h"
+#include "../Combat/FpvDetonationComponent.h"
 #include "FpvQuadPawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/PlatformMisc.h"
+#include "HAL/IConsoleManager.h"
 
 void UFpvEngagementSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -17,6 +19,44 @@ void UFpvEngagementSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	LostTimer = 0.f;
 	bTerminal = false;
 	ThreatHolders.Empty();
+
+	ApplyLockProfile();   // 默认 Relaxed (手动飞时锁定易上手, 不再苛刻)
+	// 控制台开关 (与 GUI 下拉等价): FPV.LockProfile 0=宽松 1=标准 2=战术。FindConsoleVariable 防跨 world 重复注册
+	CVarLockProfile = IConsoleManager::Get().FindConsoleVariable(TEXT("FPV.LockProfile"));
+	if (!CVarLockProfile)
+		CVarLockProfile = IConsoleManager::Get().RegisterConsoleVariable(TEXT("FPV.LockProfile"), (int32)LockProfile,
+			TEXT("FPV 锁定手感预设 0=宽松 Relaxed 1=标准 Normal 2=战术 Tactical (GUI 下拉可选项)"));
+	// 初次以 CVar 现值为准 (支持 -FPV.LockProfile=2 启动参数)
+	SetLockProfile(static_cast<EFpvLockProfile>(FMath::Clamp(CVarLockProfile->GetInt(), 0, 2)));
+}
+
+// ---- 锁定手感预设: 集中一处数值, 不写死在判定逻辑里 (GUI 下拉/GM 面板可切) ----
+void UFpvEngagementSubsystem::ApplyLockProfile()
+{
+	switch (LockProfile)
+	{
+	case EFpvLockProfile::Relaxed:  LockConeHalfDeg = 30.f; LockHoldSec = 0.45f; LockBreakSec = 0.9f; break; // 易锁: 新手/演示/手动体感
+	case EFpvLockProfile::Tactical: LockConeHalfDeg = 10.f; LockHoldSec = 1.30f; LockBreakSec = 0.5f; break; // 难锁: 老手
+	default:                        LockConeHalfDeg = 16.f; LockHoldSec = 0.80f; LockBreakSec = 0.6f; break; // Normal
+	}
+}
+
+void UFpvEngagementSubsystem::SetLockProfile(EFpvLockProfile P)
+{
+	LockProfile = P;
+	ApplyLockProfile();
+	if (CVarLockProfile) CVarLockProfile->Set((int32)LockProfile, ECVF_SetByCode);   // 与 GUI/控制台同步
+	UE_LOG(LogTemp, Display, TEXT("[ENG] 锁定手感预设 → %s (锥 %.0f° 捕获 %.2fs)"), *GetLockProfileDisplayName(), LockConeHalfDeg, LockHoldSec);
+}
+
+FString UFpvEngagementSubsystem::GetLockProfileDisplayName() const
+{
+	switch (LockProfile)
+	{
+	case EFpvLockProfile::Relaxed:  return TEXT("宽松 Relaxed");
+	case EFpvLockProfile::Tactical: return TEXT("战术 Tactical");
+	default:                        return TEXT("标准 Normal");
+	}
 }
 
 TStatId UFpvEngagementSubsystem::GetStatId() const
@@ -62,6 +102,13 @@ void UFpvEngagementSubsystem::Tick(float Dt)
 	UWorld* W = GetWorld();
 	if (!W || !W->HasBegunPlay()) return;
 
+	// 0a) 锁定手感预设控制台/下拉同步 (FPV.LockProfile 改变即切)
+	if (CVarLockProfile)
+	{
+		const EFpvLockProfile P = static_cast<EFpvLockProfile>(FMath::Clamp(CVarLockProfile->GetInt(), 0, 2));
+		if (P != LockProfile) SetLockProfile(P);
+	}
+
 	// 0) FPV_AUTO_ENGAGE 演示驱动: 选目标→喂机体自动平推 (相机持靶 + 真速度由插件逐帧写, 权威 seam 照常判 LOCKING/LOCKED/TERMINAL)
 	if (!bAutoDemoResolved) { bAutoDemo = !FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_AUTO_ENGAGE")).IsEmpty(); bAutoDemoResolved = true;
 		if (bAutoDemo) UE_LOG(LogTemp, Display, TEXT("[ENG] ▶ FPV_AUTO_ENGAGE 演示自动接战启用 (朝最近雷达/目标平推)")); }
@@ -70,10 +117,35 @@ void UFpvEngagementSubsystem::Tick(float Dt)
 		if (APawn* P = W->GetFirstPlayerController() ? W->GetFirstPlayerController()->GetPawn() : nullptr)
 			if (AFpvQuadPawn* Q = Cast<AFpvQuadPawn>(P))
 			{
-				// 飞"当前已锁定/捕获"的目标 → 与终端接近率同源(否则相机锥里更近的别的目标被锁, 机体却朝别处飞→closing≈0→终端永不触发)
-				AFpvTargetActor* T = GetPlayerTrack();
-				if (!T) T = PickDemoTarget(W, Q->GetActorLocation());   // 尚未入锁: 朝最近雷达/目标推进以进锥进距
-				if (T) Q->SetAutoEngage(true, T->GetLockPoint());
+				// 黏性单目标: 一出击只咬一个靶, 不中途换靶 → 消除相机/机体 180° 反复翻转的"失控螺旋"观感
+				if (!DemoTarget.IsValid()) DemoTarget = PickDemoTarget(W, Q->GetActorLocation());
+				if (AFpvTargetActor* T = DemoTarget.Get())
+				{
+					const FVector Aim = T->GetLockPoint();
+					const FVector Here = Q->GetActorLocation();
+					const float D3 = static_cast<float>((Aim - Here).Size());
+					const float Dxy = static_cast<float>(FVector(Aim.X - Here.X, Aim.Y - Here.Y, 0.f).Size());
+					if (D3 < 2800.f)   // ~28m 干净"命中": 非破坏殉爆特效 + 复位→下一出击 (避免 NoCollision 穿墙 + 到点悬停卡死)
+					{
+						if (UFpvDetonationComponent* FX = NewObject<UFpvDetonationComponent>(Q))
+						{
+							FX->DamageRadiusCm = 500.f; FX->MaxDamage = 0.f;   // 纯特效, 靶留场可循环演示
+							FX->RegisterComponent();
+							FX->TriggerDetonation(Aim, Q);
+							FX->DestroyComponent();
+						}
+						UE_LOG(LogTemp, Display, TEXT("[ENG] 💥 演示命中 %s → 复位下一出击"), *T->TargetKind.ToString());
+						Q->ResetToStart();
+						DemoTarget.Reset();
+					}
+					else
+					{
+						// 高空接近走廊: 水平 >130m 先飞目标上空 55m, 末段自动下俯→避开贴地撞/穿建筑(机体无碰撞体会穿墙)
+						FVector FlyTo = Aim;
+						if (Dxy > 13000.f) FlyTo.Z = Aim.Z + 5500.f;
+						Q->SetAutoEngage(true, Aim, 45.f, FlyTo);
+					}
+				}
 			}
 	}
 
