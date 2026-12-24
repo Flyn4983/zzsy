@@ -1,6 +1,7 @@
 // FPV War — P7 交战/锁定权威状态实现. 见头文件设计说明.
 #include "FpvEngagementSubsystem.h"
 #include "../Combat/FpvTargetActor.h"
+#include "FpvQuadPawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
@@ -28,7 +29,7 @@ void UFpvEngagementSubsystem::ReportThreatLock(AActor* Holder)
 	if (!Holder) return;
 	const bool bWasEmpty = (ThreatHolders.Num() == 0);
 	ThreatHolders.Add(Holder);
-	if (bWasEmpty && ThreatHolders.Num() > 0) OnThreatAcquired.Broadcast();   // 0→1 边沿
+	if (bWasEmpty && ThreatHolders.Num() > 0) { OnThreatAcquired.Broadcast(); UE_LOG(LogTemp, Display, TEXT("[ENG] ⚠ THREAT 我被 %s 锁定 → 告警"), *Holder->GetName()); }
 }
 
 void UFpvEngagementSubsystem::ReportThreatClear(AActor* Holder)
@@ -64,13 +65,15 @@ void UFpvEngagementSubsystem::Tick(float Dt)
 			if (PlayerLockState == EFpvLockState::Acquiring)
 			{
 				PlayerProgress += Dt / FMath::Max(LockHoldSec, 0.01f);
-				if (PlayerProgress >= 1.f) { PlayerProgress = 1.f; PlayerLockState = EFpvLockState::Locked; OnPlayerLockAcquired.Broadcast(Best); }
+				if (PlayerProgress >= 1.f) { PlayerProgress = 1.f; PlayerLockState = EFpvLockState::Locked; OnPlayerLockAcquired.Broadcast(Best); UE_LOG(LogTemp, Display, TEXT("[ENG] LOCK ✓ 锁定 %s (锥内保持 %.1fs)"), *Best->TargetKind.ToString(), LockHoldSec); }
 			}
 		}
 		else
 		{
 			// 新目标(或首次): 重新捕获; 若原为锁定态视为破锁→重捕 (终端退出在下方统一处理)
+			const bool bNewAcq = (PlayerLockState != EFpvLockState::Acquiring);
 			PlayerTrack = Best; PlayerLockState = EFpvLockState::Acquiring; PlayerProgress = Dt / FMath::Max(LockHoldSec, 0.01f);
+			if (bNewAcq) UE_LOG(LogTemp, Display, TEXT("[ENG] 捕获中… 候选 %s (前向锥内, ≤%.0fm)"), *Best->TargetKind.ToString(), MaxLockRangeCm / 100.f);
 		}
 	}
 	else if (PlayerLockState != EFpvLockState::None)
@@ -91,18 +94,23 @@ void UFpvEngagementSubsystem::Tick(float Dt)
 	{
 		if (const APawn* Pawn = W->GetFirstPlayerController() ? W->GetFirstPlayerController()->GetPawn() : nullptr)
 		{
+			// 速度源: QuadSim 每帧 SetActorLocationAndRotation 直接搬根 → AActor::GetVelocity()≈0, 终端判定会永远失败。
+			// 取仿真真速度 GetWorldVelocityUe() (=Sim.vel×100, cm/s)。非 QuadSim pawn 兜底用 GetVelocity()(同为 cm/s)。
+			FVector PawnVel = Pawn->GetVelocity();
+			if (const AFpvQuadPawn* Q = Cast<AFpvQuadPawn>(Pawn)) PawnVel = Q->GetWorldVelocityUe();
 			const FVector ToT = T->GetLockPoint() - Pawn->GetActorLocation();
 			const float Range = ToT.Size();
-			const float Closing = FVector::DotProduct(Pawn->GetVelocity(), ToT.GetSafeNormal());   // >0 接近
+			const float Closing = FVector::DotProduct(PawnVel, ToT.GetSafeNormal());   // cm/s, >0 接近
+			const float CloseNeed = TerminalClosingMps * 100.f;   // 阈值 m/s→cm/s, 与 PawnVel 同单位
 			if (!bTerminal)
 			{
-				if (PlayerLockState == EFpvLockState::Locked && Closing > TerminalClosingMps && Range < TerminalRangeCm)
-				{ bTerminal = true; OnPlayerTerminalEnter.Broadcast(); }
+				if (PlayerLockState == EFpvLockState::Locked && Closing > CloseNeed && Range < TerminalRangeCm)
+				{ bTerminal = true; OnPlayerTerminalEnter.Broadcast(); UE_LOG(LogTemp, Display, TEXT("[ENG] TERMINAL 终端攻击! 接近 %.0fm/s 距离 %.0fm"), Closing / 100.f, Range / 100.f); }
 			}
 			else
 			{
 				if (PlayerLockState != EFpvLockState::Locked || Closing <= 0.f || Range > TerminalRangeCm * TerminalExitMargin)
-				{ bTerminal = false; OnPlayerTerminalExit.Broadcast(); }
+				{ bTerminal = false; OnPlayerTerminalExit.Broadcast(); UE_LOG(LogTemp, Display, TEXT("[ENG] 退出终端 (距离 %.0fm / 非锁定)"), Range / 100.f); }
 			}
 		}
 	}

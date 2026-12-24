@@ -285,6 +285,51 @@ class ShotPipeline:
         except Exception as e:
             W(f"quit_game 失败 {e}")
 
+    # ── FPV_ENGAGE: 无头"自动锁定"取证 (相机正对最近目标, 由权威交战子系统自己判 LOCKING→LOCKED) ──
+    def _engage_setup(self):
+        import math
+        w, pawn = self._pawn()
+        got = unreal.GameplayStatics.get_all_actors_of_class(w, unreal.Actor)
+        actors = got[1] if isinstance(got, tuple) else got
+        anchor = pawn.get_actor_location() if pawn else unreal.Vector(0., 0., 500.)
+        best = None; best_d = 1e18
+        for a in actors:
+            try:
+                if a.get_class().get_name() != "FpvTargetActor":
+                    continue
+                loc = a.get_actor_location()
+            except Exception:
+                continue
+            d = math.dist((anchor.x, anchor.y, anchor.z), (loc.x, loc.y, loc.z))
+            if d < best_d:
+                best_d = d; best = (a.get_actor_label(), loc)
+        if not best:
+            W("ENGAGE 无 FpvTargetActor 目标"); return
+        lbl, T = best
+        dx, dy = T.x - anchor.x, T.y - anchor.y
+        dn = math.hypot(dx, dy) or 1.0
+        self.eng_tgt = T; self.eng_ux = dx / dn; self.eng_uy = dy / dn; self.eng_t0 = time.time()
+        W(f"ENGAGE 目标 {lbl} @({T.x/100:.0f},{T.y/100:.0f},{T.z/100:.0f})m 离机体 {best_d/100:.0f}m (相机 380→150m 正对扫近)")
+
+    def _engage_step(self):
+        """每帧: 相机放在目标侧 D 处正对目标 (cos=1 必落 12° 锥), D 随时间 380→150m → 权威 seam 判 LOCKING→LOCKED。"""
+        import math
+        if not getattr(self, "eng_tgt", None):
+            return
+        w, pawn = self._pawn()
+        cam = self._get_fpv_cam(pawn)
+        if not cam:
+            return
+        T = self.eng_tgt
+        el = time.time() - self.eng_t0
+        D = (380.0 - 230.0 * min(el / 8.0, 1.0)) * 100.0   # cm
+        C = unreal.Vector(T.x - self.eng_ux * D, T.y - self.eng_uy * D, T.z + 2500.0)   # 目标侧抬高 25m 俯看
+        dirv = (T.x - C.x, T.y - C.y, T.z - C.z)
+        horiz = math.hypot(dirv[0], dirv[1]) or 1.0
+        yaw = math.degrees(math.atan2(dirv[1], dirv[0]))
+        pitch = math.degrees(math.atan2(dirv[2], horiz))
+        self.forced = (C, unreal.Rotator(pitch=pitch, yaw=yaw))
+
     # ── tick ──
     def _schedule(self):
         # P5-b: 新材质 shader 首帧现编需数十秒 → 全时间线后移, 首图 t=35s 等编译落定
@@ -317,6 +362,13 @@ class ShotPipeline:
         if os.environ.get("FPV_PROBEDROP") == "1":   # 贴地诊断: 每秒打机体高度 vs 射线地面
             self.tasks = [(1.0 * i, f"drop{i}", (lambda i=i: self._drop_probe(i))) for i in range(1, 13)]
             self.tasks.append((13.5, "quit", self._quit))
+        if os.environ.get("FPV_ENGAGE") == "1":   # 无头自动锁定取证: 相机正对最近目标扫近, seam 判 LOCKING→LOCKED
+            self.tasks = [
+                (1.5, "eng_setup", self._engage_setup),
+                (2.3, "shot_acq",   lambda: self._shoot("acquiring")),
+                (7.0, "shot_locked",  lambda: self._shoot("locked")),
+                (9.5, "quit", self._quit),
+            ]
 
     def _ground_probe(self):
         w, _pawn = self._pawn()
@@ -393,6 +445,12 @@ class ShotPipeline:
             W(f"检测到 {_dt_fmt(jump)} 大跳变(疑似休眠), 时间轴已重新锚定")
         if self.stage_done():
             return
+        # FPV_ENGAGE: 每帧把相机挪到目标侧正对目标 (set self.forced, 下面统一重申)
+        if getattr(self, "eng_tgt", None):
+            try:
+                self._engage_step()
+            except Exception:
+                W("engage_step 异常:\n" + traceback.format_exc())
         # 相机重申(防任何逻辑每帧覆盖 world 变换); 连续失败 5 次即停, 防错误刷屏
         if self.forced:
             _w, pawn = self._pawn()
