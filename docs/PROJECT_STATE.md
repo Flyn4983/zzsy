@@ -338,3 +338,11 @@ CCIP 调研建议升级直线射线为**前向积分小重力下垂制导弹道*
 - **验证**: 编译两模块 `Succeeded`（ThermalVision + FPVFlight 增量）；r75 用 `FPV_THERMAL=1 FPV_THERMAL_PALETTE=1` 出图取 white-hot 灰阶实锤（判据同前 + shdrfail=0 证分支 shader 运行期编译）。
 - **键入 + 动态标签**: 绑 **`P` 键** `CycleThermalPalette`（0 ironbow→1 white-hot→2 black-hot，写 `r.ThermalVision.Palette` + `Say` 提示）；新增 public `GetThermalPalette()`；HUD 标签改随调色板显示 "▣ FLIR IRONBOW/WHITE HOT/BLACK HOT [P]"（修掉 white-hot 下仍写 IRONBOW 的错配）。r76（`FPV_THERMAL_PALETTE=2`）验 black-hot 渲染 + 标签动态。
 - **遗留(排队)**: 真引入 MIT `FLIR-style-thermal-color-palettes` 数组做 Arctic/rainbow 等第 4+ 花哨调色板（现 3 模式纯数学实现，未引入外部纹理）。
+
+### 2026-12-24 — P6 攻击 HUD 拟真收尾（水线 W + 带趋势导引，r77 进行中）
+军用 HUD 符号无授权开源可复用（铁律 5 下仍须自绘，属"无开源可用"例外），做三处纯自绘拟真：
+- **水线 "W"**（waterline）：地平线基准符，挂在 0° 梯中心 12U 缺口下（`\/\//`，谷点下沉 8U），沿梯 `Dir/Nrm` 基随 roll 倾斜；`bFP`(FPV/WPN) 门控 + 地平线出屏(|Off|>0.42Hp)不画。
+- **空速带趋势导引**（velocity-vector）：真 HUD 10s 前瞻预测未来空速；仿真未暴露加速度→用相邻帧空速差 `Lerp(0.15)` 平滑估 `TrendAccelKmhS`（新增 HUD 成员 `TrendPrevSpd/TrendPrevT/TrendAccelKmhS`），沿带内缘(朝屏心)画竖导引线+端帽，8s 前瞻截断在带半幅。
+- **高度带趋势导引**：`Vvi×10s` 前瞻，沿带内缘画预测高度竖线+端帽，颜色随爬/降复用既有 `VC`。
+（梯实线上/虚线下、地平线中心缺口此前已实现，本轮不重复。）
+- **验证**: FPVWar 模块增量编译 `Succeeded`；r77（CityBattle）验无回退 + 水线 W 出图（梯非速度门控应显）。**趋势导引 Spd/加速门控（|lenPx|>3U），悬停截图不显**——同 CCIP pipper，动态视觉须 `tools/play.sh` 人飞看空速/高度带绿/琥珀导引线；投影与门控逻辑已编译核对。

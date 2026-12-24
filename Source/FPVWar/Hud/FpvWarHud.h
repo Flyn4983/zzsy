@@ -32,6 +32,11 @@ private:
 	bool bInputBound = false;                      // B 键已绑
 	bool bAttackHud = true;                        // P6: 战斗机攻击 HUD 叠层开关 (N 切)
 
+	// P6 拟真·空速带趋势导引: 仿真未暴露加速度, 用相邻帧空速差平滑估计 (km/h 每秒)
+	float TrendPrevSpd = -1.f;                     // 上一帧空速 (km/h), <0 表示未初始化
+	double TrendPrevT = 0.0;                        // 上一帧时刻 (RealTimeSeconds)
+	float TrendAccelKmhS = 0.f;                     // 平滑后的空速变化率
+
 	void DrawLocks(float Sc);
 	void DrawFeed(float Sc);
 	void DrawMissionPanel(float Sc);   // P4§6: 左上 任务/目标/库存/credits

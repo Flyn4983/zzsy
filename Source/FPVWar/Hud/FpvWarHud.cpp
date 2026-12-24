@@ -323,6 +323,24 @@ void AFpvWarHud::DrawAttackHud(float Sc)
 		DrawLine(bx + bw, Cy - 16.f * Sc, bx + bw, Cy + 16.f * Sc, G, 1.5f);
 		TxtLocal(Canvas, FString::Printf(TEXT("%3.0f"), Spd), bx + bw * 0.5f, Cy - 13.f * Sc, Wh, 1.2f, true);
 		TxtLocal(Canvas, TEXT("KM/H"), bx + bw + 2.f * Sc, Cy - 34.f * Sc, Gd, 0.6f, false);
+		// P6 拟真·空速趋势导引 (velocity-vector): ~8s 前瞻预测未来空速, 沿带内缘(朝屏心)画竖导引线+端帽。
+		// 真战斗机 HUD 用 10s 前瞻, 但本机 px 粗(2.4U/km·h)→取 8s; 截断在带半幅, 加速度大时顶满=真实"猛加速"。
+		{
+			const double NowT = GetWorld()->GetRealTimeSeconds();
+			if (TrendPrevSpd >= 0.f)
+			{
+				const double dt = NowT - TrendPrevT;
+				if (dt > 1e-3) TrendAccelKmhS = FMath::Lerp(TrendAccelKmhS, (Spd - TrendPrevSpd) / (float)dt, 0.15f);   // 去抖平滑
+			}
+			TrendPrevSpd = Spd; TrendPrevT = NowT;
+			const float lenPx = FMath::Clamp(TrendAccelKmhS * 8.f * px, -span, span);   // 加速→向上(负 y)
+			if (FMath::Abs(lenPx) > 3.f * Sc)
+			{
+				const float ey = Cy - lenPx;
+				DrawLine(bx + bw, Cy, bx + bw, ey, G, 2.5f);
+				DrawLine(bx + bw - 8.f * Sc, ey, bx + bw, ey, G, 2.f);   // 端帽(朝带内)
+			}
+		}
 	}
 
 	// ---- 高度带 (右) + 升降率 VVI
@@ -347,6 +365,16 @@ void AFpvWarHud::DrawAttackHud(float Sc)
 		const float VviColC = Vvi > 0.3f ? 1 : (Vvi < -0.3f ? 2 : 0);
 		const FLinearColor VC = VviColC == 1 ? G : (VviColC == 2 ? FLinearColor(1.f, 0.7f, 0.3f, 0.9f) : Gd);
 		TxtLocal(Canvas, FString::Printf(TEXT("%+.1f m/s"), Vvi), bx + bw * 0.5f, Cy + 44.f * Sc, VC, 0.8f, true);
+		// P6 拟真·高度趋势导引: ~10s 前瞻(真 HUD 惯例)沿带内缘画预测高度竖线+端帽, 颜色随爬/降(复用 VC)。
+		{
+			const float lenPx = FMath::Clamp(Vvi * 10.f * px, -span, span);   // 爬升→向上(负 y)
+			const float ey = Cy - lenPx;
+			if (FMath::Abs(lenPx) > 3.f * Sc)
+			{
+				DrawLine(bx, Cy, bx, ey, VC, 2.5f);
+				DrawLine(bx, ey, bx + 8.f * Sc, ey, VC, 2.f);   // 端帽(朝带内)
+			}
+		}
 	}
 
 	// ---- 航向带 (顶): 5° 次 / 10° 主刻度 + 八方位字母, 现值框居中 + 下指三角
@@ -456,6 +484,21 @@ void AFpvWarHud::DrawAttackHud(float Sc)
 					DrawLine(end.X, end.Y, end.X - Nrm.X * 8.f * Sc, end.Y - Nrm.Y * 8.f * Sc, Gd, 1.5f);   // 刻度朝上
 					TxtLocal(Canvas, FString::Printf(TEXT("-%d"), FMath::Abs(ai)), end.X + Dir.X * 16.f * Sc * sg, end.Y - 8.f * Sc, Gd, 0.6f, true);
 				}
+			}
+		}
+		// P6 拟真·水线 "W" (waterline): 挂在地平线中心缺口下的 W 形, 真飞/HUD 的地平线基准符, 随 roll 倾斜。
+		// 地平线(ai==0)中心留 12U 缺口, 此 W 宽 ±12U 恰好嵌在缺口内; 地平线出屏(|Off|>0.42Hp)则不画。
+		{
+			const float Off = Focal * FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(effPitch, -70.f, 70.f)));
+			if (FMath::Abs(Off) <= Hp * 0.42f)
+			{
+				const FVector2D H(Cx + Nrm.X * Off, Cy + Nrm.Y * Off);   // 地平线屏心锚点
+				const float ww = 12.f * Sc, wd = 8.f * Sc;               // 半宽 / 谷深
+				auto Pt = [&](float t, float down) { return FVector2D(H.X + Dir.X * (ww * t) + Nrm.X * (wd * down), H.Y + Dir.Y * (ww * t) + Nrm.Y * (wd * down)); };
+				const float xs[5] = { -1.f, -0.5f, 0.f, 0.5f, 1.f };     // 沿地平线的横向位置
+				const float ds[5] = {  0.f,  1.f, 0.f, 1.f, 0.f };       // 端/中在基线, 谷点下沉 → \/\/ = W
+				FVector2D prev = Pt(xs[0], ds[0]);
+				for (int32 wi = 1; wi < 5; ++wi) { const FVector2D p = Pt(xs[wi], ds[wi]); DrawLine(prev.X, prev.Y, p.X, p.Y, G, 2.f); prev = p; }
 			}
 		}
 		// 飞行路径矢量 ⊙ (速度矢量): 投到相机前方一点
