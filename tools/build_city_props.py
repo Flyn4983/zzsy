@@ -51,11 +51,13 @@ W(f"[PROPS] 道具池 {len(loaded)}")
 roads = []
 for a in eas.get_all_level_actors():
     try:
-        if not a.get_actor_label().startswith("Road_"):
-            continue
+        lb = a.get_actor_label()
+        if not lb.startswith("Road_") or "_SW" in lb or "_MK" in lb:
+            continue   # 只认主沥青段, 排除人行道/标线
         loc = a.get_actor_location()
         sc = a.get_actor_scale3d()
-        roads.append((loc, sc))
+        yaw = a.get_actor_rotation().yaw
+        roads.append((loc, sc, yaw))
     except Exception:
         pass
 W(f"[PROPS] 路段 {len(roads)}")
@@ -71,9 +73,10 @@ def pick():
 
 
 n = 0
-for loc, sc in roads:
-    length = sc.x * 100.0          # Plane 100cm
+for loc, sc, yaw in roads:
+    length = sc.x * 100.0          # Plane 100cm, 长轴在局部 X
     half_w = sc.y * 100.0 * 0.5
+    horiz = (yaw % 360.0) < 45.0 or (yaw % 360.0) > 315.0   # V 路 yaw=90 → 长轴在世界 Y
     step = 3000.0
     t = rng.uniform(0.0, step)
     idx = 0
@@ -82,7 +85,12 @@ for loc, sc in roads:
             m, s, _w = pick()
             side = 1.0 if rng.random() < 0.5 else -1.0
             off = half_w + rng.uniform(200.0, 600.0)
-            pos = unreal.Vector(loc.x - length * 0.5 + t, loc.y + side * off, 0.0)
+            along = -length * 0.5 + t
+            # 沿路方向按真实朝向; 偏移方向垂直于长轴
+            if horiz:
+                pos = unreal.Vector(loc.x + along, loc.y + side * off, 0.0)
+            else:
+                pos = unreal.Vector(loc.x + side * off, loc.y + along, 0.0)
             rot = unreal.Rotator(0.0, 0.0, rng.uniform(0.0, 360.0))
             act = eas.spawn_actor_from_class(unreal.StaticMeshActor, pos, rot)
             if not act:
