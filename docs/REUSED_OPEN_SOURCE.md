@@ -120,6 +120,10 @@
 - **缺口**：授权良好的 AAA/炮塔 AI 仅 #2/#3；**电子战/干扰无任何开源 UE 实现** → 自研（最干净钩子：干扰体 → 对 Cosys 式雷达网格施加探测概率乘子）。
 - **共存**：`EmpiresCommunity/ECSProjectiles`（**MIT**，UE4，FLECS-ECS 承载海量弹道 line-trace）管海量弹幕；`EnhancedProjectile` 管英雄级射击——两者并存。此条即首次入库登记。
 
+**🧭 架构借鉴（净室实现, 未拷贝任何代码）** — `Nhahan/seashield`（MIT）：
+- **借的是管线与纪律，不是代码**：本仓 `Source/FPVWar/Tracking/FpvTrackCore.h` + `UFpvTrackManager`（步骤2）采用 SeaShield 的 **探测 → Kalman 航迹 → 火控(PIP) → 交战 → 杀伤评估** 分层与 **确定性 60Hz 核心、航迹零随机(随机只在传感器 plot)** 纪律；具体恒速 Kalman(CWNA 过程噪声/仅位置量测) 与 PIP 迭代均由本仓**从第一性原理自写**（`// ref: Nhahan/seashield` 标于 PIP 处）。
+- **明确未复用**：SeaShield 的海军**无控火箭齐射/外弹道表(thrust+阻力+RK4+风场)/齐射拦截 Pk** 与 3cm 曳光弹球形 Overlap 判定不匹配 → **不 port**，仅留作将来齐射分配/BDA 的接口范式。故 SeaShield 由"侦察待 port"降级为"架构已借鉴"。
+
 ### D4 无人机地面循环：起飞 / 装弹 / 换弹 行为（用户 2026-12-24 追加待办，⏳ 适当时候开发）
 
 > 用户原话记要：**"后续加上无人机的起飞、装弹、换弹等行为（包括但不限于），充分参考成熟商业软件的设计，尽可能模仿与完善。先记下来，在适当时候开发。"**
