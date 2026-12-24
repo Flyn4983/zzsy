@@ -405,9 +405,13 @@ void AFpvWarHud::DrawAttackHud(float Sc)
 		TxtLocal(Canvas, TEXT("ATT"), Cx + 26.f * Sc, Cy - 8.f * Sc, G, 0.7f, false);
 	}
 
-	// ---- P6 FLIR: 红外模式标签 (ironbow 热像由 MIT ThermalVision RDG 后处理驱动; 琥珀色, 底中带)
+	// ---- P6 FLIR: 红外模式标签 (热像由 MIT ThermalVision RDG 后处理驱动; 琥珀色, 底中带; 名字随调色板变)
 	if (Q->IsThermalIR())
-		TxtLocal(Canvas, TEXT("▣ FLIR  IRONBOW"), Cx, Cy + Hp * 0.40f, FLinearColor(1.f, 0.62f, 0.15f), 0.9f, true);
+	{
+		const int32 Pal = Q->GetThermalPalette();
+		const TCHAR* PalName = (Pal == 1) ? TEXT("WHITE HOT") : (Pal == 2) ? TEXT("BLACK HOT") : TEXT("IRONBOW");
+		TxtLocal(Canvas, FString::Printf(TEXT("▣ FLIR  %s  [P]"), PalName), Cx, Cy + Hp * 0.40f, FLinearColor(1.f, 0.62f, 0.15f), 0.9f, true);
+	}
 
 	// ---- 俯仰梯 + 飞行路径矢量 (仅第一人称 FPV/WPN): 与插件地平线同式, roll 基 Dir/Nrm
 	if (bFP)

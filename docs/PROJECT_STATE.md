@@ -336,4 +336,5 @@ CCIP 调研建议升级直线射线为**前向积分小重力下垂制导弹道*
 "集成者"侦察 D 段建议给热像加 white-hot/black-hot 切换（MIT `FLIR-style-thermal-color-palettes`）。实查插件: 调色板是 `.usf` 里 `ThermalPalette()` **解析式** ironbow ramp（非纹理采样），而 white-hot/black-hot 本就是简单数学——**无需引入外部调色板纹理**（MIT 数组留给将来 Arctic/rainbow 等花哨模式）。
 - **改 vendored MIT 插件 3 层**: `.usf` `ThermalPalette(temp, Index)` 分支(0=ironbow/1=white-hot 灰阶/2=black-hot 反相)+全局 `int PaletteIndex`；`ThermalVisionShaders.h` composite `FParameters` 加 `SHADER_PARAMETER(int32, PaletteIndex)`；`ThermalVisionSceneViewExtension.cpp` 加 cvar `r.ThermalVision.Palette`(默认 0, ECVF_RenderThreadSafe) + 穿参到 composite pass。游戏侧 `BeginPlay` 加 `FPV_THERMAL_PALETTE=N` env 强制调色板（出图取证用）。
 - **验证**: 编译两模块 `Succeeded`（ThermalVision + FPVFlight 增量）；r75 用 `FPV_THERMAL=1 FPV_THERMAL_PALETTE=1` 出图取 white-hot 灰阶实锤（判据同前 + shdrfail=0 证分支 shader 运行期编译）。
-- **遗留(排队)**: 游戏内键盘循环调色板 + HUD 标签随调色板改字(当前固定 "FLIR IRONBOW"，默认 ironbow 下正确)；真引入 MIT 数组做 Arctic 等第 4+ 调色板。
+- **键入 + 动态标签**: 绑 **`P` 键** `CycleThermalPalette`（0 ironbow→1 white-hot→2 black-hot，写 `r.ThermalVision.Palette` + `Say` 提示）；新增 public `GetThermalPalette()`；HUD 标签改随调色板显示 "▣ FLIR IRONBOW/WHITE HOT/BLACK HOT [P]"（修掉 white-hot 下仍写 IRONBOW 的错配）。r76（`FPV_THERMAL_PALETTE=2`）验 black-hot 渲染 + 标签动态。
+- **遗留(排队)**: 真引入 MIT `FLIR-style-thermal-color-palettes` 数组做 Arctic/rainbow 等第 4+ 花哨调色板（现 3 模式纯数学实现，未引入外部纹理）。

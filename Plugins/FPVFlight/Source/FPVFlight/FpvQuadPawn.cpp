@@ -479,6 +479,7 @@ void AFpvQuadPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 	PlayerInputComponent->BindKey(EKeys::H, IE_Pressed, this, &ThisClass::ToggleSticks);         // H:  OSD 杆量显示
 	PlayerInputComponent->BindKey(EKeys::O, IE_Pressed, this, &ThisClass::ToggleCleanView);      // O: 纯净录制画面
 	PlayerInputComponent->BindKey(EKeys::I, IE_Pressed, this, &ThisClass::ToggleIR);              // I: FLIR 红外瞄准 (MIT ThermalVision 后处理)
+	PlayerInputComponent->BindKey(EKeys::P, IE_Pressed, this, &ThisClass::CycleThermalPalette);   // P: 循环 FLIR 调色板 ironbow/white-hot/black-hot
 	PlayerInputComponent->BindKey(EKeys::F5, IE_Pressed, this, &ThisClass::ReloadSettingsKey);   // F5: 重读设置
 	PlayerInputComponent->BindKey(EKeys::F9, IE_Pressed, this, &ThisClass::SaveSettingsKey);     // F9: 保存设置
 	// ESC 交给引擎/关卡自己处理 (原设置菜单已删除)
@@ -516,7 +517,23 @@ void AFpvQuadPawn::ToggleIR()
 	bThermalIR = !bThermalIR;
 	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ThermalVision.Enable")))
 		CVar->Set(bThermalIR ? 1 : 0, ECVF_SetByCode);   // MIT ThermalVision 插件场景视图扩展的总开关
-	Say(bThermalIR ? TEXT("FLIR 红外 ON — ironbow 调色板 (再按 I 关闭)") : TEXT("FLIR 红外 OFF"));
+	Say(bThermalIR ? TEXT("FLIR 红外 ON — ironbow 调色板 (P 切调色板, 再按 I 关闭)") : TEXT("FLIR 红外 OFF"));
+}
+int32 AFpvQuadPawn::GetThermalPalette() const
+{
+	if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ThermalVision.Palette")))
+		return CVar->GetInt();
+	return 0;
+}
+void AFpvQuadPawn::CycleThermalPalette()
+{
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ThermalVision.Palette")))
+	{
+		const int32 Next = (CVar->GetInt() + 1) % 3;
+		CVar->Set(Next, ECVF_SetByCode);
+		static const TCHAR* Names[3] = { TEXT("IRONBOW 铁彩虹"), TEXT("WHITE HOT 白热"), TEXT("BLACK HOT 黑热") };
+		Say(FString::Printf(TEXT("FLIR 调色板 → %s"), Names[Next]));
+	}
 }
 void AFpvQuadPawn::ReloadSettingsKey() { LoadSettings(); Say(TEXT("设置已重新加载 (fpv_settings.json)")); }
 void AFpvQuadPawn::SaveSettingsKey() { SaveSettings(); Say(TEXT("设置已保存 (fpv_settings.json)")); }

@@ -108,6 +108,8 @@ public:
 	float GetHeadingDeg() const { return float(Sim.HeadingDeg()); }
 	/** 是否处于 FLIR/红外瞄准模式 (供 AFpvWarHud 画 IR 标签; 效果由 MIT ThermalVision 插件后处理实现) */
 	bool IsThermalIR() const { return bThermalIR; }
+	/** 当前热像调色板索引 0=ironbow / 1=white-hot / 2=black-hot (供 HUD 画标签名; 读 r.ThermalVision.Palette) */
+	int32 GetThermalPalette() const;
 
 	// ---- OSD 遥测
 	bool bShowSticks = true;
@@ -178,6 +180,7 @@ private:
 	void ToggleSticks();
 	void ToggleCleanView();
 	void ToggleIR();                  // I: FLIR 红外瞄准模式 (切 r.ThermalVision.Enable)
+	void CycleThermalPalette();       // P: 循环 FLIR 调色板 0 ironbow→1 white-hot→2 black-hot
 	void ReloadSettingsKey();
 	void SaveSettingsKey();
 	void UpdateInputs(float Dt);
