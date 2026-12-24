@@ -21,6 +21,7 @@ namespace
 {
 	IConsoleVariable* GFCSeedCVar = nullptr;   // FPV.FC.Seed: 探测噪声基种子 (数字试验场可复现)
 	IConsoleVariable* GFCModeCVar = nullptr;   // FPV.FC.Mode: 0=现网单次提前(默认) 1=Kalman航迹+PIP
+	IConsoleVariable* GTestSightCVar = nullptr;// FPV.AAA.TestSightCm: >0 覆盖视距并豁免起飞保护 (离屏 A/B 确定性获靶, 0=关闭走现网)
 	void EnsureFcCvars()
 	{
 		if (!GFCSeedCVar)
@@ -35,6 +36,17 @@ namespace
 			GFCModeCVar = E ? E : IConsoleManager::Get().RegisterConsoleVariable(
 				TEXT("FPV.FC.Mode"), 0, TEXT("火控解算: 0=现网单次提前(默认) 1=Kalman航迹+PIP (A/B 验证后再翻默认)"), ECVF_Default);
 		}
+		if (!GTestSightCVar)
+		{
+			IConsoleVariable* E = IConsoleManager::Get().FindConsoleVariable(TEXT("FPV.AAA.TestSightCm"));
+			GTestSightCVar = E ? E : IConsoleManager::Get().RegisterConsoleVariable(
+				TEXT("FPV.AAA.TestSightCm"), 0, TEXT(">0: 覆盖高炮视距(cm)、豁免起飞保护、忽略 LOS 遮挡 → 离屏火控 A/B 确定性获靶 (0=关闭,走现网)"), ECVF_Default);
+		}
+		// 命令行初值 (离屏 A/B 用): UE 的 -execcmds 以 ';' 分隔只生效首条, 故直接吃原始命令行参数, 保证多条同时生效且无时序竞态
+		int32 V = 0;
+		if (FParse::Value(FCommandLine::Get(), TEXT("FCMode="), V))            { GFCModeCVar->Set(V, ECVF_SetByConsole); }
+		if (FParse::Value(FCommandLine::Get(), TEXT("TestSight="), V))         { GTestSightCVar->Set(V, ECVF_SetByConsole); }
+		if (FParse::Value(FCommandLine::Get(), TEXT("FCSeed="), V))            { GFCSeedCVar->Set(V, ECVF_SetByConsole); }
 	}
 }
 
@@ -260,8 +272,12 @@ void AFpvAntiAirGun::ScanAndAcquire()
 	if (!W) return;
 	const FVector Base = PitchArm ? PitchArm->GetComponentLocation() : GetActorLocation();
 
+	// 离屏火控 A/B 确定性获靶: TestSightCm>0 时放宽视距并豁免起飞保护 (现网=0, 行为不变)
+	const int32 TestSightCm = GTestSightCVar ? GTestSightCVar->GetInt() : 0;
+	const bool bTestMode = TestSightCm > 0;
+
 	AFpvQuadPawn* Best = nullptr;
-	float BestDist = SightRangeCm;
+	float BestDist = bTestMode ? (float)TestSightCm : SightRangeCm;
 	int32 Seen = 0;
 	for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)
 	{
@@ -272,7 +288,7 @@ void AFpvAntiAirGun::ScanAndAcquire()
 			if (!bDiag) UE_LOG(LogTemp, Display, TEXT("[AAA] scan-diag %s skipped: destroyed/dead"), *GetNameSafe(Q));
 			continue;
 		}
-		if (W->GetTimeSeconds() - Q->LaunchGameTime < SpawnProtectS)   // P5-b 起飞保护窗
+		if (!bTestMode && W->GetTimeSeconds() - Q->LaunchGameTime < SpawnProtectS)   // P5-b 起飞保护窗
 			continue;
 		const FVector T = Q->GetActorLocation();
 		const float Dist = float((T - Base).Size());
@@ -288,6 +304,7 @@ void AFpvAntiAirGun::ScanAndAcquire()
 		const bool bBlocked = W->LineTraceSingleByChannel(Hit, Base, T, ECC_Visibility, Params) && Hit.GetActor() != Q;
 		if (!bDiag) UE_LOG(LogTemp, Display, TEXT("[AAA] scan-diag %s dist=%.0fm los_blocked=%d blocker=%s"),
 			*Q->GetName(), Dist / 100.f, bBlocked ? 1 : 0, bBlocked ? *GetNameSafe(Hit.GetActor()) : TEXT("-"));
+		if (bTestMode) { Best = Q; if (Dist < BestDist) BestDist = Dist; continue; }   // A/B 测试模式: 忽略遮挡, 取最近活靶
 		if (bBlocked) continue;
 		Best = Q; BestDist = Dist;
 	}
@@ -312,15 +329,40 @@ FVector AFpvAntiAirGun::FireOrigin() const
 
 FVector AFpvAntiAirGun::PredictedAimPoint(const AFpvQuadPawn& Q, float& OutFlightTime) const
 {
-	// t_flight ≈ dist / 弹速; 预测点 = 目标未来位置 + 弹道抬高量 (曳光弹带重力下落,
-	// 瞄准线必须抬 ½·g·t² 弹丸才落在目标上 — 对 spec "预测点 +0.5·g·t²" 的自洽实现)
 	const FVector Base = FireOrigin();
+	const float GravityCm = 981.f;
+
+	// Mode 1 (CVar FPV.FC.Mode=1): Kalman 航迹 + 迭代 PIP (数字试验场真解算, 去裸真值速度依赖)。
+	//   无航迹 / 无收敛解 / 超出用时包线 → 回落下方裸真值单次提前 (保证任何时刻都有解, 绝不 NaN)。
+	if (GFCModeCVar && GFCModeCVar->GetInt() == 1 && TrackMgr)
+	{
+		FVector TrackPos, TrackVel; float CovTrace = 0.f;
+		if (TrackMgr->QueryTrack(&Q, TrackPos, TrackVel, CovTrace))
+		{
+			const fpv_track::FFpvPipResult Sol = fpv_track::FpvSolvePip(
+				{ Base.X, Base.Y, Base.Z },
+				{ TrackPos.X, TrackPos.Y, TrackPos.Z },
+				{ TrackVel.X, TrackVel.Y, TrackVel.Z },
+				ProjSpeedCmS, GravityCm, /*MaxFlightTime=*/3.0);
+			if (Sol.bValid)
+			{
+				static bool bLoggedMode1 = false;
+				if (!bLoggedMode1) { bLoggedMode1 = true;
+					UE_LOG(LogTemp, Display, TEXT("[FC] FPV.FC.Mode=1 Kalman+PIP 生效 (迭代%d TOF=%.0fms 航迹σ迹=%.0f cm²)"),
+						Sol.Iterations, Sol.TimeOfFlight * 1000.0, CovTrace); }
+				OutFlightTime = (float)Sol.TimeOfFlight;
+				return { Sol.Intercept.x, Sol.Intercept.y, Sol.Intercept.z };
+			}
+		}
+	}
+
+	// Mode 0 (默认) / 回落: 现网单次提前量 (裸真值 pos/vel)。t=dist/弹速; 预测点 = 未来位置 + ½g·t² 弹道抬高。
 	const FVector T = Q.GetActorLocation();
 	// QuadSim 世界 (x 前 y 左 z 上, m) → UE (x 前 y 右 z 上, cm)
 	const FVector V(float(Q.Sim.vel.x) * 100.0, -float(Q.Sim.vel.y) * 100.0, float(Q.Sim.vel.z) * 100.0);
 	const float Dist = float((T - Base).Size());
 	OutFlightTime = Dist / FMath::Max(ProjSpeedCmS, 1.f);
-	return T + V * OutFlightTime + FVector(0.f, 0.f, 0.5f * 981.f * OutFlightTime * OutFlightTime);
+	return T + V * OutFlightTime + FVector(0.f, 0.f, 0.5f * GravityCm * OutFlightTime * OutFlightTime);
 }
 
 void AFpvAntiAirGun::AdvanceTracking(float Dt)
