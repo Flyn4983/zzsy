@@ -38,6 +38,11 @@ private:
 	float TargetRadiusCm = 25.f;              // 无人机无碰撞体(物理靠线追踪), 对目标用解析球半径
 	UPROPERTY() TObjectPtr<AActor> Target = nullptr;
 	float Damage = 25.f;
+	// 实弹 A/B 分级 (FPV.FC.MissLog=1): 本发弹道相对目标的最近中心距 + 起射斜距; 各终止路径只上报一次。
+	float BestApproachCm = TNumericLimits<float>::Max();
+	float StartRangeCm = 0.f;
+	bool  bApproachReported = false;
+	void  FinalizeReport(bool bHit);   // 幂等上报最近接近距离 (-1 = 全程未见到活靶)
 };
 
 /** 高炮状态机 */

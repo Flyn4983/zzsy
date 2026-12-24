@@ -9,6 +9,7 @@
 class AFpvQuadPawn;
 class AFpvTargetActor;
 class AFpvRadarStation;
+class AFpvAntiAirGun;
 class UFpvEconomySubsystem;
 
 /** 转交给 HUD 的击杀事件 (类别 + 分值) */
@@ -90,9 +91,15 @@ private:
 	void TestDetonate();       // P3: FPV_TEST_DETONATE 对目标1结算 200 伤害
 	void TestTick();           // P4: FPV_TEST_AAA_SUICIDE / FPV_TEST_KILL_ALL 节拍钩子
 
+	// ---- 数字试验场·实弹火控 A/B 靶场 (-FCTest): 空地只留"一门炮 + 一架脚本航路靶机", 用最近接近距离分级 Mode0(裸真值提前) vs Mode1(Kalman+PIP)
+	void SetupFcTestRig();
+	bool bFcTest = false;
+	UPROPERTY() TObjectPtr<AFpvAntiAirGun> FcTestGun;
+	UPROPERTY() TObjectPtr<AFpvQuadPawn> FcTestTarget;
+
 	UPROPERTY() TArray<TObjectPtr<AFpvTargetActor>> Targets;
 	UPROPERTY() TArray<TObjectPtr<AFpvQuadPawn>> BoundQuads;
-	FTimerHandle ScanTimer, TestTimer, NextTimer;
+	FTimerHandle ScanTimer, TestTimer, NextTimer, FcReapTimer;
 	bool bEconomyBound = false;
 	bool bInLaunch = false;          // 出击重入护栏 (TryConsume 广播会回调 HandleEconomyChanged)
 

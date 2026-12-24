@@ -624,6 +624,30 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
 	Fps = FMath::Lerp(Fps, 1.f / FMath::Max(DeltaSeconds, 1e-4f), 0.05f);
 
+	// 数字试验场·脚本航路: 靶机在 Tick 顶强制贴合解析航路, 绕过飞行/场地/坠毁逻辑 (仅 SetScriptedCourse 时生效)。
+	// pos(t)/vel(t) 全程解析 → 与帧率无关、同种子逐位可重放; 火控经 GetActorLocation()/Sim.vel 读到与真值一致的航迹。
+	if (bScriptedCourse && !bQuadDestroyed)
+	{
+		CourseClock += Dt;
+		const double t = CourseClock;
+		FVector Fwd2(CourseVelCmS.X, CourseVelCmS.Y, 0.f);
+		const float FwdLen = float(Fwd2.Size());
+		Fwd2 = FwdLen > 1e-3f ? Fwd2 / FwdLen : FVector::ForwardVector;
+		const FVector Lat(-Fwd2.Y, Fwd2.X, 0.f);              // 水平面内垂直于速度 (左侧)
+		const double W = 2.0 * PI * double(CourseWeaveFreqHz);
+		const float Weave = float(double(CourseWeaveAmpCm) * FMath::Sin(W * t));
+		const float WeaveRate = float(double(CourseWeaveAmpCm) * W * FMath::Cos(W * t));
+		const FVector Loc = CourseOriginCm + CourseVelCmS * float(t) + Lat * Weave;
+		const FVector Vel = CourseVelCmS + Lat * WeaveRate;   // 世界 cm/s (UE)
+		SetActorLocation(Loc);
+		Sim.pos = FromUe(Loc);
+		Sim.vel = FromUe(Vel);                                // cm/s→m/s 且 y 翻转 (与 ToUe 互逆)
+		Sim.armed = true;
+		ApplyPose();
+		UpdateCameras(Dt);
+		return;
+	}
+
 	// 场地还没生成: 冻结物理 (否则会在空中掉下去), 每帧再找一次
 	if (bWaitingForField)
 	{

@@ -170,6 +170,20 @@ public:
 	/** P4§4 测试钩子: 冒烟脚本把本机钉在指定世界坐标"悬停" (nullptr=解除) */
 	void SetTestPin(bool bEnable, const FVector& PinLoc) { bTestPin = bEnable; if (bEnable) TestPinLoc = PinLoc; }
 
+	/**
+	 * 数字试验场·脚本航路: 外部(GameMode)设定一条解析航路, 机体在 Tick 顶强制贴合(绕过飞行/场地/坠毁逻辑)。
+	 * 航路 = 匀速直线 + 横向(水平面内垂直于速度)正弦机动:
+	 *   pos(t) = Origin + Vel·t + Lat·(Amp·sin(2π f t)),  vel(t) = Vel + Lat·(Amp·2π f·cos(2π f t))
+	 * 全程解析 → 与渲染帧率无关、同种子逐位可重放; 位置真值喂火控, 探测噪声只在传感器层注入。
+	 * @OriginCm 起点(世界 cm)  @VelCmS 前飞速度(世界 cm/s)  @WeaveAmpCm 横向机动幅(0=直线)  @WeaveFreqHz 机动频率
+	 */
+	void SetScriptedCourse(bool bOn, const FVector& OriginCm, const FVector& VelCmS, float WeaveAmpCm, float WeaveFreqHz)
+	{
+		bScriptedCourse = bOn; CourseOriginCm = OriginCm; CourseVelCmS = VelCmS;
+		CourseWeaveAmpCm = WeaveAmpCm; CourseWeaveFreqHz = WeaveFreqHz; CourseClock = 0.0;
+	}
+	bool HasScriptedCourse() const { return bScriptedCourse; }
+
 	// ---- IFpvDamageable (P4§1)
 	virtual FFpvDamageResult ApplyFpvDamage_Implementation(const FFpvDamageRequest& Request) override;
 	virtual float GetHealthFraction_Implementation() const override;
@@ -246,4 +260,8 @@ private:
 	bool bTreeCrashTest = false, bTreeCrashInit = false, bTreeCrashDone = false;   // P5-c: FPV_TEST_TREECRASH 撞树冒烟
 	double TreeCrashClock = 0.0;
 	float TestPinClock = 0.f;                                           // P4§4: bob 相位时钟 (s)
+	// 数字试验场·脚本航路 (见 SetScriptedCourse): 绕过飞行的确定性靶机航路
+	bool   bScriptedCourse = false;
+	FVector CourseOriginCm = FVector::ZeroVector; FVector CourseVelCmS = FVector::ZeroVector;
+	float  CourseWeaveAmpCm = 0.f, CourseWeaveFreqHz = 0.f; double CourseClock = 0.0;
 };

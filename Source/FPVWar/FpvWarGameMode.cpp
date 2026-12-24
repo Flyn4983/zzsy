@@ -18,6 +18,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 #include "UObject/SoftObjectPath.h"
+#include "HAL/IConsoleManager.h"
 
 namespace
 {
@@ -56,7 +57,18 @@ void AFpvWarGameMode::BeginPlay()
 	GetWorldTimerManager().SetTimer(ScanTimer, this, &AFpvWarGameMode::ScanQuads, 1.f, true);   // 重生兜底
 
 	// P4: 任务循环从存档任务号续起 (无存档=0); 目标/高炮生成并入 BeginMission
-	BeginMission(GetEconomy() ? GetEconomy()->GetSavedMissionIndex() : 0);
+	// 数字试验场·实弹火控 A/B (-FCTest): 跳过整套任务生成 (目标/高炮群/出击循环), 只留干净靶场;
+	//   延迟 1.5s 等地形/子系统就位后, 由 SetupFcTestRig 生成"一门炮 + 一架脚本航路靶机"。
+	bFcTest = FParse::Param(FCommandLine::Get(), TEXT("FCTest"));
+	if (bFcTest)
+	{
+		GetWorldTimerManager().SetTimer(TestTimer, this, &AFpvWarGameMode::SetupFcTestRig, 1.5f, false);
+		UE_LOG(LogTemp, Display, TEXT("[FCTEST] 实弹火控 A/B 靶场 — 跳过任务生成, 1.5s 后布设炮+脚本靶机"));
+	}
+	else
+	{
+		BeginMission(GetEconomy() ? GetEconomy()->GetSavedMissionIndex() : 0);
+	}
 
 	// 命令行/环境测试钩子: FPV_TEST_DETONATE=1 → 3s 后对第一个目标结算 200 伤害 (P3 兼容)
 	if (!FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_DETONATE")).IsEmpty())
@@ -474,6 +486,72 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 
 	UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: targets=%d"), Targets.Num());
 	return Def;
+}
+
+// ═════════════════════ 数字试验场·实弹火控 A/B 靶场 (-FCTest) ═════════════════════
+// 只留"一门高炮 + 一架解析脚本航路靶机"的干净几何; 高炮以光电噪声量测喂 Kalman 航迹, 在"最近接近距离"
+// 上 A/B 两种火控: FPV.FC.Mode=0 (裸真值 pos/vel 单次提前, 上帝视角) vs =1 (Kalman 航迹 + 迭代 PIP, 仅噪声位置)。
+// 所有航路参数命令行可调 (不写死): -FCTAlt -FCTCpa -FCTSpeed -FCTWeave -FCTWeaveHz -FCTHalfLen (单位 cm / cm·s⁻¹)。
+void AFpvWarGameMode::SetupFcTestRig()
+{
+	UWorld* W = GetWorld();
+	if (!W) return;
+
+	auto GetF = [](const TCHAR* Key, float Def) { float V; return FParse::Value(FCommandLine::Get(), Key, V) ? V : Def; };
+	const float AltCm    = GetF(TEXT("FCTAlt="),      20000.f);   // 过顶高度 (默认 200m → 高于全城建筑, 保证纯空道无遮挡)
+	const float CpaCm    = GetF(TEXT("FCTCpa="),       6000.f);   // 横向最近点 (默认 60m)
+	const float Speed    = GetF(TEXT("FCTSpeed="),     2200.f);   // 前飞速度 (默认 22 m/s)
+	const float WeaveAmp = GetF(TEXT("FCTWeave="),      500.f);   // 横向机动幅 (默认 ±5m; 0=直线)
+	const float WeaveHz  = GetF(TEXT("FCTWeaveHz="),     0.3f);   // 机动频率
+	const float HalfLen  = GetF(TEXT("FCTHalfLen="),  15000.f);   // 过顶前后各半程 (默认 ±150m)
+
+	IConsoleManager& CM = IConsoleManager::Get();
+	float TmpF;
+	// 靶场默认打开"确定性获靶"与"每发分级" (命令行已给 -TestSight/-MissLog 则尊重用户值)
+	IConsoleVariable* TS = CM.FindConsoleVariable(TEXT("FPV.AAA.TestSightCm"));
+	if (!TS) TS = CM.RegisterConsoleVariable(TEXT("FPV.AAA.TestSightCm"), 0, TEXT(">0: 覆盖高炮视距(cm)、豁免起飞保护、忽略 LOS → 离屏火控 A/B 确定性获靶"), ECVF_Default);
+	if (!FParse::Value(FCommandLine::Get(), TEXT("TestSight="), TmpF)) TS->Set(60000, ECVF_SetByConsole);   // 600m 覆盖一切 slant
+	IConsoleVariable* ML = CM.FindConsoleVariable(TEXT("FPV.FC.MissLog"));
+	if (!ML) ML = CM.RegisterConsoleVariable(TEXT("FPV.FC.MissLog"), 0, TEXT("=1: 每发曳光弹打印最近接近距离+斜距+命中 → 实弹 A/B 分级统计"), ECVF_Default);
+	if (!FParse::Value(FCommandLine::Get(), TEXT("MissLog="), TmpF)) ML->Set(1, ECVF_SetByConsole);
+	int32 FCMode = 0; int32 TmpI;
+	if (FParse::Value(FCommandLine::Get(), TEXT("FCMode="), TmpI)) FCMode = TmpI;
+
+	// 清场: 只留靶机 (销毁插件预生成的玩家机体等一切其它机体, 避免高炮误选最近目标污染样本)
+	for (TActorIterator<AFpvQuadPawn> It(W); It; ++It) It->Destroy();
+
+	// 一门高炮: 部署在中心附近空地 (贴地), 炮口朝过顶 CPA 点 (仅影响初始转塔, 之后自动跟踪)
+	FVector GunWant = bCustomStart ? DeployCenter : (Field ? Field->GetActorLocation() : FVector::ZeroVector);
+	FVector GunLoc = FindOpenSpot(W, GunWant, 350.f);
+	GunLoc.Z = GroundZAt(GunLoc);
+	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	const FRotator AimYaw = (FVector(GunLoc.X + CpaCm, GunLoc.Y, GunLoc.Z + AltCm) - GunLoc).Rotation();
+	FcTestGun = W->SpawnActor<AFpvAntiAirGun>(GunLoc, FRotator(0.f, AimYaw.Yaw, 0.f), SP);
+
+	// 一架脚本靶机: 起点在炮一侧 (航路 t=0), 沿 +Y 匀速飞过, 横向(X)正弦机动; spawn transform=起点 → 出生即贴合
+	const FVector Origin(GunLoc.X + CpaCm, GunLoc.Y - HalfLen, GunLoc.Z + AltCm);
+	const FVector Vel(0.f, Speed, 0.f);
+	FActorSpawnParameters QSP; QSP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	FcTestTarget = W->SpawnActor<AFpvQuadPawn>(AFpvQuadPawn::StaticClass(), Origin, FRotator(0.f, 90.f, 0.f), QSP);
+	if (FcTestTarget)
+	{
+		FcTestTarget->HullHealthMax = 1e7f; FcTestTarget->HullHealth = 1e7f;   // 持久飞越靶 (不被 25/发曳光弹打死 → 密采最近接近样本)
+		FcTestTarget->SetScriptedCourse(true, Origin, Vel, WeaveAmp, WeaveHz);
+	}
+
+	// 持续清扫: 插件会延后生成/玩家机重生, 一次销毁不够 → 每 0.2s 销毁任何非靶机机体 (它们离炮更近会被误锁污染样本)。
+	// 若高炮已误锁外机, 外机销毁 → AdvanceTracking 见无效 → lose → 重扫自动锁回最近靶机。
+	GetWorldTimerManager().SetTimer(FcReapTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		UWorld* RW = GetWorld();
+		if (!RW) return;
+		for (TActorIterator<AFpvQuadPawn> It(RW); It; ++It)
+			if (*It != FcTestTarget) It->Destroy();
+	}), 0.2f, true);
+
+	UE_LOG(LogTemp, Display, TEXT("[FCTEST] 靶场就绪 gun=%s target=%s alt=%.0fm cpa=%.0fm speed=%.0fm/s weave=%.0fm@%.2fHz slantCPA=%.0fm FCMode=%d TestSight=%.0fm"),
+		*GetNameSafe(FcTestGun), *GetNameSafe(FcTestTarget), AltCm / 100.f, CpaCm / 100.f, Speed / 100.f,
+		WeaveAmp / 100.f, WeaveHz, FMath::Sqrt(CpaCm * CpaCm + AltCm * AltCm) / 100.f, FCMode, TS->GetInt() / 100.f);
 }
 
 // ════════════════════════════════════════ 无人机 / 目标 事件 ════════════════════════════════════════

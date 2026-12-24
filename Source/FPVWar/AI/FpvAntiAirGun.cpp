@@ -22,6 +22,16 @@ namespace
 	IConsoleVariable* GFCSeedCVar = nullptr;   // FPV.FC.Seed: 探测噪声基种子 (数字试验场可复现)
 	IConsoleVariable* GFCModeCVar = nullptr;   // FPV.FC.Mode: 0=现网单次提前(默认) 1=Kalman航迹+PIP
 	IConsoleVariable* GTestSightCVar = nullptr;// FPV.AAA.TestSightCm: >0 覆盖视距并豁免起飞保护 (离屏 A/B 确定性获靶, 0=关闭走现网)
+	IConsoleVariable* GMissLogCVar = nullptr;  // FPV.FC.MissLog: =1 每发曳光弹销毁时打印"弹道 vs 目标最近接近距离"(实弹 A/B 分级样本)
+
+	// 曳光弹销毁前分级记录: 本发弹道相对目标的最近中心距(cm) + 起射斜距(m) + 是否命中。
+	// 用最近接近距离而非"命中/脱靶"二值, 因 45cm 判定球 + 米级航迹误差下命中本就稀少, 二值无法区分两法优劣。
+	inline void ReportTracerApproach(const AFpvTracerProjectile* T, float BestApproachCm, float StartRangeCm, bool bHit)
+	{
+		if (!GMissLogCVar || GMissLogCVar->GetInt() == 0) return;
+		if (T) UE_LOG(LogTemp, Display, TEXT("[FCX] miss %s approach=%.0fcm range=%.0fm %s"),
+			*GetNameSafe(T->GetOwner()), BestApproachCm, StartRangeCm / 100.f, bHit ? TEXT("HIT") : TEXT("miss"));
+	}
 	void EnsureFcCvars()
 	{
 		if (!GFCSeedCVar)
@@ -42,11 +52,18 @@ namespace
 			GTestSightCVar = E ? E : IConsoleManager::Get().RegisterConsoleVariable(
 				TEXT("FPV.AAA.TestSightCm"), 0, TEXT(">0: 覆盖高炮视距(cm)、豁免起飞保护、忽略 LOS 遮挡 → 离屏火控 A/B 确定性获靶 (0=关闭,走现网)"), ECVF_Default);
 		}
+		if (!GMissLogCVar)
+		{
+			IConsoleVariable* E = IConsoleManager::Get().FindConsoleVariable(TEXT("FPV.FC.MissLog"));
+			GMissLogCVar = E ? E : IConsoleManager::Get().RegisterConsoleVariable(
+				TEXT("FPV.FC.MissLog"), 0, TEXT("=1: 每发曳光弹打印弹道 vs 目标最近接近距离+斜距+命中 → 实弹 A/B 分级统计 (0=关闭)"), ECVF_Default);
+		}
 		// 命令行初值 (离屏 A/B 用): UE 的 -execcmds 以 ';' 分隔只生效首条, 故直接吃原始命令行参数, 保证多条同时生效且无时序竞态
 		int32 V = 0;
 		if (FParse::Value(FCommandLine::Get(), TEXT("FCMode="), V))            { GFCModeCVar->Set(V, ECVF_SetByConsole); }
 		if (FParse::Value(FCommandLine::Get(), TEXT("TestSight="), V))         { GTestSightCVar->Set(V, ECVF_SetByConsole); }
 		if (FParse::Value(FCommandLine::Get(), TEXT("FCSeed="), V))            { GFCSeedCVar->Set(V, ECVF_SetByConsole); }
+		if (FParse::Value(FCommandLine::Get(), TEXT("MissLog="), V))           { GMissLogCVar->Set(V, ECVF_SetByConsole); }
 	}
 }
 
@@ -79,6 +96,16 @@ void AFpvTracerProjectile::Init(const FVector& Start, const FVector& VelCmS, AAc
 	Velocity = VelCmS;
 	Target = InTarget;
 	Damage = InDamage;
+	if (InTarget) StartRangeCm = float((InTarget->GetActorLocation() - Start).Size());   // 起射斜距 (A/B 统计归因)
+}
+
+// 幂等: 记录本发弹道相对目标最近接近距离, 供 MissLog 分级 (命中路径 bHit=true)
+void AFpvTracerProjectile::FinalizeReport(bool bHit)
+{
+	if (bApproachReported) { return; }
+	bApproachReported = true;
+	const float App = (BestApproachCm >= TNumericLimits<float>::Max()) ? -1.f : BestApproachCm;
+	ReportTracerApproach(this, App, StartRangeCm, bHit);
 }
 
 void AFpvTracerProjectile::BeginPlay()
@@ -98,7 +125,7 @@ void AFpvTracerProjectile::Tick(float Dt)
 	UWorld* W = GetWorld();
 	if (!W) return;
 	Life -= Dt;
-	if (Life <= 0.f) { Destroy(); return; }
+	if (Life <= 0.f) { FinalizeReport(false); Destroy(); return; }
 
 	const FVector From = GetActorLocation();
 	Velocity.Z -= 981.f * Dt;   // 弹道重力 (与高炮 ½gt² 抬高预测自洽)
@@ -118,7 +145,9 @@ void AFpvTracerProjectile::Tick(float Dt)
 		const float Len2 = Seg.SizeSquared();
 		const float S = Len2 > 1e-6f ? FMath::Clamp(FVector::DotProduct(T - From, Seg) / Len2, 0.f, 1.f) : 0.f;
 		const FVector Closest = From + Seg * S;
-		if ((Closest - T).Size() <= HitRadiusCm + TargetRadiusCm)
+		const float ApproachCm = float((Closest - T).Size());
+		if (ApproachCm < BestApproachCm) { BestApproachCm = ApproachCm; }   // A/B 分级: 记录全程最近接近
+		if (ApproachCm <= HitRadiusCm + TargetRadiusCm)
 		{
 			UE_LOG(LogTemp, Display, TEXT("[AAA] HIT %s"), *GetNameSafe(Target));
 			FFpvDamageRequest Req;
@@ -129,6 +158,7 @@ void AFpvTracerProjectile::Tick(float Dt)
 			Req.Instigator = this;
 			IFpvDamageable::Execute_ApplyFpvDamage(Target, Req);
 			UFpvCombatAudioSubsystem::PlayImpactAt(W, Closest, true);   // 金属命中机体/装甲的脆响
+			FinalizeReport(true);
 			Destroy();
 			return;
 		}
@@ -145,6 +175,7 @@ void AFpvTracerProjectile::Tick(float Dt)
 		if (Light) Light->SetIntensity(0.f);
 		PrimaryActorTick.bCanEverTick = false;
 		SetLifeSpan(0.25f);
+		FinalizeReport(false);
 		return;
 	}
 	SetActorLocation(To);
