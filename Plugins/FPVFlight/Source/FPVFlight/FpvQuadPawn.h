@@ -92,8 +92,20 @@ public:
 	// ---- B3: 部件驱动组件 (挂骨骼化 SK_* 资产时按 manifest 配 PartBindings; 默认空 = 灰盒行为不变)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "FPV|Parts") TObjectPtr<UFpvPartsDriver> PartsDriver;
 
-	enum ECam { CamFpv, CamChase, CamLos, NumCams };
+	enum ECam { CamFpv, CamChase, CamLos, CamWpn, NumCams };   // CamWpn: 终端攻击变焦相机 (P6)
 	int32 CamMode = CamFpv;
+
+	// ---- P6 HUD 遥测访问器 (供 AFpvWarHud 投影飞行路径矢量/姿态带; 轴映射同 FpvQuadPawn.cpp 内 ToUeDir×100)
+	/** 世界系速度矢量 (UE, cm/s, 已按 X,-Y,Z 翻轴) */
+	FVector GetWorldVelocityUe() const { return FVector(Sim.vel.x, -Sim.vel.y, Sim.vel.z) * 100.0f; }
+	/** 速度 km/h */
+	float GetSpeedKmh() const { return float(fpv::Len(Sim.vel) * 3.6); }
+	/** 升降率 m/s (爬升 +) */
+	float GetClimbRateMps() const { return float(Sim.vel.z); }
+	/** 相对起飞点高度 m (与插件 OSD ALT 同式) */
+	float GetAltAglM() const { return float(Sim.pos.z - StartCm.Z / 100.0 + AirStartM); }
+	/** 航向角 0..360 (机头朝向) */
+	float GetHeadingDeg() const { return float(Sim.HeadingDeg()); }
 
 	// ---- OSD 遥测
 	bool bShowSticks = true;
@@ -184,6 +196,7 @@ private:
 	UPROPERTY() TObjectPtr<UCameraComponent> FpvCam;
 	UPROPERTY() TObjectPtr<UCameraComponent> ChaseCam;
 	UPROPERTY() TObjectPtr<UCameraComponent> LosCam;
+	UPROPERTY() TObjectPtr<UCameraComponent> WpnCam;   // P6: 终端攻击变焦相机
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> CamBlock;
 	UPROPERTY() TObjectPtr<UTexture2D> BlurTex;
 

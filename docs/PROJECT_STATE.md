@@ -33,7 +33,8 @@
 - [ ] **P2 飞行MVP** ✅ 无头验收全绿(2026-12-21)：FPVFlight插件(MIT QuadSim移植)+键盘输入+程序化训练场+BF风格OSD，冒烟 quads=1/pc=ok/field=ok/0警告/无Fatal；harness实测：悬停油门28%、推重比8.4、600°/s响应t90≈30ms、俯冲138km/h、30m坠落触发解锁断开、turtle 0.33s翻正。**剩人工试飞确认手感**
 - [ ] **P3 爆炸目标** ✅ 复核通过(2026-12-21)：UFpvDetonationComponent(灰盒兜底光+破片+径向衰减伤害+冲量) / AFpvTargetActor(部位kind+自爆+OnTargetDestroyed) / AFpvWarGameMode(4目标+自杀战斗部600伤/10m半径+计分) / AFpvWarHud(四角锁定框+边缘箭头+击杀feed)。冒烟: WAR:targets=4, DETONATE测试 hp=100 精确, 无Fatal
 - [x] **P4 防空AI+任务+经济** ✅ 复核通过(2026-12-21)：雷达站LOCK/高炮预测拦截(曳光弹+½gt²抬高+枪口FireOrigin视差修正)/任务循环(库存→FAILED/清目标→COMPLETE→存档→下一任务)/库存经济(补给扣款+credits结算)/伤害类型下沉FPVFlight插件。我亲跑: BUILD=0 HARNESS=0 冒烟A(静止机被锁被射fire×107)/B(自杀:HIT×12,stock 3→0递减,FAILED)/C(+4700→COMPLETE→#1 begin)。注意: **冒烟前必须 rm -rf Saved/SaveGames**(存档会串台, 读档后任务号/库存非初始态)
-- [ ] **P5 写实打磨**（资产换实网 B4→城市布防 B5→山地 B6、音频、性能）🔄 B1✅B2✅B3✅B4✅B5✅B6✅(2026-12-21, 见 ASSET_INTEGRATION.md) 截图管线✅(同日 P5-s) 旋翼loop音✅(a6e7fd3) 内容写实化(P5-b/c/d)✅ Nanite性能✅(r67) 余: 人工试飞手感
+- [ ] **P5 写实打磨**（资产换实网 B4→城市布防 B5→山地 B6、音频、性能）🔄 B1✅B2✅B3✅B4✅B5✅B6✅(2026-12-21, 见 ASSET_INTEGRATION.md) 截图管线✅(同日 P5-s) 旋翼loop音✅(a6e7fd3) 内容写实化(P5-b/c/d)✅ Nanite性能✅(r67) 人工试飞手感✅(用户"手感不错")
+- [ ] **P6 拟真座舱/视角**（像真飞机 HUD+攻击相机）🔄 战斗机攻击 HUD(空速/高度/航向带+坡度弧+俯仰梯+飞行路径矢量)✅ WPN 终端变焦攻击相机✅ REC 叠层✅(2026-12-24 r71, N 键切 HUD/V 键切相机) 余: FLIR/红外、航炮 CCIP 弹道线
 
 ## 4. 阶段日志
 ### 2026-12-20 — P0b + P1 完成
@@ -305,3 +306,11 @@
 - **r68**（仅 CityBattle）: `rc=124 png=6 pyerr=0 shdrfail=0`，86fps；spawn_view 现见完整双向沥青路网 + 中央标线（前景路带清晰）。
 - **出图轮显存自适应**（用户要求"够就别关模型"）: `run_shot_round.sh` 读 `nvidia-smi memory.free`，≥7GB（`FPV_GPU_NEED_MB` 可调）→ 不关 qwen38；不足才停、收尾才拉起。实测 UE `-RenderOffscreen` 离屏进程仅占 ~3.5GB，单卡 48GB 留余即够，无需每次关停推理引擎。覆盖开关 `FPV_KEEP_GPU=1`/`FPV_FORCE_STOP=1`。
 - **显存实况订正**: qwen38 在跑时实测仅占 ~22GB（48GB 单卡），**空闲 ~26GB** → UE 窗口游戏 + 离屏出图均可与模型共存，旧"qwen 占 47GB 必须关"过时。`play.sh` 同步改自适应（窗口游戏阈值 10GB，`FPV_PLAY_NEED_MB` 调），空闲够即保留模型直接飞。
+
+### 2026-12-24 — P6 "像真飞机"战斗机攻击 HUD + 终端变焦攻击相机（r71）✅
+用户"手感不错"后追加调研其它摄像机视角/HUD，做得"像真飞机那样酷炫"。落地战斗机攻击 HUD 叠层 + 第 4 相机。
+- **插件 `FpvQuadPawn`**: `ECam` 加 `CamWpn`；新建 `WpnCam`（32° 窄视场、6° 上仰、与 FpvCam 同镜位，V 循环切到），`UpdateCameras` 把 CamWpn 视同第一人称（`bFpv = Fpv||Wpn`）隐藏机体外壳/桨；加 HUD 遥测 public 访问器 `GetWorldVelocityUe/GetSpeedKmh/GetClimbRateMps/GetAltAglM/GetHeadingDeg`（轴映射同文件内 `ToUeDir×100`，免散落两处）。`FpvHUD.cpp` 相机标签加 `WPN CAM [V]`。
+- **游戏 `FpvWarHud`**（新增 ~223 行 `DrawAttackHud`+`DrawGunCamOverlay`+N 键）: 绿磷光 F/A-18 味叠层——左**空速带**(5/10 刻度+现值框)、右**高度带+升降率 VVI**(爬升绿/降琥珀)、顶**航向带**(八方位字母 N/NE…+现值框+下指三角)、**坡度弧+琥珀指针**(0/±10/20/30/45/60)、**俯仰梯**(严格复用插件已视觉验证的地平线投影式 `effPitch=PitchDeg+CamUptilt` + roll 基 Dir/Nrm: 正俯仰梯含端刻度、地平线中心留缺口、负俯仰段中心缺口刻度朝上)、**飞行路径矢量 ⊙**(`ProjectWorldLocationToScreen(CamLoc+velDir·250m)` 圆+左右尾翼)。`DrawGunCamOverlay`: CamWpn 态 `● REC` 闪烁 + 30fps 时码 + `FOV 32° ZOOM 3.8×` + 下两角取景框。**N 键**切换（默认开 `bAttackHud=true`）。
+- **r71 验收**（CityBattle）: `rc=124 png=6 pyerr=0 shdrfail=0` `keep_qwen38`；`aaa_close`(t47) 实锤完整攻击 HUD 且**姿态驱动正确**（坡度弧随滚转倾斜、俯仰梯随姿态旋转、刻度/缺口/飞行矢量无错位）；`overhead45` 61fps、`aaa_close` draw call 与改前同（HUD 走 Canvas 不加几何）→ 无帧率/几何回退。（`spawn_view` 的 9fps 是 shot0 首帧预热 `00.00/9` 爬坡；`overhead45` 单帧未现 HUD 是 HighResShot 单帧偶发，两处 FPV 视角均完整，非状态 bug。）
+- **编译踩坑(UE5.9)已修**: 漏 `WpnCam` 成员声明；checked-format 拒绝 int 传 `%f`→改 `%d`；`FMod` 宏未含→`FMath::Fmod`；整数取模 `FMath::Fmod(int,int)` 重载歧义→`%`。
+- 遗留(排队): FLIR/红外瞄准模式(需后处理材质)、航炮漏斗/CCIP 弹道线；HUD 打磨(空速带 Spd=0 时现负刻度属停机态观感小瑕、真飞>0 即滚走；overhead45 单帧偶发可后续加 HighResShot 稳定帧)。

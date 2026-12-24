@@ -49,6 +49,7 @@ void AFpvWarHud::EnsureBound()
 			if (UInputComponent* IC = PC->InputComponent)
 			{
 				IC->BindKey(EKeys::B, IE_Pressed, this, &AFpvWarHud::HandleDeployKey);
+				IC->BindKey(EKeys::N, IE_Pressed, this, &AFpvWarHud::HandleToggleHud);   // P6: 攻击 HUD 开关
 				bInputBound = true;
 			}
 		}
@@ -71,10 +72,12 @@ void AFpvWarHud::DrawHUD()
 
 	const float Sc = Canvas->SizeY / 1080.f;   // 1080p 基准缩放
 	EnsureBound();
+	if (bAttackHud) DrawAttackHud(Sc);   // P6: 战斗机 HUD 叠层 (在锁定框之下, 作为底层 HUD)
 	DrawLocks(Sc);
 	DrawFeed(Sc);
 	DrawMissionPanel(Sc);
 	DrawSignalBar(Sc);
+	DrawGunCamOverlay(Sc);
 	DrawAirframeLostBanner(Sc);
 }
 
@@ -272,4 +275,224 @@ void AFpvWarHud::DrawAirframeLostBanner(float Sc)
 	const float Cx = Canvas->SizeX * 0.5f, Cy = Canvas->SizeY * 0.42f;
 	TxtLocal(Canvas, TEXT("AIRFRAME LOST 机体损失"), Cx, Cy, FLinearColor(1.f, 0.2f, 0.12f, A), 2.6f, true);
 	TxtLocal(Canvas, TEXT("按 B 出击下一架 / 库存耗尽则任务失败"), Cx, Cy + 70.f * Sc, FLinearColor(1.f, 0.9f, 0.7f, A * 0.95f), 1.2f, true);
+}
+
+// ─────────────────────────────────────────────── P6 战斗机攻击 HUD (F-18 味) + 枪炮相机叠层
+
+void AFpvWarHud::HandleToggleHud() { bAttackHud = !bAttackHud; }   // N 键
+
+void AFpvWarHud::DrawAttackHud(float Sc)
+{
+	UWorld* W = GetWorld();
+	if (!W) return;
+	const APlayerController* PC = GetOwningPlayerController();
+	const APlayerCameraManager* CM = PC ? PC->PlayerCameraManager : nullptr;
+	AFpvQuadPawn* Q = PC ? Cast<AFpvQuadPawn>(PC->GetPawn()) : nullptr;
+	if (!Q)
+		for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)
+			if (!(*It)->IsQuadDestroyed()) { Q = *It; break; }
+	if (!PC || !CM || !Q) return;
+
+	const float Wp = Canvas->SizeX, Hp = Canvas->SizeY, Cx = Wp * 0.5f, Cy = Hp * 0.5f;
+	const float Focal = Cx / FMath::Tan(FMath::DegreesToRadians(CM->GetFOVAngle() * 0.5f));
+	const float Spd = Q->GetSpeedKmh(), Alt = Q->GetAltAglM(), Vvi = Q->GetClimbRateMps(), Hdg = Q->GetHeadingDeg();
+	const bool bFP = (Q->CamMode == AFpvQuadPawn::CamFpv || Q->CamMode == AFpvQuadPawn::CamWpn);
+	const float effPitch = float(Q->Sim.PitchDeg() + Q->CamUptiltDeg);   // 与插件地平线同式 (含云台仰角)
+	const float rollDeg = float(Q->Sim.RollDeg());
+	const FLinearColor G(0.35f, 1.f, 0.55f, 0.92f), Gd(0.4f, 1.f, 0.6f, 0.5f), Gb(0.f, 0.f, 0.f, 0.45f), Wh(0.9f, 0.95f, 1.f, 0.95f);
+
+	// ---- 空速带 (左): 5km/h 次刻度 / 10 主刻度, 现值框居中
+	{
+		const float bx = 34.f * Sc, bw = 60.f * Sc, px = 2.4f * Sc, span = Cy * 0.66f;
+		const float lo = Spd - span / px, hi = Spd + span / px;
+		for (float s = FMath::FloorToFloat(lo / 5.f) * 5.f; s <= hi; s += 5.f)
+		{
+			const float y = Cy - (s - Spd) * px;
+			const bool maj = FMath::IsNearlyZero(FMath::Fmod(s, 10.f), 0.05f);
+			const float L = (maj ? 15.f : 8.f) * Sc;
+			DrawLine(bx + bw, y, bx + bw - L, y, maj ? G : Gd, maj ? 2.f : 1.f);
+			if (maj) TxtLocal(Canvas, FString::Printf(TEXT("%.0f"), s), bx + bw - L - 6.f * Sc, y - 9.f * Sc, G, 0.72f, false);
+		}
+		DrawRect(Gb, bx, Cy - 16.f * Sc, bw, 32.f * Sc);
+		DrawLine(bx, Cy - 16.f * Sc, bx + bw, Cy - 16.f * Sc, G, 1.5f);
+		DrawLine(bx, Cy + 16.f * Sc, bx + bw, Cy + 16.f * Sc, G, 1.5f);
+		DrawLine(bx, Cy - 16.f * Sc, bx, Cy + 16.f * Sc, G, 1.5f);
+		DrawLine(bx + bw, Cy - 16.f * Sc, bx + bw, Cy + 16.f * Sc, G, 1.5f);
+		TxtLocal(Canvas, FString::Printf(TEXT("%3.0f"), Spd), bx + bw * 0.5f, Cy - 13.f * Sc, Wh, 1.2f, true);
+		TxtLocal(Canvas, TEXT("KM/H"), bx + bw + 2.f * Sc, Cy - 34.f * Sc, Gd, 0.6f, false);
+	}
+
+	// ---- 高度带 (右) + 升降率 VVI
+	{
+		const float bw = 60.f * Sc, bx = Wp - 34.f * Sc - bw, px = 1.15f * Sc, span = Cy * 0.66f;
+		const float lo = Alt - span / px, hi = Alt + span / px;
+		for (float a = FMath::FloorToFloat(lo / 5.f) * 5.f; a <= hi; a += 5.f)
+		{
+			const float y = Cy - (a - Alt) * px;
+			const bool maj = FMath::IsNearlyZero(FMath::Fmod(a, 10.f), 0.05f);
+			const float L = (maj ? 15.f : 8.f) * Sc;
+			DrawLine(bx, y, bx + L, y, maj ? G : Gd, maj ? 2.f : 1.f);
+			if (maj) TxtLocal(Canvas, FString::Printf(TEXT("%.0f"), a), bx + L + 6.f * Sc, y - 9.f * Sc, G, 0.72f, false);
+		}
+		DrawRect(Gb, bx, Cy - 16.f * Sc, bw, 32.f * Sc);
+		DrawLine(bx, Cy - 16.f * Sc, bx + bw, Cy - 16.f * Sc, G, 1.5f);
+		DrawLine(bx, Cy + 16.f * Sc, bx + bw, Cy + 16.f * Sc, G, 1.5f);
+		DrawLine(bx, Cy - 16.f * Sc, bx, Cy + 16.f * Sc, G, 1.5f);
+		DrawLine(bx + bw, Cy - 16.f * Sc, bx + bw, Cy + 16.f * Sc, G, 1.5f);
+		TxtLocal(Canvas, FString::Printf(TEXT("%4.0f"), Alt), bx + bw * 0.5f, Cy - 13.f * Sc, Wh, 1.1f, true);
+		TxtLocal(Canvas, TEXT("ALT M"), bx - 44.f * Sc, Cy - 34.f * Sc, Gd, 0.6f, false);
+		const float VviColC = Vvi > 0.3f ? 1 : (Vvi < -0.3f ? 2 : 0);
+		const FLinearColor VC = VviColC == 1 ? G : (VviColC == 2 ? FLinearColor(1.f, 0.7f, 0.3f, 0.9f) : Gd);
+		TxtLocal(Canvas, FString::Printf(TEXT("%+.1f m/s"), Vvi), bx + bw * 0.5f, Cy + 44.f * Sc, VC, 0.8f, true);
+	}
+
+	// ---- 航向带 (顶): 5° 次 / 10° 主刻度 + 八方位字母, 现值框居中 + 下指三角
+	{
+		const float hy = 78.f * Sc, px = 5.5f * Sc, half = 230.f * Sc;
+		for (float h = -180.f; h <= 180.f; h += 5.f)
+		{
+			const float x = Cx + h * px;
+			if (FMath::Abs(x - Cx) > half) continue;
+			const float absH = FMath::Fmod(Hdg + h + 360.f, 360.f);
+			const bool maj = FMath::IsNearlyZero(FMath::Fmod(absH, 10.f), 0.05f);
+			const float L = (maj ? 14.f : 7.f) * Sc;
+			DrawLine(x, hy, x, hy + L, maj ? G : Gd, maj ? 2.f : 1.f);
+			if (maj)
+			{
+				const int32 a0 = FMath::RoundToInt(absH) % 360;
+				const int32 card = a0 / 45;
+				static const TCHAR* CN[] = { TEXT("N"), TEXT("NE"), TEXT("E"), TEXT("SE"), TEXT("S"), TEXT("SW"), TEXT("W"), TEXT("NW") };
+				const FString Lab = (a0 % 45 == 0) ? FString(CN[card]) : FString::Printf(TEXT("%03d"), a0);
+				TxtLocal(Canvas, Lab, x, hy + L + 2.f * Sc, G, 0.64f, true);
+			}
+		}
+		DrawRect(Gb, Cx - 30.f * Sc, hy - 22.f * Sc, 60.f * Sc, 22.f * Sc);
+		TxtLocal(Canvas, FString::Printf(TEXT("%03d"), FMath::RoundToInt(Hdg) % 360), Cx, hy - 20.f * Sc, Wh, 0.95f, true);
+		DrawLine(Cx - 6.f * Sc, hy - 2.f * Sc, Cx + 6.f * Sc, hy - 2.f * Sc, G, 2.f);
+		DrawLine(Cx - 6.f * Sc, hy - 2.f * Sc, Cx, hy + 6.f * Sc, G, 2.f);
+		DrawLine(Cx + 6.f * Sc, hy - 2.f * Sc, Cx, hy + 6.f * Sc, G, 2.f);
+	}
+
+	// ---- 坡度弧 + 指针 (顶中心, 绕屏心半径): 0/±10/±20/±30/±45/±60
+	{
+		const float R = 205.f * Sc, rollRad = FMath::DegreesToRadians(rollDeg);
+		const float ticks[] = { 0.f, 10.f, 20.f, 30.f, 45.f, 60.f, -10.f, -20.f, -30.f, -45.f, -60.f };
+		for (float t : ticks)
+		{
+			const float a = FMath::DegreesToRadians(t);
+			const FVector2D dir(FMath::Sin(a), -FMath::Cos(a));
+			const float Lt = (t == 0.f || FMath::Abs(t) == 30.f || FMath::Abs(t) == 60.f) ? 16.f : 8.f;
+			DrawLine(Cx + dir.X * R, Cy + dir.Y * R, Cx + dir.X * (R - Lt), Cy + dir.Y * (R - Lt), t == 0.f ? Wh : G, t == 0.f ? 2.f : 1.5f);
+		}
+		const FVector2D pd(FMath::Sin(rollRad), -FMath::Cos(rollRad));
+		const FVector2D pv(-pd.Y, pd.X);
+		const FVector2D tip(Cx + pd.X * (R - 4.f * Sc), Cy + pd.Y * (R - 4.f * Sc));
+		const FLinearColor Amber(1.f, 0.85f, 0.3f, 0.95f);
+		DrawLine(tip.X, tip.Y, Cx + pd.X * (R - 20.f * Sc) + pv.X * 6.f * Sc, Cy + pd.Y * (R - 20.f * Sc) + pv.Y * 6.f * Sc, Amber, 2.5f);
+		DrawLine(tip.X, tip.Y, Cx + pd.X * (R - 20.f * Sc) - pv.X * 6.f * Sc, Cy + pd.Y * (R - 20.f * Sc) - pv.Y * 6.f * Sc, Amber, 2.5f);
+	}
+
+	// ---- 中心武器瞄准点 (仅 WPN 变焦态; FPV 已有插件十字线)
+	if (Q->CamMode == AFpvQuadPawn::CamWpn)
+	{
+		DrawLine(Cx - 20.f * Sc, Cy, Cx - 7.f * Sc, Cy, G, 2.f);
+		DrawLine(Cx + 7.f * Sc, Cy, Cx + 20.f * Sc, Cy, G, 2.f);
+		DrawLine(Cx, Cy - 7.f * Sc, Cx, Cy + 7.f * Sc, G, 2.f);
+		DrawRect(G, Cx - 1.5f, Cy - 1.5f, 3.f, 3.f);
+		TxtLocal(Canvas, TEXT("ATT"), Cx + 26.f * Sc, Cy - 8.f * Sc, G, 0.7f, false);
+	}
+
+	// ---- 俯仰梯 + 飞行路径矢量 (仅第一人称 FPV/WPN): 与插件地平线同式, roll 基 Dir/Nrm
+	if (bFP)
+	{
+		const float rollRad = FMath::DegreesToRadians(rollDeg);
+		const FVector2D Dir(FMath::Cos(rollRad), -FMath::Sin(rollRad));   // 梯水平方向
+		const FVector2D Nrm(-Dir.Y, Dir.X);                                 // 沿梯向下 (roll=0 → (0,1))
+		for (int32 ai = -30; ai <= 30; ai += 5)
+		{
+			const float a = (float)ai;
+			const float e = FMath::Clamp(effPitch - a, -70.f, 70.f);
+			const float Off = Focal * FMath::Tan(FMath::DegreesToRadians(e));
+			if (FMath::Abs(Off) > Hp * 0.42f) continue;
+			const FVector2D C(Cx + Nrm.X * Off, Cy + Nrm.Y * Off);
+			if (ai == 0)   // 地平线: 中心留缺口
+			{
+				const float L = 150.f * Sc;
+				DrawLine(C.X - Dir.X * L, C.Y - Dir.Y * L, C.X - Dir.X * 12.f * Sc, C.Y - Dir.Y * 12.f * Sc, G, 2.f);
+				DrawLine(C.X + Dir.X * 12.f * Sc, C.Y + Dir.Y * 12.f * Sc, C.X + Dir.X * L, C.Y + Dir.Y * L, G, 2.f);
+				continue;
+			}
+			const bool maj = (FMath::Abs(ai) % 10 == 0), pos = (ai > 0);
+			const float hl = (maj ? 54.f : 30.f) * Sc;
+			if (pos)
+			{
+				DrawLine(C.X - Dir.X * hl, C.Y - Dir.Y * hl, C.X + Dir.X * hl, C.Y + Dir.Y * hl, G, maj ? 2.f : 1.5f);
+				for (float sg = -1.f; sg <= 1.f; sg += 2.f)
+				{
+					const FVector2D end(C.X + Dir.X * hl * sg, C.Y + Dir.Y * hl * sg);
+					DrawLine(end.X, end.Y, end.X + Nrm.X * 8.f * Sc, end.Y + Nrm.Y * 8.f * Sc, G, 1.5f);   // 刻度朝下
+					TxtLocal(Canvas, FString::Printf(TEXT("%d"), FMath::Abs(ai)), end.X + Dir.X * 14.f * Sc * sg, end.Y - 8.f * Sc, G, 0.6f, true);
+				}
+			}
+			else
+			{
+				const float inn = (maj ? 26.f : 16.f) * Sc;   // 负俯仰 rung 中心缺口
+				DrawLine(C.X - Dir.X * hl, C.Y - Dir.Y * hl, C.X - Dir.X * inn, C.Y - Dir.Y * inn, Gd, 1.5f);
+				DrawLine(C.X + Dir.X * inn, C.Y + Dir.Y * inn, C.X + Dir.X * hl, C.Y + Dir.Y * hl, Gd, 1.5f);
+				for (float sg = -1.f; sg <= 1.f; sg += 2.f)
+				{
+					const FVector2D end(C.X + Dir.X * hl * sg, C.Y + Dir.Y * hl * sg);
+					DrawLine(end.X, end.Y, end.X - Nrm.X * 8.f * Sc, end.Y - Nrm.Y * 8.f * Sc, Gd, 1.5f);   // 刻度朝上
+					TxtLocal(Canvas, FString::Printf(TEXT("-%d"), FMath::Abs(ai)), end.X + Dir.X * 16.f * Sc * sg, end.Y - 8.f * Sc, Gd, 0.6f, true);
+				}
+			}
+		}
+		// 飞行路径矢量 ⊙ (速度矢量): 投到相机前方一点
+		if (Spd > 3.f)
+		{
+			const FVector vdir = Q->GetWorldVelocityUe().GetSafeNormal();
+			const FVector2D S2 = [&]{ FVector2D s(0, 0); PC->ProjectWorldLocationToScreen(CM->GetCameraLocation() + vdir * 25000.f, s, false); return s; }();
+			if (!S2.ContainsNaN() && S2.X > -Hp && S2.X < Wp + Hp && S2.Y > -Hp && S2.Y < Hp + Hp)
+			{
+				const float r = 10.f * Sc; const int32 N = 20; float px2 = S2.X + r, py2 = S2.Y;
+				for (int32 k = 1; k <= N; ++k) { const float th = 2.f * PI * k / N; const float nx = S2.X + FMath::Cos(th) * r, ny = S2.Y + FMath::Sin(th) * r; DrawLine(px2, py2, nx, ny, G, 2.f); px2 = nx; py2 = ny; }
+				DrawLine(S2.X - r, S2.Y, S2.X - r - 14.f * Sc, S2.Y, G, 2.f);
+				DrawLine(S2.X + r, S2.Y, S2.X + r + 14.f * Sc, S2.Y, G, 2.f);
+				DrawLine(S2.X, S2.Y - r, S2.X, S2.Y - r - 9.f * Sc, G, 2.f);
+			}
+		}
+	}
+}
+
+// WPN CAM 变焦态录制叠层: REC 红点 + 时码 + 视场倍率 + 四角取景框 (军用枪炮/吊舱镜头味)
+void AFpvWarHud::DrawGunCamOverlay(float Sc)
+{
+	UWorld* W = GetWorld();
+	if (!W) return;
+	const APlayerController* PC = GetOwningPlayerController();
+	AFpvQuadPawn* Q = PC ? Cast<AFpvQuadPawn>(PC->GetPawn()) : nullptr;
+	if (!Q)
+		for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)
+			if (!(*It)->IsQuadDestroyed()) { Q = *It; break; }
+	if (!Q || Q->CamMode != AFpvQuadPawn::CamWpn) return;
+
+	const float Wp = Canvas->SizeX, Hp = Canvas->SizeY, M = 40.f * Sc;
+	const bool bRec = FMath::Fmod((float)W->GetRealTimeSeconds(), 1.f) < 0.6f;
+	const FLinearColor G(0.4f, 1.f, 0.6f, 0.9f), Dim(0.7f, 0.85f, 0.75f, 0.8f);
+	if (bRec) DrawRect(FLinearColor(1.f, 0.15f, 0.1f, 0.95f), M, M, 11.f * Sc, 11.f * Sc);
+	TxtLocal(Canvas, TEXT("REC  WPN CAM"), M + 20.f * Sc, M - 3.f * Sc, bRec ? FLinearColor(1.f, 0.3f, 0.25f, 0.95f) : Dim, 0.95f, false);
+	const int32 Tf = (int32)(Q->FlightTime * 30.0);
+	TxtLocal(Canvas, FString::Printf(TEXT("%02d:%02d:%02d"), (Tf / 1800) % 60, (Tf / 30) % 60, Tf % 30),
+		Wp - M, M - 3.f * Sc, Dim, 0.85f, false);
+	TxtLocal(Canvas, TEXT("FOV 32°  ZOOM 3.8×"), M + 20.f * Sc, M + 22.f * Sc, G, 0.72f, false);
+
+	// 四角取景框
+	const float L = 52.f * Sc, T = 2.f;
+	auto Cnr = [&](float x, float y, float sx, float sy)
+	{
+		DrawLine(x, y, x + L * sx, y, G, T);
+		DrawLine(x, y, x, y + L * sy, G, T);
+	};
+	Cnr(M, Hp - M - 8.f * Sc, 1.f, -1.f);
+	Cnr(Wp - M, Hp - M - 8.f * Sc, -1.f, -1.f);
 }

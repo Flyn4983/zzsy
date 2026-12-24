@@ -69,7 +69,12 @@ void AFpvHUD::DrawHUD()
 	Txt(FString::Printf(TEXT("%3.0f KM/H"), Spd), M, H - M - 64 * U, White);
 	Txt(FString::Printf(TEXT("ALT %4.1f M"), Alt), M, H - M - 32 * U, White);
 	Txt(FString::Printf(TEXT("THR %3.0f%%"), Q->In.throttle * 100.0), W - M - 150 * U, H - M - 32 * U, White);
-	if (Q->CamMode != AFpvQuadPawn::CamFpv) Txt(Q->CamMode == AFpvQuadPawn::CamChase ? TEXT("CHASE CAM [V]") : TEXT("LINE OF SIGHT [V]"), Cx, M, Dim, 0.9f, true);
+	if (Q->CamMode != AFpvQuadPawn::CamFpv)
+	{
+		const TCHAR* Label = Q->CamMode == AFpvQuadPawn::CamChase ? TEXT("CHASE CAM [V]")
+		                 : Q->CamMode == AFpvQuadPawn::CamWpn   ? TEXT("WPN CAM [V]") : TEXT("LINE OF SIGHT [V]");
+		Txt(Label, Cx, M, Dim, 0.9f, true);
+	}
 
 	// ---- status / warnings (bottom centre); ARMED shows briefly, warnings blink
 	FString Status; FLinearColor SC = White; bool bWarn = false;

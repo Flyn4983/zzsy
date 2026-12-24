@@ -202,6 +202,12 @@ AFpvQuadPawn::AFpvQuadPawn()
 	LosCam->SetupAttachment(Root);
 	LosCam->SetUsingAbsoluteLocation(true); LosCam->SetUsingAbsoluteRotation(true);
 	LosCam->SetFieldOfView(70.f);
+	// P6: 终端攻击变焦相机 (V 切到 CamWpn) — 窄视场对准机头前方, 俯冲投放时框住落点; 与 FpvCam 同镜位
+	WpnCam = CreateDefaultSubobject<UCameraComponent>(TEXT("WpnCam"));
+	WpnCam->SetupAttachment(Root);
+	WpnCam->SetRelativeLocation(LensCm);
+	WpnCam->SetRelativeRotation(FRotator(6.f, 0.f, 0.f));
+	WpnCam->SetFieldOfView(32.f);
 }
 
 UStaticMeshComponent* AFpvQuadPawn::Part(UStaticMesh* Mesh, const FVector& LocCm, const FRotator& Rot, const FVector& SizeCm, const FLinearColor& Color, float MeshSizeCm)
@@ -738,8 +744,10 @@ void AFpvQuadPawn::UpdateCameras(float Dt)
 	ChaseCam->SetWorldLocationAndRotation(ChasePos, (Pos - ChasePos).Rotation());
 	LosCam->SetWorldLocationAndRotation(StartCm + FVector(-500.f, 300.f, 170.f), (Pos - (StartCm + FVector(-500.f, 300.f, 170.f))).Rotation());
 	FpvCam->SetActive(CamMode == CamFpv); ChaseCam->SetActive(CamMode == CamChase); LosCam->SetActive(CamMode == CamLos);
+	WpnCam->SetActive(CamMode == CamWpn);
 	// in the FPV view the quad stays visible (props in the corners of the image) except the camera's own housing
-	const bool bFpv = CamMode == CamFpv;
+	// P6: CamWpn 也是机体挂载第一视角 → 同样隐藏外壳/桨, 免得变焦画面里拍到自己的机头
+	const bool bFpv = (CamMode == CamFpv || CamMode == CamWpn);
 	Body->SetVisibility(!bFpv || bPropsInView, true);
 	if (CamBlock) CamBlock->SetVisibility(!bFpv);
 	for (const FProp& P : Props) if (P.Spin && Body->IsVisible()) { const bool bS = Sim.motor[&P - Props] > 0.015; P.Blades->SetVisibility(!bS); P.Disc->SetVisibility(bS); }
