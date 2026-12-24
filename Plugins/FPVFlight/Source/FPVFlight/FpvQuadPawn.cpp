@@ -745,15 +745,18 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 	{
 		const FVector Here = ToUe(Sim.pos);
 		FVector Dir = AutoEngageTgtCm - Here;
-		const float Dist = static_cast<float>(Dir.Size());
+		const float Dist = static_cast<float>(Dir.Size());   // cm
+		// 距离自适应速度: >120m 巡航(快接近), ≤120m 降到 ~11m/s 使终端 HUD + T- 倒计时多停留(~11s)便于观察,
+		// 且撞毁瞬间不突兀; 终端判定需接近率>5m/s, 11>5 仍满足。
+		const float Spd = (Dist > 12000.f) ? AutoEngageSpeedMps : 11.f;
 		if (Dist > 150.f)   // >1.5m 才推进 (到点附近停, 留给终端判定/坠毁)
 		{
 			Dir /= Dist;
-			const FVector Next = Here + Dir * (static_cast<double>(AutoEngageSpeedMps) * 100.0 * Dt);   // cm
+			const FVector Next = Here + Dir * (static_cast<double>(Spd) * 100.0 * Dt);   // cm
 			SetActorLocation(Next);
 			Sim.pos = FromUe(Next);
 			const V3 DirS = FromUeDir(Dir);
-			Sim.vel = V3(DirS.x * AutoEngageSpeedMps, DirS.y * AutoEngageSpeedMps, DirS.z * AutoEngageSpeedMps);   // 解析速度 (m/s)
+			Sim.vel = V3(DirS.x * Spd, DirS.y * Spd, DirS.z * Spd);   // 解析速度 (m/s)
 		}
 		else { Sim.vel = V3(); }
 		Sim.armed = true;   // 演示需解锁态 (HUD/OSD 正常, 速度由上面直接写)
