@@ -4,10 +4,12 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Math/RandomStream.h"
 #include "FpvAntiAirAware.h"
 #include "FpvAntiAirGun.generated.h"
 
 class AFpvQuadPawn;
+class UFpvTrackManager;
 class UStaticMeshComponent;
 class UPointLightComponent;
 
@@ -68,6 +70,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float ConeHalfAngleDeg = 0.8f; // 束间散布锥基准半角
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float HitDamage = 25.f;        // 单发命中伤害
 
+	// ---- Pass2·步骤2 航迹传感器层 (commit3): 光电探测上报 UFpvTrackManager 的量测 σ 模型 (公开可调) ----
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA|Track", meta = (ClampMin = "0")) float OpticSigmaBaseCm = 15.f;   // 光电位置基准 σ (cm)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA|Track", meta = (ClampMin = "0")) float OpticSigmaPerRad = 0.004f;  // 随距角 σ (4 mrad: σ += 4mrad×距)
+
 	/** 雷达预警网: 共享目标 (优先级高于自身感知; null → 撤销) */
 	virtual void NotifyRadarTarget_Implementation(AFpvQuadPawn* Quad) override;
 
@@ -108,4 +114,8 @@ private:
 	float LosTimer = 0.f;        // 自身 LOS 阻塞累计 (雷达 fed 目标超 3s 阻塞则放弃)
 	float RadarFeedAge = 0.f;    // 雷达共享保鲜计时 (雷达站死/失联 1.5s → 退回自身感知)
 	bool bThreatReported = false; // 已向交战子系统报告"我锁住玩家"的边沿缓存 (State!=Idle && Target 有效)
+
+	// ---- Pass2·步骤2 航迹传感器层 (commit3): 光电探测 → 带种子噪声位置量测 → 上报 UFpvTrackManager (与开火路径并行) ----
+	FRandomStream DetectionRng;      // 种子化探测噪声 (跨帧可重放; 绝不用全局 FRand → 数字试验场可复现)
+	UFpvTrackManager* TrackMgr = nullptr;   // 世界航迹子系统 (BeginPlay 解析一次; 非 UPROPERTY: 世界持有)
 };

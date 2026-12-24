@@ -13,6 +13,30 @@
 #include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "../Engagement/FpvEngagementSubsystem.h"
+#include "../Tracking/FpvTrackManager.h"
+#include "HAL/IConsoleManager.h"
+
+// ── Pass2·步骤2 火控/航迹 CVar (进程级, 跨世界注册一次) ──────────────────────
+namespace
+{
+	IConsoleVariable* GFCSeedCVar = nullptr;   // FPV.FC.Seed: 探测噪声基种子 (数字试验场可复现)
+	IConsoleVariable* GFCModeCVar = nullptr;   // FPV.FC.Mode: 0=现网单次提前(默认) 1=Kalman航迹+PIP
+	void EnsureFcCvars()
+	{
+		if (!GFCSeedCVar)
+		{
+			IConsoleVariable* E = IConsoleManager::Get().FindConsoleVariable(TEXT("FPV.FC.Seed"));
+			GFCSeedCVar = E ? E : IConsoleManager::Get().RegisterConsoleVariable(
+				TEXT("FPV.FC.Seed"), 20251224, TEXT("火控/航迹探测噪声基种子 (同种子=同重放)"), ECVF_Default);
+		}
+		if (!GFCModeCVar)
+		{
+			IConsoleVariable* E = IConsoleManager::Get().FindConsoleVariable(TEXT("FPV.FC.Mode"));
+			GFCModeCVar = E ? E : IConsoleManager::Get().RegisterConsoleVariable(
+				TEXT("FPV.FC.Mode"), 0, TEXT("火控解算: 0=现网单次提前(默认) 1=Kalman航迹+PIP (A/B 验证后再翻默认)"), ECVF_Default);
+		}
+	}
+}
 
 // ══════════════════════════════════════════════════ 曳光弹 ══════════════════════════════════════════════
 
@@ -196,6 +220,13 @@ void AFpvAntiAirGun::BeginPlay()
 	}
 	// 截图/展示专用后门: -FPVNoAAA → 保护窗无限大 (仅自动化取证用, 不碰默认值)
 	if (FParse::Param(FCommandLine::Get(), TEXT("FPVNoAAA"))) SpawnProtectS = 1e9f;
+
+	// Pass2·步骤2: 火控 CVar + 种子化探测噪声 + 解析航迹子系统
+	EnsureFcCvars();
+	const int32 BaseSeed = GFCSeedCVar ? GFCSeedCVar->GetInt() : 20251224;
+	DetectionRng.Initialize(BaseSeed ^ (int32)(GetUniqueID() * 2654435761u));   // 每炮唯一但确定性
+	TrackMgr = GetWorld()->GetSubsystem<UFpvTrackManager>();
+
 	UE_LOG(LogTemp, Display, TEXT("[AAA] gun online @ (%.0f,%.0f) sight=%.0fm protect=%.0fs"),
 		GetActorLocation().X / 100.f, GetActorLocation().Y / 100.f, SightRangeCm / 100.f, SpawnProtectS);
 }
@@ -406,6 +437,21 @@ void AFpvAntiAirGun::Tick(float Dt)
 			if (UFpvEngagementSubsystem* Eng = GetWorld()->GetSubsystem<UFpvEngagementSubsystem>())
 				bHasThreat ? Eng->ReportThreatLock(this) : Eng->ReportThreatClear(this);
 		}
+	}
+
+	// Pass2·步骤2 commit3: 光电探测上报航迹 (与开火路径**并行**, 本提交不改现有开火)。σ=基准+4mrad×距; 种子高斯 Box-Muller。
+	if (Target && TrackMgr)
+	{
+		const FVector T = Target->GetActorLocation();
+		const float SensorRange = float((T - (PitchArm ? PitchArm->GetComponentLocation() : GetActorLocation())).Size());
+		const float Sig = OpticSigmaBaseCm + OpticSigmaPerRad * SensorRange;
+		auto Gauss = [this]() -> float
+		{
+			const float u1 = 1.f - DetectionRng.FRand(), u2 = DetectionRng.FRand();
+			return FMath::Sqrt(-2.f * FMath::Loge(FMath::Max(u1, KINDA_SMALL_NUMBER))) * FMath::Cos(2.f * PI * u2);
+		};
+		const FVector Meas = T + FVector(Gauss() * Sig, Gauss() * Sig, Gauss() * Sig);
+		TrackMgr->ReportDetection(Target, Meas, Sig);
 	}
 
 	// 感知节拍: 无目标时每 0.3s 自扫一轮
