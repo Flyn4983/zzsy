@@ -14,6 +14,13 @@ static const TCHAR* GLockBeepAsset     = TEXT("/Game/Audio/S_Lock_Beep.S_Lock_Be
 static const TCHAR* GTerminalAlarmAsset = TEXT("/Game/Audio/S_Terminal_Alarm.S_Terminal_Alarm");
 static const TCHAR* GThreatWarnAsset   = TEXT("/Game/Audio/S_Threat_Warning.S_Threat_Warning");
 
+// 一次性定位战斗音 (爆炸分层 / 发射 / 撞击)。同命名规则 /Game/Audio/<Name>.<Name>。
+static const TCHAR* GExplosionHeavyAsset = TEXT("/Game/Audio/S_Explosion_Heavy.S_Explosion_Heavy");
+static const TCHAR* GExplosionDeepAsset  = TEXT("/Game/Audio/S_Explosion_Deep.S_Explosion_Deep");
+static const TCHAR* GImpactHeavyAsset    = TEXT("/Game/Audio/S_Impact_Heavy.S_Impact_Heavy");
+static const TCHAR* GImpactMetalAsset    = TEXT("/Game/Audio/S_Impact_Metal.S_Impact_Metal");
+static const TCHAR* GMissileLaunchAsset  = TEXT("/Game/Audio/S_Missile_Launch.S_Missile_Launch");
+
 void UFpvCombatAudioSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
@@ -152,4 +159,48 @@ void UFpvCombatAudioSubsystem::StopCue(FTimerHandle& InHandle)
 	UWorld* OwnWorld = GetWorld();
 	if (OwnWorld) OwnWorld->GetTimerManager().ClearTimer(InHandle);
 	else InHandle.Invalidate();
+}
+
+// ------------------------------------------------------------------------------------------------ 一次性定位战斗音 (爆炸分层 / 发射 / 撞击)
+
+void UFpvCombatAudioSubsystem::EnsureBoomPack()
+{
+	// 各槽位独立惰性解析 (ResolveCue 内部对每槽位全生命周期只探一次包, 缺包只警告一次不刷屏)
+	ResolveCue(SoundExplosionHeavy, bTriedBoomHeavy, GExplosionHeavyAsset);
+	ResolveCue(SoundExplosionDeep,  bTriedBoomDeep,  GExplosionDeepAsset);
+	ResolveCue(SoundImpactHeavy,    bTriedImpHeavy,  GImpactHeavyAsset);
+	ResolveCue(SoundImpactMetal,    bTriedImpMetal,  GImpactMetalAsset);
+	ResolveCue(SoundMissileLaunch,  bTriedLaunch,    GMissileLaunchAsset);
+}
+
+void UFpvCombatAudioSubsystem::PlayExplosionAt(UWorld* World, const FVector& Loc, float RadiusCm)
+{
+	UFpvCombatAudioSubsystem* A = World ? World->GetSubsystem<UFpvCombatAudioSubsystem>() : nullptr;
+	if (!A) return;
+	A->EnsureBoomPack();
+	const bool bBig = RadiusCm >= 600.f;   // 6m 半径 ≈ 真战斗部; 更小者多为纯特效/近场 → 用更脆的撞击体
+	USoundBase* Body = bBig ? A->SoundExplosionHeavy : A->SoundImpactHeavy;
+	if (Body)
+		UGameplayStatics::PlaySoundAtLocation(World, Body, Loc, FRotator::ZeroRotator, 1.5f, FMath::FRandRange(0.92f, 1.08f));
+	// 分层: 大战斗部在主体之上再压一层低沉 sub-bass (音量更高/变调更低) → 厚重拖尾的"真爆炸"
+	if (bBig && A->SoundExplosionDeep)
+		UGameplayStatics::PlaySoundAtLocation(World, A->SoundExplosionDeep, Loc, FRotator::ZeroRotator, 2.0f, FMath::FRandRange(0.80f, 0.90f));
+}
+
+void UFpvCombatAudioSubsystem::PlayLaunchAt(UWorld* World, const FVector& Loc)
+{
+	UFpvCombatAudioSubsystem* A = World ? World->GetSubsystem<UFpvCombatAudioSubsystem>() : nullptr;
+	if (!A) return;
+	A->EnsureBoomPack();
+	if (A->SoundMissileLaunch)
+		UGameplayStatics::PlaySoundAtLocation(World, A->SoundMissileLaunch, Loc, FRotator::ZeroRotator, 1.2f, FMath::FRandRange(0.95f, 1.05f));
+}
+
+void UFpvCombatAudioSubsystem::PlayImpactAt(UWorld* World, const FVector& Loc, bool bMetal)
+{
+	UFpvCombatAudioSubsystem* A = World ? World->GetSubsystem<UFpvCombatAudioSubsystem>() : nullptr;
+	if (!A) return;
+	A->EnsureBoomPack();
+	if (USoundBase* S = bMetal ? A->SoundImpactMetal : A->SoundImpactHeavy)
+		UGameplayStatics::PlaySoundAtLocation(World, S, Loc, FRotator::ZeroRotator, 0.9f, FMath::FRandRange(0.90f, 1.10f));
 }

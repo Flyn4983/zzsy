@@ -17,13 +17,10 @@
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "Misc/PackageName.h"
+#include "../Engagement/FpvCombatAudioSubsystem.h"
 
-// 兜底软路径 (tools/import_audio_kit.py 的导入产物): 只在首次起爆时惰性尝试一次。
-// 用 DoesPackageExist 先探包 — TryLoad 对不存在的包会刷 LogStreaming 报错, 灰盒阶段要绝对安静。
-static const FSoftObjectPath GDetonationFallbackSounds[] = {
-	FSoftObjectPath(TEXT("/Game/Audio/S_Explosion_Heavy.S_Explosion_Heavy")),
-	FSoftObjectPath(TEXT("/Game/Audio/S_Impact_Heavy.S_Impact_Heavy")),
-};
+// 爆炸/撞击/发射音已上收到常驻 UFpvCombatAudioSubsystem (GC-safe 缓存, 每世界解析一次)。
+// 旧版在此用进程级 static + 每爆临时 new 的组件数组装载, 第二次起的新组件跳过装载 → 静默; 故移除。
 
 namespace
 {
@@ -56,24 +53,17 @@ void UFpvDetonationComponent::TriggerDetonation(const FVector& Loc, AActor* Caus
 	UWorld* World = GetWorld();
 	if (!World) return;
 
-	// ──────────────────────────────── 0) 音效: 随机一发 + 微随机变调 (-nullrhi 走 Null 音频设备, 不崩)
-	static bool bFallbackTried = false;
-	if (ExplosionSounds.IsEmpty() && !bFallbackTried)
-	{
-		bFallbackTried = true;
-		for (const FSoftObjectPath& Stp : GDetonationFallbackSounds)
-		{
-			if (!FPackageName::DoesPackageExist(Stp.GetLongPackageName())) continue;   // UE5.9: 无 GetPackagePath, 用 LongPackageName
-			if (USoundBase* S = Cast<USoundBase>(Stp.TryLoad())) ExplosionSounds.Add(S);
-		}
-		// 每进程仅一次, 冒烟可核对加载数; 资产缺失时 N=0 也保持无报错
-		UE_LOG(LogTemp, Display, TEXT("[SFX] detonation fallback loaded=%d"), ExplosionSounds.Num());
-	}
+	// ──────────────────────────────── 0) 音效: 蓝图若显式配了 ExplosionSounds 则随机一发, 否则交给常驻战斗音频通道
+	//      (通道内按 DamageRadiusCm 分层: 真战斗部在主体下叠 sub-bass)。-nullrhi 走 Null 音频设备, 不崩。
 	if (!ExplosionSounds.IsEmpty())
 	{
 		USoundBase* S = ExplosionSounds[FMath::RandRange(0, ExplosionSounds.Num() - 1)];
 		if (S) UGameplayStatics::PlaySoundAtLocation(World, S, Loc, FRotator::ZeroRotator,
 			1.5f, FMath::FRandRange(0.92f, 1.08f));
+	}
+	else
+	{
+		UFpvCombatAudioSubsystem::PlayExplosionAt(World, Loc, DamageRadiusCm);
 	}
 
 	// ──────────────────────────────── 1) 特效

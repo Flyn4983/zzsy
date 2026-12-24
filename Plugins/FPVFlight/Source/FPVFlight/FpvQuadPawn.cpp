@@ -767,14 +767,29 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 	if (bAutoEngage && FpvCam && !bQuadDestroyed)   // 相机逐帧正对目标 (权威 seam 读此视图算前向锥/锁定)
 	{
 		FVector Aim = AutoEngageTgtCm - FpvCam->GetComponentLocation();
-		if (!Aim.IsNearlyZero()) FpvCam->SetWorldRotation(Aim.Rotation());
+		if (!Aim.IsNearlyZero() && !Aim.ContainsNaN())
+		{
+			const FRotator R = Aim.Rotation();
+			if (!R.ContainsNaN()) FpvCam->SetWorldRotation(R);
+		}
 	}
 }
 
 void AFpvQuadPawn::ApplyPose()
 {
-	const FVector X = ToUeDir(Sim.Forward()), Z = ToUeDir(Sim.Up());
-	SetActorLocationAndRotation(ToUe(Sim.pos), FRotationMatrix::MakeFromXZ(X, Z).ToQuat());
+	FVector X = ToUeDir(Sim.Forward()), Z = ToUeDir(Sim.Up());
+	const FVector Loc = ToUe(Sim.pos);
+	// 防御 (FPV_AUTO_ENGAGE 演示极端姿态兜底): X∥Z 或任一含 NaN 时 MakeFromXZ 得退化基 → ToQuat 触发 Quat.h:790 ensure + NaN,
+	// 再写进 SetActorLocationAndRotation 又触发 SceneComponent "NewTransform.IsValid" 崩溃。→ 回退上一帧旋转, 位置仅当自身有限才更新。
+	const bool bDegenerate = Loc.ContainsNaN() || X.ContainsNaN() || Z.ContainsNaN()
+		|| FMath::Abs(FVector::DotProduct(X.GetUnsafeNormal(), Z.GetUnsafeNormal())) > 0.999f;
+	if (bDegenerate)
+	{
+		if (!Loc.ContainsNaN()) SetActorLocation(Loc);   // 位置安全则只挪位置, 旋转钉住上一帧 (绝不写 NaN)
+		return;
+	}
+	const FQuat Q = FRotationMatrix::MakeFromXZ(X, Z).ToQuat();
+	SetActorLocationAndRotation(Loc, Q.ContainsNaN() ? GetActorQuat() : Q);
 }
 
 void AFpvQuadPawn::UpdateProps(float Dt)
@@ -803,11 +818,17 @@ void AFpvQuadPawn::UpdateCameras(float Dt)
 	const FVector V = ToUe(Sim.vel);
 	FVector Fwd = ToUeDir(Sim.Forward()); Fwd.Z = 0;
 	if (V.Size2D() > 300.f) Fwd = FVector(V.X, V.Y, 0);
-	Fwd = Fwd.GetSafeNormal(); if (Fwd.IsNearlyZero()) Fwd = FVector::ForwardVector;
-	const FVector Want = Pos - Fwd * 260.f + FVector(0, 0, 90.f);
+	Fwd = Fwd.GetSafeNormal(); if (Fwd.IsNearlyZero() || Fwd.ContainsNaN()) Fwd = FVector::ForwardVector;   // NaN 兜底: GetSafeNormal 对 NaN 仍返回 NaN, 须显式剔除
+	FVector Want = Pos - Fwd * 260.f + FVector(0, 0, 90.f);
+	if (Want.ContainsNaN()) Want = Pos + FVector(0.f, 0.f, 90.f);
+	if (ChasePos.ContainsNaN()) ChasePos = Want;   // 若已被上一帧污染则重播种, 切断 NaN 经 VInterpTo 的粘滞传播
 	ChasePos = FMath::VInterpTo(ChasePos, Want, Dt, 6.f);
-	ChaseCam->SetWorldLocationAndRotation(ChasePos, (Pos - ChasePos).Rotation());
-	LosCam->SetWorldLocationAndRotation(StartCm + FVector(-500.f, 300.f, 170.f), (Pos - (StartCm + FVector(-500.f, 300.f, 170.f))).Rotation());
+	if (ChasePos.ContainsNaN()) ChasePos = Want;
+	const FRotator ChaseRot = (Pos - ChasePos).Rotation();
+	ChaseCam->SetWorldLocationAndRotation(ChasePos, ChaseRot.ContainsNaN() ? FRotator::ZeroRotator : ChaseRot);
+	const FVector LosLoc = StartCm + FVector(-500.f, 300.f, 170.f);
+	const FRotator LosRot = (Pos - LosLoc).Rotation();
+	LosCam->SetWorldLocationAndRotation(LosLoc, LosRot.ContainsNaN() ? FRotator::ZeroRotator : LosRot);
 	FpvCam->SetActive(CamMode == CamFpv); ChaseCam->SetActive(CamMode == CamChase); LosCam->SetActive(CamMode == CamLos);
 	WpnCam->SetActive(CamMode == CamWpn);
 	// in the FPV view the quad stays visible (props in the corners of the image) except the camera's own housing

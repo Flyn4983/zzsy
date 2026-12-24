@@ -140,9 +140,10 @@ void UFpvEngagementSubsystem::Tick(float Dt)
 					}
 					else
 					{
-						// 高空接近走廊: 水平 >130m 先飞目标上空 55m, 末段自动下俯→避开贴地撞/穿建筑(机体无碰撞体会穿墙)
+						// 缓降滑翔走廊 (修 r81 崩溃: 旧"+55m→末段俯冲"命令近垂直速度, 飞行模型姿态退化→ToQuat NaN→变换崩溃)。
+						// 高度=水平距×tan20° 限幅[12,45]m → 全程 ~20° 平缓下滑: 既不近垂直(不触发姿态奇异), 又高于街道避开建筑; 相机仍另瞄真实靶(Aim)。
 						FVector FlyTo = Aim;
-						if (Dxy > 13000.f) FlyTo.Z = Aim.Z + 5500.f;
+						FlyTo.Z = Aim.Z + FMath::Clamp(Dxy * 0.364f, 1200.f, 4500.f);
 						Q->SetAutoEngage(true, Aim, 45.f, FlyTo);
 					}
 				}

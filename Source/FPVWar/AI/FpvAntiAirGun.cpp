@@ -4,6 +4,7 @@
 #include "FpvQuadPawn.h"
 #include "FpvFlightField.h"
 #include "FpvDamageTypes.h"
+#include "../Engagement/FpvCombatAudioSubsystem.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -91,6 +92,7 @@ void AFpvTracerProjectile::Tick(float Dt)
 			Req.HitDirection = Velocity.GetSafeNormal();
 			Req.Instigator = this;
 			IFpvDamageable::Execute_ApplyFpvDamage(Target, Req);
+			UFpvCombatAudioSubsystem::PlayImpactAt(W, Closest, true);   // 金属命中机体/装甲的脆响
 			Destroy();
 			return;
 		}

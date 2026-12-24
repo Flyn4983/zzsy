@@ -5,6 +5,7 @@
 #include "AI/FpvRadarStation.h"
 #include "AI/FpvAntiAirGun.h"
 #include "Mission/FpvEconomySubsystem.h"
+#include "Engagement/FpvCombatAudioSubsystem.h"
 #include "Hud/FpvWarHud.h"
 #include "FpvQuadPawn.h"
 #include "FpvFlightField.h"
@@ -596,6 +597,7 @@ void AFpvWarGameMode::LaunchNextAirframe()
 		UGameplayStatics::FinishSpawningActor(Q, Xf);
 		ScanQuads();   // 立即绑事件 (不等 1s 兜底定时器)
 		if (APlayerController* PC = W->GetFirstPlayerController()) PC->Possess(Q);   // 进入 pawn
+		UFpvCombatAudioSubsystem::PlayLaunchAt(W, Start);   // 出击: 自杀式无人机"导弹"发射声 (发射点)
 	}
 	bInLaunch = false;
 

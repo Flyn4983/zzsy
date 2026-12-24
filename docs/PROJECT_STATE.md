@@ -384,3 +384,14 @@ CCIP 调研建议升级直线射线为**前向积分小重力下垂制导弹道*
 - **锁定手感预设档 `EFpvLockProfile`（不写死，§A 设计原则"数据非代码"延伸→GUI 下拉）**：`Relaxed(锥30°/捕获0.45s)｜Normal(16°/0.8s)｜Tactical(10°/1.3s)`，集中 `ApplyLockProfile()` 一处数值；暴露 **`UFUNCTION BlueprintCallable SetLockProfile(EFpvLockProfile)` + `BlueprintPure GetLockProfileDisplayName()`**（蓝图/GM UI 下拉直绑 enum）+ 控制台 `FPV.LockProfile 0|1|2`（Tick 轮询同步，UE5.9 已无 `RegisterConsoleVariableFDelegate`→改普通 int CVar 轮询）。**默认 Relaxed**→手动飞（不带 `FPV_AUTO_ENGAGE` 跑 `tools/play.sh`）即可体感锁定，纠正此前"太苛刻锁不上"。
 - **验证**：`FPVWarEditor BUILD_EXIT=0`（插件+seam+UHT 新枚举/UFUNCTION，`-Werror`）；离屏 `FPV_AUTOENG` 复跑四态抓帧仍全 + `💥 演示命中 …→ 复位` 循环多次（证不再卡死）。
 - **③"下拉可选项"落地范围（后续 GUI 统一封装）**：锁定手感档、热像调色板（已有 `r.ThermalVision.Palette`/P 键）、战术音轨选择、终端接近速度档——均按"参数化 + 预设名/下拉"组织，待做设置面板时归拢为 `ComboBox`。
+
+### 2026-12-24 — Pass2·步骤1 分层战斗音效上收 + 揪出并根治 r81 遗留的 NaN 崩溃（r82）
+**① 分层音效（用户"演示更像"）**：爆炸/发射/撞击一次性定位音从"事件源各自 `PlaySoundAtLocation`"上收到常驻 `UFpvCombatAudioSubsystem`，新增静态入口 `PlayExplosionAt/PlayLaunchAt/PlayImpactAt(World,Loc,…)`，由子系统做 **GC-safe `UPROPERTY` 缓存 + 每世界 `EnsureBoomPack` 惰性解析一次**。**顺带修一个潜在真 bug**：旧 `FpvDetonationComponent` 用进程级 `static bFallbackTried` + 每爆临时 `NewObject` 的组件数组装载 → 第 2 次起新组件 `ExplosionSounds` 恒空 → **首次爆炸之后再也不出声**。接线：`LaunchNextAirframe` 出击 → `S_Missile_Launch`（自杀机"导弹"发射声）；曳光弹命中机体/装甲 → `S_Impact_Metal` 脆响；殉爆按半径**分层**（半径≥6m → `S_Explosion_Heavy` 主体下叠 `S_Explosion_Deep` sub-bass 低频拖尾，小特效用 `S_Impact_Heavy`）。蓝图若显式配 `ExplosionSounds` 仍优先用之。资产缺失静默（`ResolveCue` 每槽只探一次不刷屏）。
+
+**② 根治 r81 遗留崩溃（严重，r81 我漏报）**：复核发现 r81 的自动演示其实**~15s 即崩**（`autoeng4` 日志实有 `Quat.h:790` ensure + `NewTransform.IsValid` + `InverseFast` NaN 洪水；当时我只 grep Fatal/Assertion 故漏判）。根因链：旧"高空走廊 +55m→末段俯冲"命令**近垂直速度** → 飞行模型姿态退化 → `MakeFromXZ` 退化基 → `ToQuat` NaN → 写进场景变换 → `NewTransform.IsValid` 崩 + 逆矩阵 NaN。三层修复：
+- **seam 缓降滑翔走廊**：`FlyTo.Z = Aim.Z + clamp(Dxy·tan20°, 12m, 45m)`——全程 ~20° 平缓下滑，既不近垂直（不触发奇异）又高于街道避建筑；相机仍另瞄真实靶（锁锥必满足）。
+- **插件 `ApplyPose` NaN/退化兜底**：`X∥Z` 或任一含 NaN → 回退上一帧旋转、位置仅当有限才更新，绝不让 NaN 进 actor 变换。
+- **插件 `UpdateCameras` NaN 兜底**：真凶——`GetSafeNormal()` 对 NaN **仍返回 NaN**，使 `Sim.Forward` 的偶发 NaN 经 `Want→ChasePos` 被 `VInterpTo` **粘滞传播**到追尾相机；显式剔除 + ChasePos 非有限即重播种 + 相机旋转 NaN→零旋兜底。
+
+**③ 验证**：`FPVWarEditor BUILD_EXIT=0`（`-Werror`）；离屏 `FPV_AUTO_ENGAGE` **跑满 180s 到 timeout 无硬崩**（EXIT=124）、多出击 `LOCK→TERMINAL→💥命中→复位` 循环、**`Quat.h:790=0` `NewTransform=0` `InverseFast=0` `该路静音=0`**（NaN 链全清、五音资产全解析）。仅剩 1 处非致命 `SQVisitor bIsValid`（NoCollision 机体复位瞬移帧的 overlap 物理查询）——**自 r81 起各日志等量存在、非本次引入、不致命**（进程活到 timeout、出击照常），列为演示脚手架已知项。
+- **Pass2 计划（用户"按你计划展开"确认）**：①分层爆炸/发射/撞击音+计分（本轮 ✅，计分 `OnKill→HUD 目标剩余/得分` 早在）→ ②seashield MIT Kalman 高炮提前量替 raw-vel lead → ③数据驱动弹药轻 DataTable + G 表/目标航向 leader HUD → ④P8 地面循环（起飞/装弹/换弹 FSM，建议 Pass2 后 + Fab 后）。

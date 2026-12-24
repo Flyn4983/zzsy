@@ -5,7 +5,9 @@
 // 不会让它忽大忽小或丢 (HUD 音就该钉在耳朵上); 循环用 TimerManager 重复定时器而非 SoundWave bLooping,
 // 因为委托是"边沿语义"(起/停成对), 定时器一清即停, 不必管理音频实例句柄; 资产缺失 → 该路整路静默跳过
 // (连定时器都不起), 零报错零崩溃, 所以本文件在 .uasset 导入之前也能编译+运行。
-// 爆炸/撞击/发射类"定位音"不在本通道 — 那些由 FpvDetonationComponent 等事件源自己 PlaySoundAtLocation。
+// 一次性"定位音"(爆炸/发射/撞击)同样收拢到本通道: 事件源调静态入口 Play*At(World,...), 由本常驻子系统统一做
+// GC-safe 缓存 + 每世界惰性解析一次 (纠正旧 FpvDetonationComponent 的进程级 static 装载 bug: 临时 new 的组件
+// 第二次起跳过装载→静默)。World 传 nullptr / 子系统缺失 → 静默跳过, 零报错。
 #pragma once
 
 #include "CoreMinimal.h"
@@ -16,6 +18,7 @@
 class UFpvEngagementSubsystem;
 class AFpvTargetActor;
 class USoundBase;
+class UWorld;
 
 UCLASS()
 class FPVWAR_API UFpvCombatAudioSubsystem : public UWorldSubsystem
@@ -34,6 +37,12 @@ public:
 	float ThreatSirenPeriodSec = 0.7f;   // RWR 受锁警笛间隔
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|CombatAudio", meta = (ClampMin = "0.0", ClampMax = "2.0"))
 	float CueVolume = 1.0f;              // 三路提示音共用音量
+
+	// ---- 一次性定位战斗音 (爆炸/发射/撞击): 事件源(爆炸组件/曳光弹/GameMode)调这三个静态入口即可 ----
+	//      分层: 半径≥600cm 的真战斗部 → 主体 S_Explosion_Heavy 下再叠一层深沉 sub-bass S_Explosion_Deep。
+	static void PlayExplosionAt(UWorld* World, const FVector& Loc, float RadiusCm);
+	static void PlayLaunchAt(UWorld* World, const FVector& Loc);
+	static void PlayImpactAt(UWorld* World, const FVector& Loc, bool bMetal);   // bMetal=true 金属命中(机体/装甲), 否则硬地面
 
 private:
 	// ---- 六个委托回调 (必须 UFUNCTION 才能 AddDynamic; 签名逐字对上 FpvEngagementSubsystem.h 的委托声明) ----
@@ -62,6 +71,17 @@ private:
 	bool bTriedLockBeep = false;
 	bool bTriedTerminalAlarm = false;
 	bool bTriedThreatWarning = false;
+
+	// ---- 一次性定位音缓存 (UPROPERTY 让 GC 认; 每世界经 EnsureBoomPack 惰性解析一次) ----
+	UPROPERTY(Transient) USoundBase* SoundExplosionHeavy = nullptr;
+	UPROPERTY(Transient) USoundBase* SoundExplosionDeep  = nullptr;
+	UPROPERTY(Transient) USoundBase* SoundImpactHeavy    = nullptr;
+	UPROPERTY(Transient) USoundBase* SoundImpactMetal    = nullptr;
+	UPROPERTY(Transient) USoundBase* SoundMissileLaunch  = nullptr;
+	bool bTriedBoomHeavy = false, bTriedBoomDeep = false, bTriedImpHeavy = false, bTriedImpMetal = false, bTriedLaunch = false;
+
+	/** 惰性解析 5 条一次性音 (复用 ResolveCue: 每槽位只探一次, 缺包静默不刷屏) */
+	void EnsureBoomPack();
 
 	// ---- 三条循环的定时器句柄 (非 UPROPERTY: 值类型) ----
 	FTimerHandle LockHandle;
