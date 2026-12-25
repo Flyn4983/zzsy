@@ -20,7 +20,7 @@
 # 产物: /tmp/opencode/shots/<Map>_<tag>.png; 每任务带 try/except 全量 traceback 日志。
 import unreal, os, sys, time, shutil, traceback
 
-SHOTS_DIR = "/tmp/opencode/shots"
+SHOTS_DIR = os.environ.get("FPV_SHOTS_DIR", "/tmp/opencode/shots")   # 可指定输出目录, 免得取证轮互相覆盖
 RES = "1920x1080"
 
 # ── 与 Source/FPVWar/FpvWarGameMode.cpp SelectDeploySet() 同步的坐标表 (cm) ──
@@ -88,16 +88,17 @@ class ShotPipeline:
                         comps[0] if comps else None)
         return self.cam
 
-    def _shoot(self, tag):
+    def _shoot(self, tag, res=None):
         w, pc_world = self._pawn()
         pc = unreal.GameplayStatics.get_player_controller(w, 0) if w else None
         if not pc:
             W(f"{tag} 跳过: 无 PlayerController")
             return
+        r = res or RES
         before = _png_snapshot(_screenshots_root())
-        unreal.SystemLibrary.execute_console_command(pc, f"HighResShot {RES}")
+        unreal.SystemLibrary.execute_console_command(pc, f"HighResShot {r}")
         self.pendings.append((f"{self.map}_{tag}.png", before, time.time() + 1.5))
-        W(f"{tag} HighResShot {RES} 已触发 (快照时已有 {len(before)} png)")
+        W(f"{tag} HighResShot {r} 已触发 (快照时已有 {len(before)} png)")
 
     def _find_gun(self, w):
         got = unreal.GameplayStatics.get_all_actors_of_class(w, unreal.Actor)
@@ -374,6 +375,21 @@ class ShotPipeline:
             self.ae_state_driven = True
             self.ae_shot = set()
             self.tasks = [(1.2, "ae_setup", self._ae_setup), (150.0, "quit", self._quit)]
+        if os.environ.get("FPV_HUDSHOTS") == "1":   # HUD 仪表视觉取证 (b121d6f G尺/提前线/FIXED)
+            # 与艺术机位相反: 绝不搬相机 (不设 self.forced) → 玩家无人机自身 FpvCam 出画,
+            # AFpvWarHud::DrawHUD 在玩家视图上合成, 新元素才能入镜。
+            # 配套 FPV_AUTO_ENGAGE=1 时机体自动平推锁站, 按交战态首现抓帧 (离屏 sim ~10fps 比墙钟慢, 靠态触发);
+            # 锁定后 +3s/+6s 连拍看提前线伸缩与 FIXED 签 (间隔 3s: HighResShot PNG 落盘 ~2.3s, 防差分串号);
+            # 不带 ENGAGE 时 (定点机体 Spd<12km/h) 由兜底帧捕获 G 尺 "----" 低速抑制态。
+            self.hud_driven = True
+            self.hud_shot = set()
+            self.hud_later = []          # [(到点墙钟, tag, res)] 锁定后连拍队列
+            self.tasks = [
+                (20.0, "hud_idle1", lambda: self._hud_fb("hud_idle1")),
+                (45.0, "hud_idle2", lambda: self._hud_fb("hud_idle2")),
+                (95.0, "hud_late",  self._hud_late),
+                (110.0, "quit", self._quit),
+            ]
 
     def _ae_setup(self):
         """FPV_AUTOENG 取证记录: 打机体出生位 + 最近目标(应优先雷达), 供与各 [ENG] 时刻/截图对齐。"""
@@ -418,6 +434,42 @@ class ShotPipeline:
             W(f"AE 态触发 {name} (bits={bits}) → 抓帧")
             self._shoot("ae_" + name)
         self.ae_shot = shot
+
+    # ── FPV_HUDSHOTS: HUD 仪表取证 (零相机干预, 玩家第一人称视图直接合成 DrawHUD) ──
+    def _hud_fb(self, tag):
+        """兜底帧: 只在本轮一张都没抓到时才出 (定点态 "----" 抑制 / 长跑后另一目标)。"""
+        if not self.hud_shot:
+            W(f"HUD 兜底 {tag} (无态触发帧)")
+            self._shoot(tag, "1280x720")
+            self.hud_shot.add(tag)
+
+    def _hud_late(self):
+        """第二轮机会: 演示会炸机重生换目标, 晚期再补两帧 (3s 间隔), 抓另一个 FIXED/移动目标样本。"""
+        self._shoot("hud_late1", "1280x720")
+        self.hud_later.append((time.time() + 3.0, "hud_late2", "1280x720"))
+
+    def _hud_probe(self):
+        """按交战态首现抓 HUD 帧; 锁定态额外 0/+3/+6s 三连拍 (1280×720 原生几何 + 1920×1080 缩放一致性)。"""
+        now = time.time()
+        while self.hud_later and self.hud_later[0][0] <= now:
+            _, tag, res = self.hud_later.pop(0)
+            W(f"HUD 锁定连拍 {tag} ({res})")
+            self._shoot(tag, res)
+        bits = int(unreal.FpvShotProbe.get_engage_bits())
+        plan = []
+        if (bits & 1) and "acq" not in self.hud_shot:  plan.append("acq")
+        if (bits & 2) and "lock" not in self.hud_shot: plan.append("lock")
+        if (bits & 4) and "term" not in self.hud_shot: plan.append("term")
+        if (bits & 8) and "threat" not in self.hud_shot: plan.append("threat")
+        for name in plan:
+            self.hud_shot.add(name)
+            W(f"HUD 态触发 {name} (bits={bits}) → 抓帧")
+            if name == "lock":
+                self._shoot("hud_lock1", "1280x720")
+                self.hud_later.append((time.time() + 3.0, "hud_lock2", "1920x1080"))
+                self.hud_later.append((time.time() + 6.0, "hud_lock3", "1280x720"))
+            else:
+                self._shoot("hud_" + name, "1280x720")
 
     def _ground_probe(self):
         w, _pawn = self._pawn()
@@ -500,6 +552,12 @@ class ShotPipeline:
                 self._ae_probe()
             except Exception:
                 W("ae_probe 异常:\n" + traceback.format_exc())
+        # FPV_HUDSHOTS: 同上按态抓帧, 但全程不碰 self.forced (相机留在机体手里, HUD 才在玩家视图上)
+        if getattr(self, "hud_driven", False):
+            try:
+                self._hud_probe()
+            except Exception:
+                W("hud_probe 异常:\n" + traceback.format_exc())
         # FPV_ENGAGE: 每帧把相机挪到目标侧正对目标 (set self.forced, 下面统一重申)
         if getattr(self, "eng_tgt", None):
             try:
