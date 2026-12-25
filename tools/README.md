@@ -38,7 +38,36 @@
 | `play.sh` | 手工试飞启动器 |
 
 ## 冒烟钩子 (环境变量/命令行)
-`FPV_TEST_TREECRASH=1`、`FPV_TEST_BLDGCRASH=1`、`FPV_TEST_AAA_SUICIDE=1`、`FPV_TEST_DETONATE=1 [FPV_TEST_DETONATE_DELAY=秒]`、`FPV_TEST_KILL_ALL=1`、`FPV_TEST_PARTS=1`、`-FpvTestFlight`、`-FPVFlyHold`、`-FPVNoAAA`、`FPV_SHOTPROBE=1`、`FPV_BLDGPROBE=1`、`FPV_GROUNDPROBE=1`、`FPV_PROBEDROP=1`、`FPV_FIXNANITE=1`
+`FPV_TEST_TREECRASH=1`、`FPV_TEST_BLDGCRASH=1`、`FPV_TEST_AAA_SUICIDE=1`、`FPV_TEST_DETONATE=1 [FPV_TEST_DETONATE_DELAY=秒]`、`FPV_TEST_KILL_ALL=1`、`FPV_TEST_PARTS=1`、`-FpvTestFlight`、`-FPVFlyHold`、`-FPVNoAAA`(**火控验证禁用**: 它把保护半径设成 1e9 → 航迹恒 0)、`FPV_SHOTPROBE=1`、`FPV_BLDGPROBE=1`、`FPV_GROUNDPROBE=1`、`FPV_PROBEDROP=1`、`FPV_FIXNANITE=1`、`FPV_AUTO_ENGAGE=1`(自动接战演示; **与 `-FCTest` 互斥**)
+
+## 火控 / 真实数字试验场 (Pass2 起)
+
+三层结构: **纯核心** (`Source/FPVWar/Tracking/FpvTrackCore.h`, 零 UE 依赖) → **UE-free 台** (下面这批, 亚米级判数学) → **引擎内靶场** (`-FCTest`, 判方向与量级)。亚米级结论只能由 UE-free 台判: 离屏引擎只有 ~6 fps, 同种子两遍均值差 ~1 m。
+
+### UE-free 台 (无 UE 依赖, 编一次跑很快)
+```bash
+g++ -O2 -std=c++17 -Wall -Wextra -Werror -I. -o /tmp/opencode/fch tools/fire_control_harness.cpp && /tmp/opencode/fch
+```
+| 台 | 作用 (一句话) |
+|---|---|
+| `fire_control_harness.cpp` | 权威台: 五法对比 (现网裸真值 / 航迹单次 / KF-CV+PIP / KF-CA+增强PIP / 真值+CA 天花板) + 靶场镜像场景 + σ_jerk 内点扫描 + `VERDICT`/`ACCEL-AUG`/`CEILING GAP` 判定行 |
+| `ca_filter_ref_check.cpp` | CA 闭式滤波的**代数校核**: 与独立稠密 9 维 Joseph 实现比状态/σ迹/对称 PSD/极端参数/位级确定 (曾靠它逮到 `F P Fᵀ` 交叉项漏因子 2) |
+| `fc_error_attribution.cpp` | 误差归因: 真值/估计三输入自由组合 → "位置噪声几乎不花钱, 全部劣势在速度估计"; 另给门控效果与 σ_jerk 虚假乐观证据 |
+| `fc_crossover.cpp` | 交叉判据网格 (更新率 × σ_meas): CA 何时值得上 (结论: 60 Hz 需 σ≲0.3 m, 240 Hz 需 σ≲0.6 m) |
+| `fc_doppler_value.cpp` | **量测内容**价值台: 只位置 vs +多普勒 (σ_v=1/0.2) → 一条 σ_v≈1 m/s 测速就把现实链路 3.49→2.43 m 且让加速度增强由 −0.68 反转为 +0.39 m |
+| `quad_harness.cpp` | QuadSim 飞控台 (P2 老件, 与火控无关, 同族可复用套路) |
+
+### 引擎内靶场 (`-FCTest`)
+- 起法: `MODES="0 1 2" REPEAT=1 FPS=60 SECS=25 SPREAD=0 ./tools/fctest_ab.sh <seed> <墙钟兜底秒>`；每跑须 `EXIT=0`(按 `-FCTSeconds` 模拟时长自退)，`EXIT=124` 即该点不可信。`REPEAT=1` 自报该模式**运行间噪声底**——比它小的模式间差不能当结论。
+- 旋钮 (全命令行, 不写死): `-FCMode=0|1|2` `-FCSeed=` `-FCJerk=`(σ_jerk m/s³) `-FCAccGate=`(κ) `-FCTSeconds=`(模拟时长窗) `-FCSpreadDeg=`(0=关掉随转速放大的机械散布, 只比解算差) `-FCTAlt` `-FCTCpa` `-FCTSpeed` `-FCTWeave` `-FCTWeaveHz` `-FCTHalfLen`；CVar: `FPV.FC.Mode` `FPV.FC.AccGateK` `FPV.FC.MissLog`。
+- 取证日志: `[FCTEST] 靶场就绪 …`、`[FC] 种子流确定性`、`[AAA] fire … err=`、`[FCF] 开火瞬间全量`(解算输入→输出→实际弹向)、`[FCX] miss approach=.. range=..`、`[TRK]` CV/CA 双 RMS。
+
+### 逐发独立复算 (引擎日志的第三方尺子)
+```bash
+python3 tools/resim_fire.py <引擎日志>        # A 弹向交接 / B 解算自洽 / C 弹道重放 vs 实测
+```
+C 判据曾一击定位"引擎 A/B 与 harness 排序相反"的真因 (靶机 `CourseClock` 吃了被 clamp 到 50 ms 的 `Dt`,
+详见 `docs/PROJECT_STATE.md` 步骤3b ⑪)。**任何"引擎数字与纯核心台不符"的争论, 先跑这台再归因。**
 
 ## Blender
 `/home/shy/opt/blender-4.5.18-linux-x64/blender --background --python <脚本> [-- args]`
