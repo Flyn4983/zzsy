@@ -200,6 +200,52 @@ void AFpvWarHud::DrawLocks(float Sc)
 			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), V.S.X - V.Half, V.S.Y + V.Half + 6.f * Sc, Bw, 7.f * Sc);
 			DrawRect(Hp0 > 0.5f ? FLinearColor(0.4f, 1.f, 0.45f) : FLinearColor(1.f, 0.4f, 0.2f),
 				V.S.X - V.Half, V.S.Y + V.Half + 6.f * Sc, Bw * Hp0, 7.f * Sc);
+			// P6 拟真·目标航向提前线: AFpvTargetActor 无速度 API (灰盒固定) → 锁定点相邻帧差分+TargetVelSmooth
+			// 平滑估计速度 (与空速趋势导引同约定)。速度达标 → 从框沿"目标去向"画提前线, 端点 = 锁定点沿速度
+			// 外推 TargetLeadTimeS 的投影 (长度随目标速度自然伸缩, 迎面投影爆炸时截断到屏高比上限);
+			// 低于阈值 → 加固站点静态符号: 菱形下短地面横杆(端部下勾) + FIXED 签, 不留零长度退化线/NaN。
+			// 跟随 N 键攻击 HUD 开关; 死亡横幅 (bAirframeLost) 期不叠画。
+			if (bAttackHud && !(WarGM.IsValid() && WarGM->bAirframeLost))
+			{
+				const FVector Lp = V.T->GetLockPoint();
+				const double NowTL = W->GetRealTimeSeconds();
+				if (LeaderPrevTgt.Get() != V.T)   // 换目标: 重置差分 (首帧速度=0 → 暂判静态, 无 NaN 无尖峰)
+				{
+					LeaderPrevTgt = V.T; LeaderPrevLockPos = Lp; LeaderPrevT = NowTL; LeaderVelCmS = FVector::ZeroVector;
+				}
+				else
+				{
+					const float dtL = float(NowTL - LeaderPrevT);
+					if (dtL > 1e-3f) LeaderVelCmS = FMath::Lerp(LeaderVelCmS, (Lp - LeaderPrevLockPos) / dtL, TargetVelSmooth);
+					LeaderPrevLockPos = Lp; LeaderPrevT = NowTL;
+				}
+				const float TgtSpdMps = float(LeaderVelCmS.Size()) / 100.f;   // cm/s → m/s
+				if (TgtSpdMps < TargetStaticSpeedMps || LeaderVelCmS.ContainsNaN())
+				{
+					const float bY = V.S.Y + D + 6.f * Sc, bW = D * 1.5f;   // 菱形下尖之外的短横杆
+					DrawLine(V.S.X - bW, bY, V.S.X + bW, bY, Base, 1.5f);
+					DrawLine(V.S.X - bW, bY, V.S.X - bW, bY + 4.f * Sc, Base, 1.5f);
+					DrawLine(V.S.X + bW, bY, V.S.X + bW, bY + 4.f * Sc, Base, 1.5f);
+					TxtLocal(Canvas, TEXT("FIXED"), V.S.X + bW + 6.f * Sc, bY - 8.f * Sc, Base, 0.6f, false);
+				}
+				else
+				{
+					FVector2D SF = FVector2D::ZeroVector;
+					if (PC->ProjectWorldLocationToScreen(Lp + LeaderVelCmS * TargetLeadTimeS, SF, false) && !SF.ContainsNaN())
+					{
+						FVector2D LDir = SF - V.S;
+						const float total = FMath::Min(float(LDir.Size()), TargetLeaderMaxScreenFrac * Hp);
+						const float start = V.Half + 5.f * Sc;   // 从括号框沿外起画, 不穿锁定框
+						if (LDir.Normalize() && total > start + 4.f * Sc)
+						{
+							const FVector2D A = V.S + LDir * start, B = V.S + LDir * total;
+							DrawLine(A.X, A.Y, B.X, B.Y, Base, 1.5f);
+							const FVector2D Perp(-LDir.Y, LDir.X);   // 端帽: 垂直短线, 读作"去向"
+							DrawLine(B.X - Perp.X * 6.f * Sc, B.Y - Perp.Y * 6.f * Sc, B.X + Perp.X * 6.f * Sc, B.Y + Perp.Y * 6.f * Sc, Base, 1.5f);
+						}
+					}
+				}
+			}
 		}
 	}
 
@@ -401,6 +447,65 @@ void AFpvWarHud::DrawAttackHud(float Sc)
 				DrawLine(bx + bw - 8.f * Sc, ey, bx + bw, ey, G, 2.f);   // 端帽(朝带内)
 			}
 		}
+	}
+
+	// ---- 载荷 G (左, 空速带下方): 仿真无加速度计 → 协调转弯+拉起拉力诚实近似:
+	// N = √(N_横² + N_竖²); N_横 = v·ψ̇/g (协调转弯侧向过载: 平飞稳态转弯 ψ̇ = g·tanφ/v → N = √(tan²φ+1) = 1/cosφ, 与教科书坡度载荷一致);
+	// N_竖 = v·θ̇/g + cosθ (俯仰角速率拉力的向心项 + 重力沿机体 Z 轴投影: 平飞静止 θ=0,θ̇=0 → 恰 1.0g, 与 1g 基准刻度自洽)。
+	// ψ̇/θ̇ 无仿真导出 → 航向/俯仰相邻帧差分再按 GRateSmooth 平滑 (与空速趋势导引同约定, 含 0..360 绕圈取最短弧)。
+	// 低速/悬停: 原地自旋摆头不产生真过载, v·ψ̇ 项是垃圾 → Spd < GMinReliableSpeedKmh 时抑制为 "----", 宁缺勿错。
+	{
+		const bool bDeath = WarGM.IsValid() && WarGM->bAirframeLost;   // 死亡横幅期: 新元素不叠画
+		const double NowT = W->GetRealTimeSeconds();
+		const float yawRad = FMath::DegreesToRadians(Hdg), pitchRad = FMath::DegreesToRadians(float(Q->Sim.PitchDeg()));
+		if (bGRateInit)
+		{
+			const float dt = float(NowT - GPrevRateT);
+			if (dt > 1e-3f)
+			{
+				float dYaw = FMath::Fmod(yawRad - GPrevYawRad, 2.f * PI);   // HeadingDeg 为 0..360: 差分先绕回 ±180
+				if (dYaw > PI) dYaw -= 2.f * PI; else if (dYaw < -PI) dYaw += 2.f * PI;
+				GYawRateRadS   = FMath::Lerp(GYawRateRadS,   dYaw / dt, GRateSmooth);
+				GPitchRateRadS = FMath::Lerp(GPitchRateRadS, (pitchRad - GPrevPitchRad) / dt, GRateSmooth);
+			}
+		}
+		else bGRateInit = true;   // 首帧只立基准, 不产速率 (防启动尖峰)
+		GPrevYawRad = yawRad; GPrevPitchRad = pitchRad; GPrevRateT = NowT;
+
+		const float vMps = Q->GetSpeedMps();
+		const float NLat = vMps * GYawRateRadS / 9.81f;
+		const float NVert = vMps * GPitchRateRadS / 9.81f + FMath::Cos(pitchRad);
+		const float NG = FMath::Sqrt(NLat * NLat + NVert * NVert);
+		const bool bGOk = !bDeath && Spd >= GMinReliableSpeedKmh && FMath::IsFinite(NG);
+
+		// 横尺: 0..(极限+2g) 摆在空速带尾下; 0.5g 次/1g 主刻度, 偶数标注; 1.0g 白色基准刻; 极限以右红段
+		const float gy = Cy + Cy * 0.66f + 34.f * Sc, gx0 = 34.f * Sc, gw = 170.f * Sc;
+		const float gMax = FMath::CeilToFloat(GStructuralLimitG) + 2.f;
+		auto gToX = [&](float g) { return gx0 + gw * FMath::Clamp(g, 0.f, gMax) / gMax; };
+		const FLinearColor Red(1.f, 0.25f, 0.2f, 0.95f), Amber(1.f, 0.85f, 0.3f, 0.95f);
+		const FLinearColor RuleC = bGOk ? G : Gd;
+		DrawLine(gx0, gy, gx0 + gw, gy, RuleC, 1.f);
+		for (float t = 0.f; t <= gMax + 0.01f; t += 0.5f)
+		{
+			const float x = gToX(t);
+			const bool maj = FMath::IsNearlyZero(FMath::Fmod(t, 1.f), 0.01f);
+			DrawLine(x, gy, x, gy + (maj ? 8.f : 4.f) * Sc, RuleC, maj ? 1.5f : 1.f);
+			if (maj && t < gMax && FMath::IsNearlyZero(FMath::Fmod(t, 2.f), 0.01f))
+				TxtLocal(Canvas, FString::Printf(TEXT("%.0f"), t), x, gy + 9.f * Sc, RuleC, 0.55f, true);
+		}
+		DrawLine(gToX(1.f), gy - 4.f * Sc, gToX(1.f), gy + 8.f * Sc, Wh, 1.5f);   // 1.0g 静止基准刻 (白, 上凸)
+		DrawLine(gToX(GStructuralLimitG), gy, gToX(gMax), gy, Red, 2.5f);          // 结构极限以右 = 红区
+		TxtLocal(Canvas, TEXT("LOAD"), gx0, gy - 18.f * Sc, Gd, 0.55f, false);
+		if (bGOk)
+		{
+			const FLinearColor NC = NG >= GStructuralLimitG ? Red : (NG >= GWarnFraction * GStructuralLimitG ? Amber : G);
+			const float cx = gToX(NG);
+			DrawLine(cx, gy, cx - 4.f * Sc, gy - 8.f * Sc, NC, 2.f);   // 倒V 指针指向刻度
+			DrawLine(cx, gy, cx + 4.f * Sc, gy - 8.f * Sc, NC, 2.f);
+			TxtLocal(Canvas, FString::Printf(TEXT("%.1f"), NG), cx, gy - 32.f * Sc, NC, 0.95f, true);
+			TxtLocal(Canvas, TEXT("G"), gx0 + gw + 6.f * Sc, gy - 10.f * Sc, Gd, 0.6f, false);
+		}
+		else if (!bDeath) TxtLocal(Canvas, TEXT("----"), gx0 + gw * 0.5f, gy - 28.f * Sc, Gd, 0.85f, true);   // 低速抑制: 不显示乱值
 	}
 
 	// ---- 高度带 (右) + 升降率 VVI
