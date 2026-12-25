@@ -11,15 +11,29 @@
 #       Mode2 吃同一条噪声量测流的 Kalman-CA (带加速度估计) + 显著性门控增强 PIP →
 #       本测台是"现实传感器 vs 上帝作弊"的实用性 A/B; 两法同吃噪声的公平对比见 tools/fire_control_harness。
 #
-# 确定性: -fixedfps=60 固定时间步 → 交战时序(开火次数/几何)跨进程可复现; 噪声与散布的每炮种子流
-#       由 FCSeed + 炮 FName 序号决定 (曾用 GetUniqueID=每进程变 → A/B 无法配对, 已修)。
+# 确定性: 噪声与散布的每炮种子流由 FCSeed + 炮 FName 序号决定 (曾用 GetUniqueID=每进程变 → A/B 无法配对, 已修);
+#       -fixedfps=60 只是**请求**定步, 渲染路径下实际帧率远低于此且随负载漂 → 交战时序并不跨进程可复现,
+#       能否逐位重放以 REPEAT=1 自检结果为准, 不要凭命令行了 -fixedfps 就假定可重放。
 #       REPEAT=1 时每个模式连跑两遍并逐位比对样本清单 → 自检"本仪器到底能不能分辨"(测台可信度检查)。
 #       定长同窗: -FCTSeconds 让靶场按**模拟时长**到点自行退出。曾用外部 timeout 墙钟杀进程 →
-#       无头模拟约 0.68× 实时且随负载漂, 同种子两次跑出 832m/1286m 两种飞行长度 → n 与 median 全不可比
+#       无头模拟速率随负载大幅漂(实测 0.5~1.2× 实时), 同种子两次跑出 832m/1286m 两种飞行长度 → n 与 median 全不可比
 #       (Mode0 median 实测在 2.06/4.72/7.36 m 间漂, 与被测效应同量级 → 那时本测台还不是仪器)。
+#       无渲染开关 -nullrhi (默认开): 本测台从不看画面, 而"最近接近距离"靠弹与靶机的逐帧位置算,
+#       故**每模拟秒的帧数才是采样粒度**。实测同一 10s 定长窗(同种子 Mode0, 窗界=靶场就绪→定长退出):
+#           640×360 → 7.4 帧/模拟秒 (靶机每帧跳 2.99m)   64×64 → 8.6 帧/模拟秒 (2.55m)
+#           -nullrhi → **198.5 帧/模拟秒 (0.11m)**  ← 27 倍粒度, 量化噪声从米级降到分米级
+#       → 决定粒度的是"要不要走渲染管线", 不是分辨率(降分辨率只买到 1.2 倍; 我先前把它当成 4 倍收益,
+#         是因为日志里的 [ NNN ] 帧号是 **mod-1000 回绕** 的, 拿它当单调帧号算斜率会得出错误 fps)。
+#       nullrhi 下靶场自检完好: 靶场就绪行在、种子确定性行在、fire==fcx、err 样本在、Fatal=0;
+#       火控的传感器模型仍是设计好的 60Hz 定步航迹(与渲染帧率无关), 故这里只是把"弹/靶位置"采细, 不改物理。
+#       LVRHI=1 可关掉 nullrhi (需要看画面排查时)。跑测台期间**不要并发**其他吃 GPU/CPU 的东西。
 #
 # 用法:  ./tools/fctest_ab.sh [FCSeed] [RunSec]
 # 环境:  MODES="0 1 2"  JERK=20(σ_jerk m/s³)  GATE=1(κ 显著性阈值,0=关)  FPS=60(0=随帧率)  REPEAT=0/1  OUT=/tmp/opencode
+#        RES=640x360(渲染分辨率, 对粒度几乎无影响)  LVRHI=1(关掉 -nullrhi, 粒度会掉 27 倍)
+#        WEAVE=0(直线靶: 验解算到不到物理地板)  TRK=1(开 [TRK] CV/CA 双 RMS)
+# 注意: 本测台的样本粒度取决于**每模拟秒帧数**(受渲染与负载影响), 故跑期间不要并发跑别的吃 GPU/CPU 的东西(包括另一条
+#       UnrealEditor-Cmd 冒烟) —— 并发会同时压低帧率与引入不确定的负载抖动, 噪声底随之漂。
 set -u
 cd "$(dirname "$0")/.." || exit 1
 SEED="${1:-20251224}"
@@ -33,11 +47,16 @@ SPREAD="${SPREAD:-}"   # -FCSpreadDeg 透传: 0 = 关机械散布(只比解算�
 #    这一项**不是火控属性**却与被测量混杂, harness 固定 0.08° 锥看不到 → 故须能关掉再比)
 SECS="${SECS:-25}"   # 模拟时长窗 (s): 定长同窗才可比。靶机 t=0 起于 257m、CPA@t≈6.8s、t≈16.6s 出 300m
 #   → 25s 已覆盖整段近距离交战并留余量; 尾 3s 自动停火, 保证在飞曳光弹全部上报
+RES="${RES:-640x360}"   # 渲染分辨率: 实测对采样粒度几乎无影响(640×360→7.4 帧/模拟秒, 64×64→8.6), 真正有效的开关是 nullrhi
+LVRHI="${LVRHI:-}"      # 置 1 = 关掉 -nullrhi (要看画面排查时用; 关掉后粒度掉回 ~8 帧/模拟秒, 只够看方向不够看亚米)
+WEAVE="${WEAVE:-}"    # -FCTWeave 透传 (m): 横向正弦机动幅值; 0 = 直线靶 → 用来验"解算是否已到达物理地板"
+TRK="${TRK:-}"        # 置 1 = 开 CVar FPV.TRK.Debug=1 → 每 2s 打 [TRK] 航迹 CV/CA 预测vs真 双 RMS (判 CA 是否真的估准了加速度)      # 置 1 = 关掉 -nullrhi (要看画面排查时用; 关掉后粒度掉回 ~8 帧/模拟秒, 只够看方向不够看亚米)
 REPEAT="${REPEAT:-0}"
 ROOT="$PWD"
 UE="${UE:-/home/shy/UnrealEngine/Engine/Binaries/Linux/UnrealEditor-Cmd}"
 MAP=/Game/Maps/CityBattle
 OUT="${OUT:-/tmp/opencode}"
+mkdir -p "$OUT"   # 曾因 OUT 不存在 → 重定向失败, 整跑 EXIT=1 且无日志 (静默丢一整轮 A/B)
 
 grade() { # $1=log -> range<=300m 最近接近距离(cm) 分位 + 命中球内计数 (可移植: 外部 sort, 不依赖 gawk asort)
   grep -aoE 'approach=[0-9]+cm range=[0-9]+m( HIT)?' "$1" \
@@ -58,14 +77,43 @@ samples() { # $1=log -> 同口径的"逐发最近接近距离"清单(每行一�
     | awk '$2<=300 {print $1}' | sort -n
 }
 
+fps_of() { # $1=log -> **帧/模拟秒**(采样粒度): 日志 [ NNN ] 帧号是 mod-1000 回绕的, 必须先解卷绕
+  python3 - "$1" <<'PY'
+import re, sys
+rows = []
+for ln in open(sys.argv[1], errors='ignore'):
+    m = re.search(r'\[\d{4}\.\d\d\.\d\d-\d\d\.(\d\d)\.(\d\d):(\d{3})\]\[\s*(\d+)\]', ln)
+    if m:
+        rows.append((int(m[1]) * 60 + int(m[2]) + int(m[3]) / 1000.0, int(m[4]), ln))
+if len(rows) < 4:
+    print("?"); raise SystemExit
+unw, acc = [rows[0][1]], rows[0][1]
+for a, b in zip(rows, rows[1:]):
+    d = (b[1] - a[1]) % 1000
+    acc += d - 1000 if d > 500 else d
+    unw.append(acc)
+try:
+    k0 = next(i for i, r in enumerate(rows) if '[FCTEST] 靶场就绪' in r[2])
+    k1 = max(i for i, r in enumerate(rows) if '模拟时长达' in r[2])
+    sim = float(re.search(r'模拟时长达 ([\d.]+)s', rows[k1][2]).group(1))
+    n = unw[k1] - unw[k0]
+    print(f"{n / sim:.0f}" if sim > 0 else "?")
+except StopIteration:
+    print("?")
+PY
+}
+
 run_one() { # $1=MODE $2=TAG(空 或 _r2)
   local TAG="$2" EXTRA=()
   [ "${FPS%.*}" != "0" ] && EXTRA+=("-fixedfps=$FPS")
+  [ -z "$LVRHI" ] && EXTRA+=("-nullrhi")          # 默认无渲染: 采样粒度 8 → ~200 帧/模拟秒
+  EXTRA+=("-ResX=${RES%x*}" "-ResY=${RES#*x}")   # WxH → 引擎两个开关
   rm -rf "$ROOT/Saved/SaveGames" "$ROOT/Saved/Crashes"
   systemd-inhibit --what=idle timeout "$RUN" "$UE" "$ROOT/FPVWar.uproject" "$MAP" \
-    -game -RenderOffscreen -unattended -nopause -nosplash -ResX=640 -ResY=360 -stdout "${EXTRA[@]}" \
+    -game -RenderOffscreen -unattended -nopause -nosplash -stdout "${EXTRA[@]}" \
     -FCTest -FCMode=$1 -FCSeed="$SEED" -FCJerk="$JERK" -FCAccGate="$GATE" -FCTSeconds="$SECS" \
-    ${SPREAD:+-FCSpreadDeg=$SPREAD} \
+    ${SPREAD:+-FCSpreadDeg=$SPREAD} ${WEAVE:+-FCTWeave=$WEAVE} \
+    ${TRK:+-CVars=FPV.TRK.Debug=1} \
     > "$OUT/fcab_m$1$TAG.log" 2>&1
   EC=$?   # 0=正常退出, 124=timeout 收尾 (两者都属正常)
   samples "$OUT/fcab_m$1$TAG.log" > "$OUT/fcab_m$1$TAG.samples"
@@ -75,11 +123,12 @@ declare -A NMED
 for MODE in $MODES; do
   run_one "$MODE" ""
   LOG="$OUT/fcab_m$MODE.log"
-  echo "===== Mode$MODE  EXIT=$EC  spread=${SPREAD:-炮默认}  fire=$(grep -ac '\[AAA\] fire' "$LOG")  HIT=$(grep -ac '\[AAA\] HIT' "$LOG")  Fatal=$(grep -aic 'Fatal error' "$LOG")  fps=$FPS ====="
+  echo "===== Mode$MODE  EXIT=$EC  spread=${SPREAD:-炮默认}  fire=$(grep -ac '\[AAA\] fire' "$LOG")  HIT=$(grep -ac '\[AAA\] HIT' "$LOG")  Fatal=$(grep -aic 'Fatal error' "$LOG")  粒度=$(fps_of "$LOG")帧/模拟秒 ====="
   grep -am1 -a '\[FCTEST\] 靶场就绪' "$LOG" || true
   grep -am1 -a '\[FC\] FPV.FC.Mode' "$LOG" || true
   grep -a  -m1 '种子流确定性' "$LOG" || true
   grep -a  -m1 'Mode2 决策计数' "$LOG" || true
+  grep -a  '\[TRK\]' "$LOG" | tail -2 || true
   grep -a  -m1 '加速度不显著' "$LOG" || true
   # 崩溃/数值异常体检 (EXIT=0 与 124 都属正常超时收尾; SQVisitor 为自 r81 起的已知非致命项)
   # 注意: 不能用裸 'NaN' —— 会被 Vulkan 扩展名 maintenance 命中(26 次假阳性); 只认数值上下文的 nan
@@ -105,7 +154,7 @@ done
 # 配对比较 (仅当两个模式样本数相同: 同种子→同开火时刻, 逐发对齐才有意义)
 for B in $MODES; do
   [ "$B" = 0 ] && continue
-  if [ "${NMED[$B]}" -gt 0 ] && [ "${NMED[$B]}" = "${NMED[0]:-0}" ]; then
+  if [ "${NMED[$B]:-0}" -gt 0 ] && [ "${NMED[$B]}" = "${NMED[0]:-0}" ]; then
     echo "----- 配对逐发 (同种子, Mode0 − Mode$B; 正数=Mode$B 更好) -----"
     paste "$OUT/fcab_m0.samples" "$OUT/fcab_m$B.samples" \
       | awk '{d=$1-$2; s+=d; if(d>0)w++; n++} END{printf "  均值差=%+.2f m  Mode%s 胜率=%.1f%%  n=%d\n", s/n/100, "'"$B"'", 100.0*w/n, n}'

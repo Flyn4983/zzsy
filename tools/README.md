@@ -59,8 +59,10 @@ g++ -O2 -std=c++17 -Wall -Wextra -Werror -I. -o /tmp/opencode/fch tools/fire_con
 
 ### 引擎内靶场 (`-FCTest`)
 - 起法: `MODES="0 1 2" REPEAT=1 FPS=60 SECS=25 SPREAD=0 ./tools/fctest_ab.sh <seed> <墙钟兜底秒>`；每跑须 `EXIT=0`(按 `-FCTSeconds` 模拟时长自退)，`EXIT=124` 即该点不可信。`REPEAT=1` 自报该模式**运行间噪声底**——比它小的模式间差不能当结论。
-- 旋钮 (全命令行, 不写死): `-FCMode=0|1|2` `-FCSeed=` `-FCJerk=`(σ_jerk m/s³) `-FCAccGate=`(κ) `-FCTSeconds=`(模拟时长窗) `-FCSpreadDeg=`(0=关掉随转速放大的机械散布, 只比解算差) `-FCTAlt` `-FCTCpa` `-FCTSpeed` `-FCTWeave` `-FCTWeaveHz` `-FCTHalfLen`；CVar: `FPV.FC.Mode` `FPV.FC.AccGateK` `FPV.FC.MissLog`。
-- 取证日志: `[FCTEST] 靶场就绪 …`、`[FC] 种子流确定性`、`[AAA] fire … err=`、`[FCF] 开火瞬间全量`(解算输入→输出→实际弹向)、`[FCX] miss approach=.. range=..`、`[TRK]` CV/CA 双 RMS。
+- **采样粒度 = 每模拟秒帧数**（不是墙钟 fps、不是请求帧率）："最近接近距离"靠弹与靶机的逐帧位置算，靶机 22 m/s 时每帧跳多少就直接是量化误差下限。实测同一 10 s 定长窗：`640×360` → 7.4 帧/模拟秒（跳 3.0 m）、`64×64` → 8.6（2.6 m）、**`-nullrhi` → 198.5（0.11 m）**。故测台默认加 `-nullrhi`（27 倍粒度），`LVRHI=1` 才退回带渲染。降分辨率几乎无用——别在这条路上浪费时间。
+- 坑：日志里的 `[ NNN ]` 帧号是 **mod-1000 回绕**的，当单调帧号算斜率会得出完全错误的 fps（我就因此把 nullrhi 的 234 fps 读成 10.7 fps、把收益归错给分辨率）。`fctest_ab.sh` 的 `fps_of` 已做解卷绕，表头打印 `粒度=NN帧/模拟秒`。
+- 旋钮 (全命令行, 不写死): `-FCMode=0|1|2` `-FCSeed=` `-FCJerk=`(σ_jerk m/s³) `-FCAccGate=`(κ) `-FCTSeconds=`(模拟时长窗) `-FCSpreadDeg=`(0=关掉随转速放大的机械散布, 只比解算差) `-FCTAlt` `-FCTCpa` `-FCTSpeed` `-FCTWeave` `-FCTWeaveHz` `-FCTHalfLen`；CVar: `FPV.FC.Mode` `FPV.FC.AccGateK` `FPV.FC.MissLog` `FPV.TRK.Debug`。脚本环境变量: `MODES JERK GATE FPS SECS SPREAD RES LVRHI REPEAT OUT`。
+- 取证日志：`[FCTEST] 靶场就绪 …`、`[FC] 种子流确定性`、`[AAA] fire … err=`、`[FCF] 开火瞬间全量`(解算输入→输出→实际弹向)、`[FCX] miss approach=.. range=..`；`[TRK] 航迹 … CV/CA 双 RMS` 需另开 CVar **`FPV.TRK.Debug=1`**（默认关，2 s 周期）。
 
 ### 逐发独立复算 (引擎日志的第三方尺子)
 ```bash
