@@ -42,7 +42,7 @@
 
 ## 火控 / 真实数字试验场 (Pass2 起)
 
-三层结构: **纯核心** (`Source/FPVWar/Tracking/FpvTrackCore.h`, 零 UE 依赖) → **UE-free 台** (下面这批, 亚米级判数学) → **引擎内靶场** (`-FCTest`, 判方向与量级)。亚米级结论只能由 UE-free 台判: 离屏引擎只有 ~6 fps, 同种子两遍均值差 ~1 m。
+三层结构: **纯核心** (`Source/FPVWar/Tracking/FpvTrackCore.h`, 零 UE 依赖) → **UE-free 台** (下面这批, 编一次跑很快, 适合扫参与做数学结论) → **引擎内靶场** (`-FCTest`, 默认 `-nullrhi` 后粒度 ~200 帧/模拟秒, 噪声底 ≤0.2 m, 已可判亚米级差异)。两者互为独立复核: 引擎数字与纯核心台不符时, 先用 `resim_fire.py` 定位是数学分歧还是测台 bug。
 
 ### UE-free 台 (无 UE 依赖, 编一次跑很快)
 ```bash
