@@ -31,7 +31,7 @@
 # 用法:  ./tools/fctest_ab.sh [FCSeed] [RunSec]
 # 环境:  MODES="0 1 2"  JERK=20(σ_jerk m/s³)  GATE=1(κ 显著性阈值,0=关)  FPS=60(0=随帧率)  REPEAT=0/1  OUT=/tmp/opencode
 #        RES=640x360(渲染分辨率, 对粒度几乎无影响)  LVRHI=1(关掉 -nullrhi, 粒度会掉 27 倍)
-#        WEAVE=0(直线靶: 验解算到不到物理地板)  TRK=1(开 [TRK] CV/CA 双 RMS)
+#        WEAVE=0(直线靶: 验解算到不到物理地板)  TRK=1(开 [TRK] CV/CA 双 RMS)  AMMO=行名(换弹种)
 # 注意: 本测台的样本粒度取决于**每模拟秒帧数**(受渲染与负载影响), 故跑期间不要并发跑别的吃 GPU/CPU 的东西(包括另一条
 #       UnrealEditor-Cmd 冒烟) —— 并发会同时压低帧率与引入不确定的负载抖动, 噪声底随之漂。
 set -u
@@ -50,7 +50,10 @@ SECS="${SECS:-25}"   # 模拟时长窗 (s): 定长同窗才可比。靶机 t=0 �
 RES="${RES:-640x360}"   # 渲染分辨率: 实测对采样粒度几乎无影响(640×360→7.4 帧/模拟秒, 64×64→8.6), 真正有效的开关是 nullrhi
 LVRHI="${LVRHI:-}"      # 置 1 = 关掉 -nullrhi (要看画面排查时用; 关掉后粒度掉回 ~8 帧/模拟秒, 只够看方向不够看亚米)
 WEAVE="${WEAVE:-}"    # -FCTWeave 透传 (m): 横向正弦机动幅值; 0 = 直线靶 → 用来验"解算是否已到达物理地板"
-TRK="${TRK:-}"        # 置 1 = 开 CVar FPV.TRK.Debug=1 → 每 2s 打 [TRK] 航迹 CV/CA 预测vs真 双 RMS (判 CA 是否真的估准了加速度)      # 置 1 = 关掉 -nullrhi (要看画面排查时用; 关掉后粒度掉回 ~8 帧/模拟秒, 只够看方向不够看亚米)
+TRK="${TRK:-}"        # 置 1 = 开 CVar FPV.TRK.Debug=1 → 每 2s 打 [TRK] 航迹 CV/CA 预测vs真 双 RMS (判 CA 是否真的估准了加速度)
+AMMO="${AMMO:-}"      # -FCAmmo 透传: 弹种行名 (AP_35MM 默认 / AP_35MM_HV / HE_35MM, 见 Combat/FpvAmmoTypes.h)
+#   弹速直接进火控 (T=斜距/弹速 → 提前量), 故弹种是**实验维度**而非换皮; 弹药行同时改存命时长与判定半径,
+#   所以能回答"解算精度"与"杀伤几何"两个杠杆谁更值钱 (approach 只反映前者, HIT 同时受后者影响)。
 REPEAT="${REPEAT:-0}"
 ROOT="$PWD"
 UE="${UE:-/home/shy/UnrealEngine/Engine/Binaries/Linux/UnrealEditor-Cmd}"
@@ -112,7 +115,7 @@ run_one() { # $1=MODE $2=TAG(空 或 _r2)
   systemd-inhibit --what=idle timeout "$RUN" "$UE" "$ROOT/FPVWar.uproject" "$MAP" \
     -game -RenderOffscreen -unattended -nopause -nosplash -stdout "${EXTRA[@]}" \
     -FCTest -FCMode=$1 -FCSeed="$SEED" -FCJerk="$JERK" -FCAccGate="$GATE" -FCTSeconds="$SECS" \
-    ${SPREAD:+-FCSpreadDeg=$SPREAD} ${WEAVE:+-FCTWeave=$WEAVE} \
+    ${SPREAD:+-FCSpreadDeg=$SPREAD} ${WEAVE:+-FCTWeave=$WEAVE} ${AMMO:+-FCAmmo=$AMMO} \
     ${TRK:+-CVars=FPV.TRK.Debug=1} \
     > "$OUT/fcab_m$1$TAG.log" 2>&1
   EC=$?   # 0=正常退出, 124=timeout 收尾 (两者都属正常)
@@ -129,6 +132,7 @@ for MODE in $MODES; do
   grep -a  -m1 '种子流确定性' "$LOG" || true
   grep -a  -m1 'Mode2 决策计数' "$LOG" || true
   grep -a  '\[TRK\]' "$LOG" | tail -2 || true
+  grep -a  -m1 '\[AMMO\]' "$LOG" || true
   grep -a  -m1 '加速度不显著' "$LOG" || true
   # 崩溃/数值异常体检 (EXIT=0 与 124 都属正常超时收尾; SQVisitor 为自 r81 起的已知非致命项)
   # 注意: 不能用裸 'NaN' —— 会被 Vulkan 扩展名 maintenance 命中(26 次假阳性); 只认数值上下文的 nan

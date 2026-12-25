@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Math/RandomStream.h"
+#include "Combat/FpvAmmoTypes.h"
 #include "FpvAntiAirAware.h"
 #include "FpvAntiAirGun.generated.h"
 
@@ -12,6 +13,7 @@ class AFpvQuadPawn;
 class UFpvTrackManager;
 class UStaticMeshComponent;
 class UPointLightComponent;
+class UDataTable;
 
 /** 曳光弹: 小球(3cm)+点光曳光, 直线运动, 球形 Overlap 判定; 命中无人机 → ApplyFpvDamage(25, Kinetic) */
 UCLASS()
@@ -21,8 +23,9 @@ class AFpvTracerProjectile : public AActor
 
 public:
 	AFpvTracerProjectile();
-	/** 发射初始化: 速度 cm/s, 伤害对象 (一般是 AFpvQuadPawn), 命中伤害 25/Kinetic */
-	void Init(const FVector& Start, const FVector& VelCmS, AActor* InTarget, float InDamage);
+	/** 发射初始化: 速度 cm/s, 伤害对象 (一般是 AFpvQuadPawn), 命中伤害 25/Kinetic;
+	 *  Ammo 非空 → 存命时长与两个判定半径都按弹药行走 (null = 用本类默认, 保持旧调用点行为) */
+	void Init(const FVector& Start, const FVector& VelCmS, AActor* InTarget, float InDamage, const FFpvAmmoRow* Ammo = nullptr);
 	virtual void Tick(float Dt) override;
 
 protected:
@@ -75,6 +78,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float ConeHalfAngleDeg = 0.8f; // 束间散布锥基准半角
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float HitDamage = 25.f;        // 单发命中伤害
 
+	// ---- Pass2·步骤3 弹药数据驱动: 上面 ProjSpeedCmS/FireRateHz/… 只是"未接表时"的默认值,
+	//      真正生效值来自 BeginPlay 解析出的 Ammo 行 (资产表 → 内置兜底 → 都失败才保留上面的默认)。
+	//      行名可命令行 -FCAmmo= 覆盖, 与 -FCMode/-FCSeed 同族 → 弹种成为可扫的实验维度。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA|Ammo")
+	TObjectPtr<UDataTable> AmmoTable = nullptr;              // 弹药表 (行结构 FFpvAmmoRow); 空 → 用 FpvAmmoDefaults() 内置行, 行为不变
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA|Ammo", meta = (RowType = "FpvAmmoRow"))
+	FName AmmoRowName = TEXT("AP_35MM");                     // 当前弹种行名 (编辑器下拉/命令行 -FCAmmo= 均可改)
+
+	/** 生效弹种的弹丸存命时长 (s): 靶场据此定"停火后尾窗", 免得换长存命弹种时在飞弹被世界销毁吞掉 → 样本缺失 */
+	float GetEffectiveTracerLifeS() const { return Ammo.TracerLifeS; }
+
 	// ---- Pass2·步骤2 航迹传感器层 (commit3): 光电探测上报 UFpvTrackManager 的量测 σ 模型 (公开可调) ----
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA|Track", meta = (ClampMin = "0")) float OpticSigmaBaseCm = 15.f;   // 光电位置基准 σ (cm)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA|Track", meta = (ClampMin = "0")) float OpticSigmaPerRad = 0.004f;  // 随距角 σ (4 mrad: σ += 4mrad×距)
@@ -89,6 +103,9 @@ protected:
 
 private:
 	void ScanAndAcquire();          // 自身感知: 视距 + LOS 找存活无人机
+	/** 解析弹种行 (AmmoTable→内置兜底→保留原默认) 并写回 ProjSpeedCmS/FireRateHz/… 与散布/伤害;
+	 *  BeginPlay 调一次。命令行 -FCAmmo=NAME 优先级最高 (数字试验场要能在不改资产的前提下扫弹种) */
+	void ApplyAmmoRow();
 	void AdvanceTracking(float Dt); // 跟踪: Yaw/Pitch 匀速转到预测命中点
 	void FireBurstTick(float Dt);   // 点射节拍 + 散布 + 生成曳光弹
 	FVector PredictedAimPoint(const AFpvQuadPawn& Q, float& OutFlightTime) const;
@@ -107,6 +124,7 @@ private:
 	UPROPERTY() TObjectPtr<USceneComponent> MuzzleR;           // 右枪口点
 
 	EFpvAaaState State = EFpvAaaState::Idle;
+	FFpvAmmoRow Ammo;                                      // BeginPlay 解析出的生效弹种行 (发弹时把判定半径/存命传给曳光弹)
 	UPROPERTY() TObjectPtr<AFpvQuadPawn> Target;               // 当前目标
 	bool bRadarFed = false;                                    // 目标是否来自雷达 (优先级高, 不受自身 LOS 影响)
 	float SlewDegPerS = 0.f;                                   // 当前跟踪角速度 (散布随跟踪速度放大)

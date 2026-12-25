@@ -576,7 +576,10 @@ void AFpvWarGameMode::SetupFcTestRig()
 		UWorld* RW = GetWorld();
 		if (!RW) return;
 		const float SimNow = (float)RW->GetTimeSeconds();
-		if (!bFcFireStopped && SimNow >= EndSimS - 3.f)
+		// 尾窗长度跟着**生效弹种**走 (原硬编码 3s 隐含"弹寿命 1.5s"; 若换 5s 存命弹种, 在飞弹会随世界销毁
+		//   无声消失 → 样本缺失且 median 偏乐观)。留 1.5s 余量覆盖判定与上报延迟。
+		const float TailS = FMath::Max(3.f, FcTestGun ? FcTestGun->GetEffectiveTracerLifeS() + 1.5f : 3.f);
+		if (!bFcFireStopped && SimNow >= EndSimS - TailS)
 		{
 			// 停火用现成炮侧闸门: FireErrorDeg(公开 UPROPERTY)是"指向误差**上限**"(FireBurstTick:
 			//   `err > FireErrorDeg → return`), 故置**负值**(-1)使永真返回 → 不再新增曳光弹。
@@ -599,10 +602,11 @@ void AFpvWarGameMode::SetupFcTestRig()
 	float AccGateK = 1.f;
 	if (IConsoleVariable* AG = CM.FindConsoleVariable(TEXT("FPV.FC.AccGateK"))) AccGateK = AG->GetFloat();
 
-	UE_LOG(LogTemp, Display, TEXT("[FCTEST] 靶场就绪 gun=%s target=%s alt=%.0fm cpa=%.0fm speed=%.0fm/s weave=%.0fm@%.2fHz slantCPA=%.0fm FCMode=%d σ_jerk=%.0fm/s³ κ=%.2f TestSight=%.0fm FCTSeconds=%.0f Spread=%.2f°"),
+	// ammo=生效弹种行名 (由 AFpvAntiAirGun::ApplyAmmoRow 写回的"实际值", 非命令行意图值; 见 FpvAmmoTypes.h)
+	UE_LOG(LogTemp, Display, TEXT("[FCTEST] 靶场就绪 gun=%s target=%s alt=%.0fm cpa=%.0fm speed=%.0fm/s weave=%.0fm@%.2fHz slantCPA=%.0fm FCMode=%d σ_jerk=%.0fm/s³ κ=%.2f TestSight=%.0fm FCTSeconds=%.0f Spread=%.2f° ammo=%s"),
 		*GetNameSafe(FcTestGun), *GetNameSafe(FcTestTarget), AltCm / 100.f, CpaCm / 100.f, Speed / 100.f,
 		WeaveAmp / 100.f, WeaveHz, FMath::Sqrt(CpaCm * CpaCm + AltCm * AltCm) / 100.f, FCMode, SigmaJerk, AccGateK, TS->GetInt() / 100.f, EndSimS,
-		FcTestGun ? FcTestGun->ConeHalfAngleDeg : -1.f);
+		FcTestGun ? FcTestGun->ConeHalfAngleDeg : -1.f, FcTestGun ? *FcTestGun->AmmoRowName.ToString() : TEXT("?"));
 }
 
 // ════════════════════════════════════════ 无人机 / 目标 事件 ════════════════════════════════════════

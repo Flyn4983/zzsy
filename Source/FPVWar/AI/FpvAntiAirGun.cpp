@@ -24,6 +24,7 @@ namespace
 	IConsoleVariable* GAccGateCVar = nullptr;  // FPV.FC.AccGateK: Mode2 加速度显著性门控 κ (‖â‖²>κ²·tr(P_aa) 才用 CA; 0=关门控恒用CA)
 	IConsoleVariable* GTestSightCVar = nullptr;// FPV.AAA.TestSightCm: >0 覆盖视距并豁免起飞保护 (离屏 A/B 确定性获靶, 0=关闭走现网)
 	IConsoleVariable* GMissLogCVar = nullptr;  // FPV.FC.MissLog: =1 每发曳光弹销毁时打印"弹道 vs 目标最近接近距离"(实弹 A/B 分级样本)
+	IConsoleVariable* GAmmoCVar = nullptr;     // FPV.FC.Ammo: 弹种行名覆盖 ("None"=用枪上 UPROPERTY 值); 弹速直接进火控 T → 弹种是实验维度而非美术换皮
 
 	// 曳光弹销毁前分级记录: 本发弹道相对目标的最近中心距(cm) + 起射斜距(m) + 是否命中。
 	// 用最近接近距离而非"命中/脱靶"二值, 因 45cm 判定球 + 米级航迹误差下命中本就稀少, 二值无法区分两法优劣。
@@ -73,6 +74,17 @@ namespace
 		if (FParse::Value(FCommandLine::Get(), TEXT("MissLog="), V))           { GMissLogCVar->Set(V, ECVF_SetByConsole); }
 		float FV = 0.f;
 		if (FParse::Value(FCommandLine::Get(), TEXT("FCAccGate="), FV))        { GAccGateCVar->Set(FV, ECVF_SetByConsole); }
+		if (!GAmmoCVar)
+		{
+			IConsoleVariable* E = IConsoleManager::Get().FindConsoleVariable(TEXT("FPV.FC.Ammo"));
+			GAmmoCVar = E ? E : IConsoleManager::Get().RegisterConsoleVariable(
+				TEXT("FPV.FC.Ammo"), TEXT("None"), TEXT("弹种行名覆盖 (None=用枪上 AmmoRowName): AP_35MM / AP_35MM_HV / HE_35MM 或资产表任意行名"), ECVF_Default);
+		}
+		TCHAR AmmoBuf[128] = TEXT("None");
+		if (FParse::Value(FCommandLine::Get(), TEXT("FCAmmo="), AmmoBuf, UE_ARRAY_COUNT(AmmoBuf)))
+		{
+			GAmmoCVar->Set(AmmoBuf, ECVF_SetByConsole);
+		}
 	}
 }
 
@@ -99,12 +111,19 @@ AFpvTracerProjectile::AFpvTracerProjectile()
 	Light->SetLightColor(FLinearColor(1.f, 0.75f, 0.3f));
 }
 
-void AFpvTracerProjectile::Init(const FVector& Start, const FVector& VelCmS, AActor* InTarget, float InDamage)
+void AFpvTracerProjectile::Init(const FVector& Start, const FVector& VelCmS, AActor* InTarget, float InDamage, const FFpvAmmoRow* Ammo)
 {
 	SetActorLocation(Start);
 	Velocity = VelCmS;
 	Target = InTarget;
 	Damage = InDamage;
+	if (Ammo)
+	{
+		// 弹种决定"这发弹能飞多久、打多大算中": 存命×弹速=射程上限, 两半径之和=有效杀伤半径
+		Life = Ammo->TracerLifeS;
+		HitRadiusCm = Ammo->HitRadiusCm;
+		TargetRadiusCm = Ammo->TargetRadiusCm;
+	}
 	if (InTarget) StartRangeCm = float((InTarget->GetActorLocation() - Start).Size());   // 起射斜距 (A/B 统计归因)
 }
 
@@ -286,6 +305,7 @@ void AFpvAntiAirGun::BeginPlay()
 	static bool bLoggedSeed = false;   // 首个高炮一次性取证
 	if (!bLoggedSeed) { bLoggedSeed = true;
 		UE_LOG(LogTemp, Display, TEXT("[FC] 种子流确定性 FCSeed=%d gun盐=%u (同种子跨进程逐位重放)"), BaseSeed, GunIdx); }
+	ApplyAmmoRow();   // 弹种行在此生效 (在 CVar/命令行就绪后); 见 FpvAmmoTypes.h 的"无资产兜底"设计
 	TrackMgr = GetWorld()->GetSubsystem<UFpvTrackManager>();
 
 	UE_LOG(LogTemp, Display, TEXT("[AAA] gun online @ (%.0f,%.0f) sight=%.0fm protect=%.0fs"),
@@ -313,6 +333,44 @@ void AFpvAntiAirGun::NotifyRadarTarget_Implementation(AFpvQuadPawn* Quad)
 		UE_LOG(LogTemp, Display, TEXT("[AAA] acquire quad=%s src=radar"), *Quad->GetName());
 	}
 	RadarFeedAge = 0.f;   // 每次共享刷新保鲜计时
+}
+
+void AFpvAntiAirGun::ApplyAmmoRow()
+{
+	// 优先级: CVar/命令行 -FCAmmo= > 枪上 UPROPERTY AmmoRowName (后者是编辑器/蓝图入口, 前者是试验场入口)。
+	const FString Override = GAmmoCVar ? GAmmoCVar->GetString() : FString();
+	const FName Want = (Override.Len() > 0 && Override.Compare(TEXT("None"), ESearchCase::IgnoreCase) != 0)
+		? FName(*Override) : AmmoRowName;
+
+	FFpvAmmoRow Row;
+	if (!FpvResolveAmmoRow(AmmoTable, Want, Row))
+	{
+		// 行名彻底无效 (资产表没有 + 内置也没有): **保留枪上原参数**并明确告警, 不静默换成默认弹,
+		// 否则试验场会误以为跑的是 A 弹、实际跑的是默认弹 → 数据不可归因。
+		UE_LOG(LogTemp, Warning, TEXT("[AMMO] %s: 弹种行 '%s' 未找到 (表=%s) → 保留枪上原参数 弹速%.0fm/s 射速%.1f/s"),
+			*GetName(), *Want.ToString(), AmmoTable ? *AmmoTable->GetName() : TEXT("无"),
+			ProjSpeedCmS / 100.f, FireRateHz);
+		// 不变式: Ammo 永远等于"实际生效值"(曳光弹的存命/判定半径与靶场尾窗都从它取), 故失败时也要用枪上
+		// 现值填满它 —— 否则失败分支下 Ammo 仍是结构体默认(=AP_35MM), 会与枪上被改过的参数不一致。
+		Ammo = FFpvAmmoRow{};
+		Ammo.ProjSpeedCmS = ProjSpeedCmS;  Ammo.FireRateHz = FireRateHz;  Ammo.BurstRounds = BurstRounds;
+		Ammo.ReloadSec = ReloadSec;         Ammo.ConeHalfAngleDeg = ConeHalfAngleDeg;  Ammo.HitDamage = HitDamage;
+		return;
+	}
+	// 把生效行名写回公开 UPROPERTY → 编辑器/靶场就绪行都能读到"实际用的是哪一行", 而不是意图
+	AmmoRowName = Want;
+	Ammo = Row;
+	ProjSpeedCmS = Row.ProjSpeedCmS;
+	FireRateHz = Row.FireRateHz;
+	BurstRounds = Row.BurstRounds;
+	ReloadSec = Row.ReloadSec;
+	ConeHalfAngleDeg = Row.ConeHalfAngleDeg;
+	HitDamage = Row.HitDamage;
+
+	// 一次性取证: 弹药直接改火控输入(弹速→飞行时间)与杀伤几何, 每-run 必须自记档生效值
+	UE_LOG(LogTemp, Display, TEXT("[AMMO] %s 弹种=%s 弹速=%.0fm/s 射速=%.1f/s 点射=%d发 换弹=%.1fs 散布=%.2f° 伤害=%.0f 存命=%.2fs 判定=%.0f+%.0fcm"),
+		*GetName(), *AmmoRowName.ToString(), Ammo.ProjSpeedCmS / 100.f, Ammo.FireRateHz, Ammo.BurstRounds,
+		Ammo.ReloadSec, Ammo.ConeHalfAngleDeg, Ammo.HitDamage, Ammo.TracerLifeS, Ammo.HitRadiusCm, Ammo.TargetRadiusCm);
 }
 
 void AFpvAntiAirGun::ScanAndAcquire()
@@ -557,7 +615,7 @@ void AFpvAntiAirGun::FireBurstTick(float Dt)
 	SP.Owner = this;
 	AFpvTracerProjectile* Tr = W->SpawnActor<AFpvTracerProjectile>(MuzzleLoc, FRotator::ZeroRotator, SP);
 	if (!Tr) return;
-	Tr->Init(MuzzleLoc, Dir * ProjSpeedCmS, Target, HitDamage);
+	Tr->Init(MuzzleLoc, Dir * ProjSpeedCmS, Target, HitDamage, &Ammo);
 	UE_LOG(LogTemp, Display, TEXT("[AAA] fire muzzle=%c burst_left=%d err=%.1f"), bUseL ? 'L' : 'R', BurstLeft, AimErrorDeg());
 
 	// 开火瞬间全量取证 (FPV.FC.MissLog=1 时): 把"解算输入→解算输出→实际弹向"一次打全,
