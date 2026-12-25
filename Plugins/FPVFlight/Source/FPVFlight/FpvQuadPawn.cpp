@@ -931,6 +931,7 @@ void AFpvQuadPawn::ResetGroundOps(const TCHAR* Why)
 	bGopsArmLatchSeen = false; bGopsArmWaitLogged = false; GopsArmWaitS = 0.0; GopsArmLatchT = 0.0;
 	GopsLaunchZM = Sim.pos.z; GopsPadZM = Sim.pos.z;
 	GopsMaxClimbM = 0.0; bGopsPhysAirborne = false; bGopsTouchdownLogged = false;
+	bGopsSortieChargedLogged = false; bGopsSortiePendingLogged = false;   // 落账留痕跟着复位重来 (与上面同一道理)
 	GopsTouchdownImpact = 0.0; bGopsCrashedEver = false;
 	bGopsRtlLoopLogged = false;
 	bGopsEnableLogged = false;   // 复位后"启用"那条会重新打一次 (复位 = 重新来一遍, 留痕跟着重来)
@@ -968,7 +969,7 @@ void AFpvQuadPawn::TickGroundOps(float Dt)
 	{
 		const double Climb = Sim.pos.z - GopsLaunchZM;
 		if (Climb > GopsMaxClimbM) GopsMaxClimbM = Climb;
-		if (!bGopsPhysAirborne && Climb > 0.15)
+		if (!bGopsPhysAirborne && Climb > GroundAirborneZGateM)
 		{
 			bGopsPhysAirborne = true;
 			UE_LOG(LogTemp, Warning, TEXT("[GOPS] %s t=%.2fs 物理离地: z=%.2fm (解锁基准 %.2fm) |v|=%.2fm/s 内核armed=%d"),
@@ -1037,20 +1038,36 @@ void AFpvQuadPawn::TickGroundOps(float Dt)
 	// 坪在坑里的机体"一出生就接地"。GopsPadZM 在停稳时刷新 (见 ④ 的 else 分支)。
 	Gi.bLanded = (Sim.pos.z - GopsPadZM) < 0.5 && fpv::Len(Sim.vel) < 0.3;
 	Gi.bCrashed = Sim.crashed;
+	// **真离地** (内核 Inputs::bAirborne): 从这一行起,"扣 1 发 + 架次+1"这笔账由**物理离地**驱动, 不再由
+	// spin-up 计时器驱动 (机体没离开地面就不算出击、不扣弹)。这里刻意用**逐帧判据**而不是复用上面那个
+	// bGopsPhysAirborne 锁存值: 后者一旦为真就保持到复位, 喂给它的话**第二趟**出击会在切进 Airborne 的
+	// 同一步就把账落掉 (机上还在坪上) —— 那正是这条要修的毛病。内核只在 Airborne 相认这一位、且落账即清
+	// (FpvGroundOps.h:442-450 是全内核唯一落账点), 所以持续为真也只扣一次; 从未真离地而返航落地, 这笔悬账
+	// 作废 (:522 / :533 / :467-468), 台架判据⑦c 管的就是这条。
+	Gi.bAirborne = (Sim.pos.z - GopsLaunchZM) > GroundAirborneZGateM;
 	// 装弹位 = 机坪 (占位: 本仓暂无机坪/补给车 Actor)。
-	// 这个门为什么要绕内核的优先级: StepGrounded (FpvGroundOps.h:313-323) 里"在装弹位且弹舱未满 → 装填"
+	// 这个门为什么要绕内核的优先级: StepGrounded (FpvGroundOps.h:367-383) 里"在装弹位且弹舱未满 → 装填"
 	// **优先于** bArmRequest, 所以出击请求排着队时若把装弹位一直喂 true, 请求就被一整段自动装填插到前面去
 	// (默认旋钮下 6 s/发 × 待发数)。改法: 有出击请求排队时**不启动新的**装填 (这个"启动"只发生在 Grounded)。
-	// 但**弹舱已空时必须继续喂 true**, 否则死锁: 空弹出击会被 kNoWarhead (FpvGroundOps.h:281) 拦住, 而装填是
+	// 但**弹舱已空时必须继续喂 true**, 否则死锁: 空弹出击会被 kNoWarhead (FpvGroundOps.h:335) 拦住, 而装填是
 	// 唯一能补上弹药的路 —— 两条都不许走, 机体就永久停在 Grounded 出不去。
-	// 第三个条件 bAlreadyRearming 是"中途按 R"的防死锁 (内核行号已核对): StepRearming 一看装弹位变 false 就
-	// bPaused_=true 把进度**原地冻住** (FpvGroundOps.h:399), 而 magazine_ 只在 FinishRearm 一次性到账、不是
-	// 逐发到账 (:407-411), 于是"3/4 装填中按下 R"会同时冻住装填与出击, 再没有任何输入能解冻 ⇒ 永久卡死。
-	// 装填已经在跑时撤走装弹位并不能"取消"它, 只会把它冻住, 所以这里绝不撤。
-	// ⚠️ 已知缺口 (本轮不动内核): 内核 Inputs 没有"中止当前装填"这一项, 因此**装填进行中**才按下出击请求,
-	//   仍要等本次装填跑完才进 PreArm (进度被打断不了, 只是排队)。要做真"中止装填先出击", 得给内核加
-	//   Inputs::bAbortRearm, 并在 tools/ground_ops_harness.cpp 补对应判据。
+	// 第三个条件 bAlreadyRearming 是"中途按 R"的防死锁: 正在装填时**绝不撤装弹位** —— 撤了不是"取消", 只是把
+	// 当前这一发**原地冻住** (StepRearming 见 bAtRearmStation=false ⇒ bPaused_=true, FpvGroundOps.h:482; 逐发
+	// 到账后冻的只有当前这一发, 已挂上的不回吐 :491), 于是冻住的装填与排队的出击互相咬住, 再没有任何输入能
+	// 解冻。"冻住"与"中止"是两条不同的路, 下一段那条才是中止。
 	const bool bAlreadyRearming = (GroundOps.Phase() == fpvops::EPhase::Rearming);
+	// **中止装填先出击** (内核 Inputs::bAbortRearm, FpvGroundOps.h:131 / AbortRearm():510): 与"地勤走开=原地
+	// 冻住"是两回事 —— 中止 ⇒ 离开 Rearming、已挂上的发数保留、本轮未满那一发的进度清零。默认旋钮关着
+	// (行为与加这一位之前逐字相同, 等本次装填跑完); 开与关都是有依据的现实分支: "警报起来先出手" vs
+	// "这发已经挂了一半, 挂完再走"。⚠️ 三个条件是牙齿: 弹舱为空时**绝不能**中止, 否则中止后 StepGrounded
+	// 会因"弹舱未满且在装弹位"立刻重开装填, 每一步都被清零 ⇒ 装填永不推进、出击也永远出不去 (上面"空舱必须
+	// 继续喂 true"那条死锁防护的另一半)。真按了这一位必须留痕, 别让它悄悄改变弹药到账时刻。
+	Gi.bAbortRearm = GroundAbortRearmForLaunch && bGopsWantsLaunch && bAlreadyRearming && GroundOps.Magazine() > 0;
+	if (Gi.bAbortRearm)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[GOPS] %s t=%.2fs 中止装填先出击 (已挂 %d 发保留, 当前这一发进度归零; 旋钮 真离地门限=%.2fm)"),
+			*GetName(), Sim.time, GroundOps.Magazine(), GroundAirborneZGateM);
+	}
 	Gi.bAtRearmStation = Gi.bOnPad && GroundAutoRearm
 		&& (GroundOps.Magazine() == 0 || !bGopsWantsLaunch || bAlreadyRearming);
 	Gi.batteryFrac = Sim.BatteryFrac();
@@ -1067,6 +1084,21 @@ void AFpvQuadPawn::TickGroundOps(float Dt)
 	{
 		GopsLoggedPhase = static_cast<int32>(To);
 		LogGopsPhase(Prog, Reasons);
+	}
+	// 出击**落账**要单独留痕: 扣发与架次现在发生在"物理离地"那一步, 与"切进 Airborne"不再是同一帧 ⇒ 只看相位
+	// 日志会看不到弹药什么时候少的 (真机口径: 出击=消耗, 消耗必须可追)。另外"放行但悬账未落"这段本身是有用
+	// 的取证信息 (时序到点了、机体还没起飞), 所以这里两条都打, 各一次。
+	if (GroundOps.SortieCharged() && !bGopsSortieChargedLogged)
+	{
+		bGopsSortieChargedLogged = true;
+		UE_LOG(LogTemp, Warning, TEXT("[GOPS] %s t=%.2fs 出击落账: 装置待发剩 %d 发, 架次=%d (落账门 = 离地 >%.2fm, 非计时器)"),
+			*GetName(), Sim.time, GroundOps.Magazine(), GroundOps.SortiesFlown(), GroundAirborneZGateM);
+	}
+	else if (GroundOps.SortiePending() && !bGopsSortiePendingLogged)
+	{
+		bGopsSortiePendingLogged = true;
+		UE_LOG(LogTemp, Warning, TEXT("[GOPS] %s t=%.2fs 相位已进 Airborne 但**尚未真离地** ⇒ 这笔出击暂时不扣弹 (离地 >%.2fm 才落账; 中途返航落地则作废)"),
+			*GetName(), Sim.time, GroundAirborneZGateM);
 	}
 	// 见过哪些阻塞原因 (自检结论行要列): 按字符串去重, 顺序 = 首次出现顺序
 	if (Mask != fpvops::kNone)

@@ -403,6 +403,12 @@ void AFpvWarHud::DrawMissionPanel(float Sc)
 		const FString PhEn = ANSI_TO_TCHAR(GO->PhaseName());
 		const int32 Pct = int32(FMath::Clamp(GO->PhaseProgress(), 0.0, 1.0) * 100.0);
 		const int32 Mag = GO->Magazine();
+		// 进度那一位在**装填相**要换个说法: 内核改成逐发到账之后, PhaseProgress() 在 Rearming 里表示的是
+		// "当前这一发挂到哪了" (FpvGroundOps.h:198-203), 整段剩余在 RearmSecondsLeft() 里。所以装填时打
+		// "本发 X% 剩 Ns" —— 直接打百分比会让人读成"整段装填还差四分之三", 而实际可能只差最后一发。
+		const FString ProgTxt = (GO->Phase() == fpvops::EPhase::Rearming)
+			? FString::Printf(TEXT("本发 %d%% 剩 %.0fs"), Pct, GO->RearmSecondsLeft())
+			: FString::Printf(TEXT("%d%%"), Pct);
 		const int32 Battery = int32(FMath::Clamp(Q->GetBatteryPercent(), 0.f, 100.f));
 		FString BlockCn;
 		const bool bBlocked = GopsBlocksCn(ANSI_TO_TCHAR(GO->BlockReasons()), BlockCn);
@@ -410,8 +416,8 @@ void AFpvWarHud::DrawMissionPanel(float Sc)
 		const FLinearColor Col = (PhEn == TEXT("RECOVERY")) ? FLinearColor(1.f, 0.25f, 0.18f, 0.95f)
 		                          : bBlocked                 ? FLinearColor(1.f, 0.72f, 0.28f, 0.95f)
 		                          :                          White;
-		TxtLocal(Canvas, FString::Printf(TEXT("出击状态 %s %d%%    装置弹药 ×%d/%d    电量 %d%%    出击 %d"),
-			*GopsPhaseCn(PhEn), Pct, Mag, Q->GroundMagazineSize, Battery, GO->SortiesFlown()),
+		TxtLocal(Canvas, FString::Printf(TEXT("出击状态 %s %s    装置弹药 ×%d/%d    电量 %d%%    出击 %d"),
+			*GopsPhaseCn(PhEn), *ProgTxt, Mag, Q->GroundMagazineSize, Battery, GO->SortiesFlown()),
 			X, Y0 + 72.f * Sc, Col, 0.85f, false);
 		// 阻塞原因只在被挡时多占一行 (不常显, 免得面板长期挂一串废话)
 		if (bBlocked)

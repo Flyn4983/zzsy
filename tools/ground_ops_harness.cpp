@@ -16,6 +16,22 @@
 //   ④ 低电 failsafe 不重复计数: 匀速放电穿过 0.25 阈值 ⇒ FailsafeCount==1, 落地沉降后 WasFailsafe 归零
 //   ⑤ Recovery 是终态: 坠毁后再请求 arm/装弹 ⇒ 相位恒 Recovery、掩码含 kCrashed、magazine 不变
 //   ⑥ 无 NaN/无负进度: 全程 PhaseProgress()∈[0,1]; dt 传 0/负/NaN 不改状态 (只记拒绝次数)
+//   ⑦ 真离地才记账 (㉒ 第 10 条, 新增输入 Inputs::bAirborne): 扣 1 发 + 架次+1 由 bAirborne 驱动,
+//      不由 spin-up 计时器驱动 ⇒ ⑦a 计时到点切了 AIRBORNE 但整段 bAirborne=false ⇒ Magazine()/
+//      SortiesFlown() 一字不变 (账挂在 SortiePending()); ⑦b 中途转真 ⇒ 恰好 -1 发/+1 架次, 再喂 625
+//      步持续为真也不重复; ⑦c 从未真离地 ⇒ 返航落地后这笔账作废 (不扣发不计架次)
+//   ⑧ 装填逐发到账 + 可中止 (㉒ 第 2 条, 新增输入 Inputs::bAbortRearm): ⑧a 6 s×3 发的账只能落在
+//      **每满 6 s 的第一个步边界**上 (提前/拖步/攒到最后一次到账 全都 FAIL), 三次增量各 +1, 相邻间隔
+//      恰好 6 s (二进制精确的步长下**零容差**); ⑧b 装到一半中止 ⇒ 离开 REARMING、Magazine() 等于已
+//      到账数、当前这一发从零重计; ⑧c 中途离开站点仍是**冻住** (冻住的秒数与改动前回归值一致),
+//      且已到账的发数**不回吐**
+//   对拍 (⑦d/⑧d): 默认输入 (bAirborne=true / bAbortRearm=false) 下, campaign A 三种步长的哈希与
+//      **改动前** (commit 2d77c04) 实测值逐位相同; campaign B 末态计数与改动前相同 (它的逐步哈希会因
+//      逐发到账**合法地**变, 所以反过来要求它与旧值不同 —— 相同就说明逐发到账没生效)
+//
+// ⚠️ 变异测试纪律 (本轮两条新判据各自的牙齿, 改内核时请照做一次再回滚):
+//   · 把扣发/计架次挪回"切 Airborne 那一步" ⇒ 判据⑦a 立刻 FAIL (magazine 2→1, 架次 0→1);
+//   · 把逐发到账改回"FinishRearm 一次性到账" ⇒ 判据⑧a 立刻 FAIL (到账次数 0, 只在末尾 +3)。
 //
 // 跑: g++ -O2 -std=c++17 -Wall -Wextra -Werror -IPlugins/FPVFlight/Source/FPVFlight
 //     -o /tmp/opencode/goh tools/ground_ops_harness.cpp && /tmp/opencode/goh
@@ -263,6 +279,66 @@ static void ReplayTable(int which, const char* name, int wantSorties, int wantRe
 		ok = ok && all;
 	}
 	Row(ok, "重放确定 + 三种 dt 末态一致", "");
+}
+
+// ── 向后兼容对拍 (⑦d/⑧d): 把"改动前"的实测值写成常量基准 ─────────────────────────
+// 基准的取法 (下一个会话要加这种判据时照此办理, 别凭记忆填数): 把本文件原样套在 commit 2d77c04 的
+// FpvGroundOps.h 上编译, 用同一条 campaign 脚本 (同种子、同事件表) 跑三种步长, 打印 EndState::hash。
+//   · campaign A 为什么能**逐位**对拍: 它全程 bAtRearmStation=false ⇒ 逐发到账那条碰不到它; 而
+//     bAirborne 默认 true 让"扣发+计架次"的落账点仍停在"切 Airborne 的那一步" ⇒ 三项新语义在默认
+//     输入下都不该动一个比特。默认值就是向后兼容的全部依据 (见内核文件头 ①②)。
+//   · campaign B 的**逐步**哈希会因逐发到账**合法地**变 (Magazine() 在 6/12/18 s 就 +1, 不再等到
+//     18 s 一次性 +3), 所以对拍它的末态; 同时反过来要求哈希与旧值**不同** —— 相同就说明逐发到账
+//     根本没实现 (判据⑧a 是主判, 这条是双保险)。
+static const uint64_t kPreAHash[3] = { 0xb7eec3a2b4061e1aull, 0xf90c2edecdb651c4ull, 0xa21d8f878f5768f4ull };
+static const uint64_t kPreBHash[3] = { 0xf27d88e013b229c9ull, 0x7ab1c4cfe033ae14ull, 0x43e9ff788eab2289ull };
+static const int kPreBSorties = 0, kPreBReloaded = 6, kPreBFailsafe = 0, kPreBMagazine = 4;
+
+static void CheckBackwardCompat()
+{
+	std::printf("\n对拍 ⑦d/⑧d: 默认输入 (bAirborne=true, bAbortRearm=false) 下既有 campaign 不许被动\n");
+	const double kd[3] = { 1.0 / 50.0, 1.0 / 200.0, 1.0 / 1000.0 };
+	{
+		bool ok = true;
+		char det[512];
+		int off = 0;
+		for (int i = 0; i < 3; ++i)
+		{
+			const EndState e = RunCampaign(0, kd[i]);
+			const bool same = (e.hash == kPreAHash[i]);
+			ok = ok && same;
+			off += std::snprintf(det + off, sizeof(det) - static_cast<size_t>(off),
+				"%s1/%d %016llx%s", i ? " | " : "", static_cast<int>(1.0 / kd[i]),
+				static_cast<unsigned long long>(e.hash), same ? "" : "≠基准");
+		}
+		std::snprintf(det + off, sizeof(det) - static_cast<size_t>(off),
+			" (改动前基准 %016llx/%016llx/%016llx, 计数 6/0/1)",
+			static_cast<unsigned long long>(kPreAHash[0]), static_cast<unsigned long long>(kPreAHash[1]),
+			static_cast<unsigned long long>(kPreAHash[2]));
+		Row(ok, "⑦d campaign A 三档哈希与改动前逐位相同", det);
+	}
+	{
+		bool cntOk = true, diffOk = true;
+		char det[512];
+		int off = 0;
+		for (int i = 0; i < 3; ++i)
+		{
+			const EndState e = RunCampaign(1, kd[i]);
+			const bool c = (e.sorties == kPreBSorties && e.reloaded == kPreBReloaded
+				&& e.failsafe == kPreBFailsafe && e.magazine == kPreBMagazine
+				&& e.phase == EPhase::Grounded && e.progress == 1.0);
+			cntOk = cntOk && c;
+			diffOk = diffOk && (e.hash != kPreBHash[i]);
+			off += std::snprintf(det + off, sizeof(det) - static_cast<size_t>(off),
+				"%s1/%d 计数 %d/%d/%d mag=%d", i ? " | " : "", static_cast<int>(1.0 / kd[i]),
+				e.sorties, e.reloaded, e.failsafe, e.magazine);
+		}
+		std::snprintf(det + off, sizeof(det) - static_cast<size_t>(off),
+			" (改动前 %d/%d/%d mag=%d); 逐步哈希与旧值%s (逐发到账%s生效)",
+			kPreBSorties, kPreBReloaded, kPreBFailsafe, kPreBMagazine,
+			diffOk ? "不同" : "**相同**", diffOk ? "已" : "未");
+		Row(cntOk && diffOk, "⑧d campaign B 末态计数不变 + 哈希确实变了", det);
+	}
 }
 
 // ── 判据② pre-arm 逐条阻塞 ────────────────────────────────────────────────────────
@@ -560,6 +636,264 @@ static void CheckFailsafe()
 		"低电 RTL 计数 ==1 (不是每步 +1), 落地沉降后 WasFailsafe() 归零", det);
 }
 
+// 默认输入 (bAirborne=true) 下第几步切进 AIRBORNE —— 用来证明"记账挪了但时序没挪":
+// 两种接法 (bAirborne=false / 默认 true) 切相位的那一步必须**完全相同**。
+static int StepsToAirbornePad(double dt)
+{
+	GroundOps g;
+	g.SetMagazine(2);
+	for (int s = 1; s <= static_cast<int>(20.0 / dt); ++s)
+	{
+		Inputs in;
+		in.bArmRequest = true; in.bOnPad = true; in.bLanded = true; in.batteryFrac = 1.0;
+		in.magazine = g.Magazine();          // bAirborne 用默认值 true
+		g.Step(dt, in);
+		if (g.Phase() == EPhase::Airborne) return s;
+	}
+	return -1;
+}
+
+// ── 判据⑦ 真离地才记账 (新增输入 Inputs::bAirborne, ㉒ 第 10 条) ──────────────────
+// 步长里的 1/64 是主力档: 2 的幂 ⇒ 累加器二进制精确, "账落在第几步"能**零容差**地判 (判据③ 那种
+// ±1 步的容差是十进制步长的浮点累加价, 这里白送不得 —— 本判据要咬住"晚一步记账"级别的错)。
+// 其余三档只用来证明同一件事与步长无关。
+static void CheckAirborneGate()
+{
+	std::printf("\n判据⑦ 扣发/架次由 bAirborne (真离地) 驱动, 不由 spin-up 计时器驱动 (㉒ 第 10 条)\n");
+	const double dts[4] = { 1.0 / 50.0, 1.0 / 64.0, 1.0 / 100.0, 1.0 / 200.0 };
+	const char dnm[4][8] = { "1/50", "1/64", "1/100", "1/200" };
+	const int kFlip = 500;    // 第 501 步起 bAirborne 才为真 (四档都在第 81~322 步就切了相位)
+	const int kHold = 625;    // 转真之后再喂 625 步 (与判据④ "阈值下 625 步" 同一量级)
+	for (int i = 0; i < 4; ++i)
+	{
+		const double dt = dts[i];
+		GroundOps g;
+		g.SetMagazine(2);
+		int kSwitch = -1, kCharge = -1, nCharge = 0;
+		int magAtSwitch = -1, sortieAtSwitch = -1, pendAtSwitch = -1;
+		int magAtCharge = -1, sortieAtCharge = -1;
+		bool guard = true;    // 未到账期间: 相位真是 AIRBORNE, 且 Magazine()/SortiesFlown() 一字不变
+		for (int s = 1; s <= kFlip + kHold; ++s)
+		{
+			Inputs in;
+			in.bArmRequest = true; in.bOnPad = true; in.bLanded = true; in.batteryFrac = 1.0;
+			in.bAirborne = (s > kFlip);          // 本剧本唯一的变量
+			in.magazine = g.Magazine();
+			const int32_t m0 = g.Magazine();
+			g.Step(dt, in);
+			if (g.Phase() == EPhase::Airborne && kSwitch < 0)
+			{
+				kSwitch = s; magAtSwitch = g.Magazine(); sortieAtSwitch = g.SortiesFlown();
+				pendAtSwitch = g.SortiePending() ? 1 : 0;
+			}
+			if (kSwitch > 0 && s <= kFlip && (g.Phase() != EPhase::Airborne
+				|| g.Magazine() != 2 || g.SortiesFlown() != 0)) guard = false;
+			if (kSwitch > 0 && g.Magazine() != m0)
+			{
+				++nCharge;                       // 全程 Magazine 发生变化的步数 (回灌值恒定, 所以只有内核能改它)
+				if (kCharge < 0) { kCharge = s; magAtCharge = g.Magazine(); sortieAtCharge = g.SortiesFlown(); }
+			}
+		}
+		// 时序没挪的证据: 同输入但 bAirborne 用默认 true 再跑一遍, 切相位必须落在**同一步**。
+		const int kDef = StepsToAirbornePad(dt);
+		char lbl[128], det[512];
+		std::snprintf(lbl, sizeof(lbl), "⑦a+⑦b dt=%s 未离地不扣弹·转真只落一次", dnm[i]);
+		std::snprintf(det, sizeof(det),
+			"第 %d 步切 AIRBORNE (默认接法也是第 %d 步 ⇒ 时序没挪), 未离地段内 mag=%d 架次=%d (应 2/0) pending=%d; 第 %d 步转真 ⇒ mag=%d 架次=%d; 再 %d 步持续为真: 全程落账步数=%d (应 1)",
+			kSwitch, kDef, magAtSwitch, sortieAtSwitch, pendAtSwitch, kCharge, magAtCharge,
+			sortieAtCharge, kHold, nCharge);
+		Row(kSwitch > 0 && kSwitch <= kFlip && kSwitch == kDef && guard && pendAtSwitch == 1
+			&& kCharge == kFlip + 1 && magAtCharge == 1 && sortieAtCharge == 1 && nCharge == 1,
+			lbl, det);
+	}
+	{   // ⑦c 从未真离地 (桨转到位而机体没动) 又被叫回来: 这笔悬账随离开 Airborne 作废
+		const double dt = 1.0 / 64.0;
+		GroundOps g;
+		g.SetMagazine(2);
+		int kSwitch = -1, pendAtSwitch = 0;
+		bool sawRtl = false;
+		for (int s = 1; s <= static_cast<int>(20.0 / dt); ++s)
+		{
+			Inputs in;
+			in.bArmRequest = true; in.bOnPad = true; in.batteryFrac = 1.0;
+			in.bAirborne = false;                      // 一毫米没动
+			in.bRtlRequest = (kSwitch > 0);            // 放行之后立刻请求返航
+			in.bLanded = (g.Phase() == EPhase::Rtl);   // 接地照旧喂成单步脉冲
+			in.magazine = g.Magazine();
+			g.Step(dt, in);
+			if (g.Phase() == EPhase::Airborne && kSwitch < 0)
+			{ kSwitch = s; pendAtSwitch = g.SortiePending() ? 1 : 0; }
+			if (g.Phase() == EPhase::Rtl) sawRtl = true;
+			if (kSwitch > 0 && g.Phase() == EPhase::Grounded) break;   // 沉降完就停手 (arm 还按着会再起飞)
+		}
+		char det[512];
+		std::snprintf(det, sizeof(det), "第 %d 步放行 (pending=%d, 应 1) → 返航 → 沉降: 末相位 %s, magazine 2→%d (应 2), 架次 %d (应 0), 末 pending=%d, charged=%d",
+			kSwitch, pendAtSwitch, g.PhaseName(), g.Magazine(), g.SortiesFlown(),
+			g.SortiePending() ? 1 : 0, g.SortieCharged() ? 1 : 0);
+		Row(kSwitch > 0 && pendAtSwitch == 1 && sawRtl && g.Phase() == EPhase::Grounded
+			&& g.Magazine() == 2 && g.SortiesFlown() == 0 && !g.SortiePending() && !g.SortieCharged(),
+			"⑦c 从未真离地 ⇒ 返航落地后这笔账作废", det);
+	}
+}
+
+// ── 判据⑧ 装填逐发到账 + 中止 (新增输入 Inputs::bAbortRearm, ㉒ 第 2 条) ──────────
+// "到账落在第几步"判在**内核自己的累加器**上, 不拿墙钟除一下: 内核比的就是那个数。于是
+//   · 不许提前 = 到账那一步**之前**的本发累加器还没满 rearmSecPerRnd;
+//   · 不许拖步 = 加上这一步的 dt 就满 ⇒ 它是第一个越界的步边界;
+//   · 二进制精确的步长 (1/64, 1/128) 下连"事件只能在步边界采样"都不该多花一步 ⇒ 期望步号
+//     = 进入相位那一步 + r×(6/dt), **零容差**; 十进制步长 (1/50, 1/100) 下 n 个 0.02 的累加和会比
+//     6.0 差一个末位比特 ⇒ 只允许 +1 步 (与判据③ 同一口径), 绝不许 -1 步。
+// (进入相位那一步本身不计时: StepGrounded 只把 t_ 置 0 就返回, 这是事件采样的固有延迟, 与计时器无关。)
+static void CheckRearmPerRound()
+{
+	std::printf("\n判据⑧ 装填逐发到账 (每满 rearmSecPerRnd 挂一发) + bAbortRearm 中止 (㉒ 第 2 条)\n");
+	struct Case { double dt; const char* name; bool exact; };
+	const Case cs[4] = { { 1.0 / 50.0, "1/50", false }, { 1.0 / 64.0, "1/64", true },
+		{ 1.0 / 100.0, "1/100", false }, { 1.0 / 128.0, "1/128", true } };
+	const double per = 6.0;          // 默认 rearmSecPerRnd (Params 里的基准值, 与内核同源)
+	for (const Case& c : cs)
+	{
+		const double dt = c.dt;
+		const int want = static_cast<int>(std::llround(per / dt));   // 每发应有的步数
+		GroundOps g;
+		g.SetMagazine(1);            // magazineSize=4 ⇒ 还差 3 发 = 18 s
+		int entry = -1, changes = 0;
+		int step[3] = { -1, -1, -1 };
+		int32_t delta[3] = { 0, 0, 0 };
+		double tB[3] = { 0.0, 0.0, 0.0 };
+		for (int s = 1; s <= static_cast<int>(30.0 / dt); ++s)
+		{
+			Inputs in;
+			in.bOnPad = true; in.bLanded = true; in.bAtRearmStation = true; in.batteryFrac = 0.9;
+			in.magazine = g.Magazine();
+			const int32_t m0 = g.Magazine();
+			const double tb = g.PhaseTime();      // 本发累加器 (到账那一步**之前**的原值)
+			g.Step(dt, in);
+			if (entry < 0 && g.Phase() == EPhase::Rearming) entry = s;
+			if (g.Magazine() != m0)
+			{
+				if (changes < 3) { step[changes] = s; delta[changes] = g.Magazine() - m0; tB[changes] = tb; }
+				++changes;
+			}
+		}
+		bool ok = (changes == 3) && g.Phase() == EPhase::Grounded && g.Magazine() == 4
+			&& g.RoundsReloaded() == 3;
+		int lo[3], hi[3];
+		for (int r = 0; r < 3; ++r) { lo[r] = entry + (r + 1) * want; hi[r] = lo[r] + (c.exact ? 0 : 1); }
+		for (int r = 0; r < 3 && ok; ++r)
+		{
+			ok = ok && step[r] >= lo[r] && step[r] <= hi[r]      // 下界=不许提前, 上界=不许拖步
+				&& delta[r] == 1                                 // 每次只 +1 发 (攒到最后一次 +3 就是变异体)
+				&& tB[r] < per && tB[r] + dt >= per;             // 落在**第一个**越界的步边界上
+		}
+		char lbl[128], det[512];
+		std::snprintf(lbl, sizeof(lbl), "⑧a dt=%s 到账只落在 6/12/18 s 的步边界", c.name);
+		std::snprintf(det, sizeof(det),
+			"到账步 %d/%d/%d (应 %d~%d / %d~%d / %d~%d = 进相位 %d + 1~3×%d%s), 增量 %+d/%+d/%+d, 到账前那一步本发还差 %.4f/%.4f/%.4f ms 才满 6 s (负值=提前), 末态 mag=%d 装填 %d",
+			step[0], step[1], step[2], lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], entry, want,
+			c.exact ? "" : "+≤1", delta[0], delta[1], delta[2],
+			(per - tB[0]) * 1e3, (per - tB[1]) * 1e3, (per - tB[2]) * 1e3,
+			g.Magazine(), g.RoundsReloaded());
+		Row(ok, lbl, det);
+	}
+	{   // ⑧b 装到一半**中止**: 离开 REARMING + 已到账的发数保留 + 当前这一发从零重计
+		const double dt = 1.0 / 64.0;
+		const int kRun = 512;      // 8.00 s ⇒ 第 1 发已到账 (第 385 步), 第 2 发已经装了 127 步 (1.98 s)
+		GroundOps g;
+		g.SetMagazine(1);
+		for (int s = 1; s <= kRun; ++s)
+		{
+			Inputs in;
+			in.bOnPad = true; in.bLanded = true; in.bAtRearmStation = true; in.batteryFrac = 0.9;
+			in.magazine = g.Magazine();
+			g.Step(dt, in);
+		}
+		const int magRun = g.Magazine(), relRun = g.RoundsReloaded();
+		const double tRun = g.PhaseTime();
+		Inputs a;                  // **单帧**中止脉冲 ("按住不放"就是持续中止, 见内核 AbortRearm 注释)
+		a.bOnPad = true; a.bLanded = true; a.bAtRearmStation = true; a.batteryFrac = 0.9;
+		a.bAbortRearm = true; a.magazine = g.Magazine();
+		g.Step(dt, a);
+		// 快照**必须**在紧接中止那一步之后取 (而不是等下面重装的循环跑完再读, 那时相位早就回到 REARMING,
+		// 打出来的证据会自相矛盾 —— 第一版就栽在这)。
+		const EPhase phAfter = g.Phase();
+		const char* phNameAfter = g.PhaseName();   // 指向静态表, 可以放心留到后面打印
+		const int magAfter = g.Magazine(), relAfter = g.RoundsReloaded();
+		const double tAfter = g.PhaseTime();
+		const bool left = (phAfter == EPhase::Grounded) && (magAfter == magRun)
+			&& (relAfter == relRun) && (tAfter == 0.0);
+		// 再请求装填: 下一次到账之前必须走满 384 个**计时步** (从 0 起算)。若把中止前那 1.98 s 漏带下来,
+		// 只会走 257 步 —— 这个数就是"清零"的牙齿。
+		const int wantFresh = static_cast<int>(std::llround(per / dt));
+		int timing = 0, magEnd = magRun;
+		bool got = false;
+		while (timing < 4 * kRun && !got)
+		{
+			Inputs in;
+			in.bOnPad = true; in.bLanded = true; in.bAtRearmStation = true; in.batteryFrac = 0.9;
+			in.magazine = g.Magazine();
+			const int32_t m0 = g.Magazine();
+			const bool timingStep = (g.Phase() == EPhase::Rearming);   // 只数真的加了 dt 的步
+			g.Step(dt, in);
+			if (timingStep) ++timing;
+			if (g.Magazine() != m0) { got = true; magEnd = g.Magazine(); }
+		}
+		char det[512];
+		std::snprintf(det, sizeof(det),
+			"中止前 mag=%d 装填=%d 本发累加 %.6f s; 紧接中止那一步快照: 相位 %s mag=%d 装填=%d 本发累加器=%.1f; 重新请求装填 ⇒ 下一发计时 %d 步 (应 %d; 漏带进度只会是 %d 步), mag→%d",
+			magRun, relRun, tRun, phNameAfter, magAfter, relAfter, tAfter,
+			timing, wantFresh, static_cast<int>(std::llround((per - tRun) / dt)), magEnd);
+		Row(left && got && timing == wantFresh && magRun == 2 && relRun == 1 && magEnd == 3,
+			"⑧b 装到一半 bAbortRearm ⇒ 离开+保留已挂+当前发清零", det);
+	}
+	{   // ⑧c 中途离开站点继续是**冻住** (不是取消): 本发进度保持、已到账的发数不回吐
+		const double dt = 1.0 / 64.0;
+		GroundOps g;
+		g.SetMagazine(1);
+		for (int s = 1; s <= 512; ++s)      // 先老老实实装 8.00 s ⇒ 已挂上 1 发, 第 2 发装了 127 步
+		{
+			Inputs in;
+			in.bOnPad = true; in.bLanded = true; in.bAtRearmStation = true; in.batteryFrac = 0.9;
+			in.magazine = g.Magazine();
+			g.Step(dt, in);
+		}
+		const double tFrozen = g.PhaseTime();
+		const int magFrozen = g.Magazine();
+		bool frozenOk = true, pausedFlag = false;
+		for (int s = 0; s < static_cast<int>(10.0 / dt); ++s)      // 补给车开走 10 s
+		{
+			Inputs in;
+			in.bOnPad = true; in.bLanded = true; in.bAtRearmStation = false; in.batteryFrac = 0.9;
+			in.magazine = g.Magazine();
+			g.Step(dt, in);
+			if (g.Phase() != EPhase::Rearming || g.PhaseTime() != tFrozen
+				|| g.Magazine() != magFrozen || g.RoundsReloaded() != magFrozen - 1
+				|| g.BlockMask() != EBlock::kRearmInProgress) frozenOk = false;
+			if (g.RearmPaused()) pausedFlag = true;
+		}
+		// 老判据③(d) 的**回归值** (改动前实测: dt=1/200 装 4 s 后冻住, 累加器 3.9950 s): 逐发到账不该
+		// 动这个数, 所以把它写死在这里当锚, 而不是只说"仍然 PASS"。
+		const double d2 = 1.0 / 200.0;
+		GroundOps g2;
+		g2.SetMagazine(1);
+		for (int s = 0; s < static_cast<int>(4.0 / d2); ++s)
+		{
+			Inputs in;
+			in.bOnPad = true; in.bLanded = true; in.bAtRearmStation = true; in.batteryFrac = 0.9;
+			in.magazine = g2.Magazine();
+			g2.Step(d2, in);
+		}
+		const double tFrozen2 = g2.PhaseTime();
+		char det[512];
+		std::snprintf(det, sizeof(det),
+			"冻住时本发累加 %.6f s / magazine=%d / RoundsReloaded=%d 全程一步不变 (无回吐), RearmPaused=%d, 掩码恒 REARM_IN_PROGRESS; 老剧本 dt=1/200 冻 %.4f s (改动前回归值 3.9950)",
+			tFrozen, magFrozen, g.RoundsReloaded(), pausedFlag ? 1 : 0, tFrozen2);
+		Row(frozenOk && pausedFlag && magFrozen == 2 && g.Phase() == EPhase::Rearming
+			&& std::fabs(tFrozen2 - 3.9950) < 1e-9,
+			"⑧c 离开站点=原地冻住 (非取消), 已到账发数不回吐", det);
+	}
+}
+
 // ── 判据⑤ Recovery 是终态 ─────────────────────────────────────────────────────────
 static void CheckRecovery()
 {
@@ -685,12 +1019,16 @@ int main()
 {
 	std::printf("== FPV 出击循环判定台 (Plugins/FPVFlight/Source/FPVFlight/FpvGroundOps.h, 纯 C++) ==\n");
 	std::printf("判据: ①位级重放+dt 无关 ②pre-arm 逐条阻塞 ③时序 ④低电 failsafe 不重复计数 ⑤Recovery 终态 ⑥无 NaN/无负进度\n");
+	std::printf("      ⑦真离地才记账 (bAirborne) ⑧装填逐发到账+可中止 (bAbortRearm) + 对拍⑦d/⑧d 默认输入与改动前一致\n");
 	gCampA = BuildCampA(0xC0FFEE1234567ull, Params());
 	ReplayTable(0, "campaign A: 出击循环 (6 趟 arm→离地→返航→落地; 第 3 趟低电; 期望 出击6/装填0/失保1)", 6, 0, 1);
 	ReplayTable(1, "campaign B: 地面再装填 (4 次装填, 其中 1 次中途离开装弹位; 期望 0/6/0)", 0, 6, 0);
 	CheckBlocks();
 	CheckTiming();
 	CheckFailsafe();
+	CheckAirborneGate();
+	CheckRearmPerRound();
+	CheckBackwardCompat();
 	CheckRecovery();
 	CheckRobust();
 	std::printf("\n失败项 %d 条\n", g_fail);

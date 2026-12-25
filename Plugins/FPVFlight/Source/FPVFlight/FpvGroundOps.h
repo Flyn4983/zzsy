@@ -20,6 +20,36 @@
 //   · Arma 3 / DCS World (专有, 仅观察): 发射装置 magazine 容量 + 按发计的再补给耗时
 //     (rearmSecPerRnd) 抽象, 以及地勤"补给车开走就停手"—— 对应 Rearming 中途离开装弹位时
 //     **暂停** (进度保持、不扣不发) 而不是作废重来。
+//
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+// 两条"记账时机"的收紧 (docs/PROJECT_STATE.md ㉒ 诚实条目第 10 条与第 2 条; 给下一个会话: 这两条
+// 就是本头与 2d77c04 那版的全部语义差, 时序本身**一字未动**):
+//
+// ① 出击侧 —— 扣发/架次由 **Inputs::bAirborne** 驱动, 不再由 spin-up 计时器驱动 (㉒ 第 10 条)。
+//    旧语义是"SpinUp 计时到点 ⇒ 当场 ConsumeMagazine() + 架次+1", 于是机体一毫米没动也算一次出击
+//    (UE 侧那版靠自检的"最大离地 ≥1 m"硬判据堵在门外, 内核层面堵不住)。现在:
+//      · **相位切换时刻不变** —— 仍然计时到点就切 Airborne (既有六判据与位级重放基准才守得住);
+//      · 这笔账推迟到"Airborne 相内 bAirborne **首次**为真"的那一步落 (同一次飞行只落一次,
+//        与低电 failsafe 的"只算一次"是同一写法); 未到账期间 Magazine() 保持原值, 账挂在
+//        SortiePending() 上, 到不了账就随离开 Airborne 作废 (从未真飞出去 ⇒ 不扣发不计架次)。
+//      · ⚠️ 默认值 bAirborne=**true** ⇒ 没接这条输入的宿主 (含判定台全部 campaign) 与改动前
+//        **逐位相同**; 收紧只在宿主真给出离地判据后生效。真离地判据由宿主给, 本仓现在是
+//        `!onGround && z > 坪面 + 阈值`, 属占位判据族, 将来与 UE 侧 IsOnPad() 一起收口成一套。
+//
+// ② 装填侧 —— 装填改**逐发到账** (㉒ 第 2 条)。旧语义是 magazine_ 只在 FinishRearm 一次性到账,
+//    后果: 装填进行中才按出击要等整段跑完 (默认 rearmSecPerRnd × 缺口 = 18 s 级), 而且"中止装填"
+//    根本无从表达。现在每满 rearmSecPerRnd 就挂上一发 (DCS 地勤一发一发挂), 于是:
+//      · Inputs::bAbortRearm (默认 false) 语义干净: 为真 ⇒ 离开 Rearming, **已挂上的发数保留**,
+//        本轮未满那一发的进度清零, 再请求装填从零重新计当前这一发。
+//      · 离开装弹位 (bAtRearmStation=false) 继续是**原地冻住** (DCS"补给车开走就停手"), 不是取消;
+//        冻住的只有"当前这一发"的进度, **已到账的发数不回吐**。
+//      · 总时长仍是 每发秒数 × 待发数 (不足一步的余量带进下一发, 与跨相位带余量同一口径),
+//        所以既有的 18 s 判据与"冻住 → 续装"判据都还成立; 变的只是"什么时候看见 Magazine() +1"。
+//
+// 两条新输入的默认值 (bAirborne=true / bAbortRearm=false) 就是向后兼容的全部依据, 判定台
+// tools/ground_ops_harness.cpp 里把**改动前**实测的 campaign A 三种步长哈希写成了基准常量,
+// 逐位对拍; campaign B 的逐步哈希会因逐发到账**合法地**变化, 所以对拍它的末态计数。
+// ─────────────────────────────────────────────────────────────────────────────────────────────
 #pragma once
 
 #include <cmath>
@@ -88,6 +118,8 @@ struct Params
 };
 
 // 每步的外部输入 (UE 侧由交互/载具/电量遥测填; 台架里由脚本填)。
+// ⚠️ 最后两个 bool 是本轮新增 (见文件头 ①②), 默认值 (true / false) 专门挑成"与改动前的行为逐位
+//    相同"的那一档 —— 宿主没接线时等于没有这两条语义, 既有 campaign/回放/存档一概不受影响。
 struct Inputs
 {
 	bool   bArmRequest     = false;   // 操作员请求解锁出击
@@ -96,6 +128,15 @@ struct Inputs
 	bool   bCrashed        = false;   // 坠机 (任何相位都优先)
 	bool   bAtRearmStation = false;   // 处于装弹位/补给车作用半径内
 	bool   bRtlRequest     = false;   // 操作员请求返航
+	bool   bAbortRearm     = false;   // **中止当前装填** (㉒ 第 2 条): 为真 ⇒ 离开 Rearming, 已挂上的发数
+	                                  // 保留, 本轮未满那一发的进度清零。它与 bAtRearmStation=false 是
+	                                  // 两件事: 后者只是"地勤走开"⇒ **原地冻住** (进度保持、回来续装),
+	                                  // 不是取消; 只有这一位才是取消。只在 Rearming 相被读。
+	bool   bAirborne       = true;    // **真离地** (㉒ 第 10 条): "扣 1 发 + 架次+1"这笔账由它驱动, 不是由
+	                                  // spin-up 计时器驱动 ⇒ 机体没离开地面就不算出击、不扣弹。默认 true =
+	                                  // "宿主还没给离地判据", 行为与改动前逐位相同。判据本身归宿主 (本仓
+	                                  // 现在是 `!onGround && z > 坪面 + 阈值`, 占位判据族, 将来与 UE 侧
+	                                  // IsOnPad() 一起收口); 内核只在 Airborne 相里认它, 别相位喂了也不记账。
 	double batteryFrac     = 1.0;     // 0..1 电量
 	int32_t magazine       = 0;       // **调用侧**的装置弹药 (权威值): Step 里只回灌、不清零,
 	                                  // 扣发/加发由下面的 ConsumeMagazine()/AddRounds()/SetMagazine() 负责
@@ -107,8 +148,9 @@ struct Inputs
  *
  * 弹药权威值的归属 (和"零动态内存/可回放"一起考虑后定的口径):
  *   magazine 的**权威存储在本类**, Step() 每步开头只把 Inputs::magazine **回灌** (非负 + 按
- *   magazineSize 夹持), 绝不在 Step 里清零它 —— 扣发只发生在"离地"这一个瞬间 (ConsumeMagazine),
- *   加发只在"装填走完" (AddRounds)。这样 UE 侧把同一个数既写进 Inputs 又读走 Phase()/Magazine()
+ *   magazineSize 夹持), 绝不在 Step 里清零它 —— 扣发只发生在"真离地落账"那一步 (TryChargeSortie →
+ *   ConsumeMagazine, 一趟只落一次), 加发只在装填的**逐发到账** (每满 rearmSecPerRnd 挂上一发,
+ *   见 StepRearming)。这样 UE 侧把同一个数既写进 Inputs 又读走 Phase()/Magazine()
  *   时不会打架; 库存经济侧要直接改数就调 SetMagazine() (与 Inputs 回灌是同一权威路径, 顺序无关)。
  */
 class GroundOps
@@ -140,14 +182,24 @@ public:
 	double PhaseTime() const { return t_; }                        // 相位内累加器原值 (取证/暂停判定用)
 	bool   RearmPaused() const { return bPaused_; }                // 装填是否因离开装弹位而暂停 (HUD: 地勤不在位)
 	bool   Armed() const { return armed_; }                        // 解锁态 (进 spin-up 为真)
+	// 出击记账的"到账"状态 (只读, **不是**新的状态机相: 相位仍是 Airborne, 这里只回答"那笔账落下没有"):
+	//   SortiePending() —— 已切进 Airborne 但 bAirborne 还没为真 ⇒ 有一笔"该扣 1 发 / 该计 1 架次"挂着;
+	//                      宿主拿它可以打"已放行、等离地"的日志 (UE 侧正是靠这个区分"计时到点"与"真出击")。
+	//   SortieCharged() —— 本趟飞行已落账 (Magazine() 已减、SortiesFlown() 已 +1), 到离开 Airborne 前一直保持。
+	bool   SortiePending() const { return bSortiePending_; }
+	bool   SortieCharged() const { return bSortieCharged_; }
+	// 装填还要多久 (秒): 每发秒数 × 还差几发。逐发到账后 PhaseProgress() 只表示"当前这一发", 整段剩余看这里。
+	double RearmSecondsLeft() const { return RearmSec(); }
 
 	// 0..1 进度: 只有 spin-up / pre-arm / 装填有进度条意义, **其余相位恒 1** (HUD 据此隐藏进度条)。
 	// 分母走 SanitizeSec, 所以阈值被配成 0/NaN 时也只是"这一步就满进度", 不会出现 0/0=NaN 或负数。
+	// ⚠️ 装填那条的分母是**单发** (rearmSecPerRnd), 不是"整个装填任务": 逐发到账之后 t_ 就是"当前这一发"
+	//   的累加器 (见 StepRearming), 进度条表示的是"这一发挂到哪了"。整个任务还剩多久看 RearmSecondsLeft()。
 	double PhaseProgress() const
 	{
 		if (phase_ == EPhase::PreArm)   return ratio_(t_, SanitizeSec(p_.preflightS, 1e-6));
 		if (phase_ == EPhase::SpinUp)   return ratio_(t_, SpinUpSec());
-		if (phase_ == EPhase::Rearming) return ratio_(t_, RearmSec());
+		if (phase_ == EPhase::Rearming) return ratio_(t_, SanitizeSec(p_.rearmSecPerRnd, 1e-6));
 		return 1.0;
 	}
 
@@ -184,6 +236,8 @@ public:
 		armed_      = false;     // 解锁是 spin-up 的**入场副作用**, 不是独立相位
 		bPaused_    = false;     // 装填暂停 (地勤走开)
 		bLandedSeen_ = false;    // Rtl 里"接地信号已成立"的锁存 (防单步脉冲漏检)
+		bSortiePending_ = false; // 本趟"该扣未扣"的账 (见 SortiePending)
+		bSortieCharged_ = false; // 本趟已落账
 		magazine_   = 0;
 		batteryFrac_ = 0.0;      // 还没吃过任何输入
 		sorties_ = reloaded_ = failsafe_ = 0;
@@ -357,20 +411,42 @@ private:
 		if (t_ >= dur)
 		{
 			const double carry = t_ - dur;
-			ConsumeMagazine();          // **离地瞬间**才扣战斗部: 中断的 spin-up 不该白烧一发
-			++sorties_;
 			armed_ = true;
 			phase_ = EPhase::Airborne;
 			bLandedSeen_ = false;       // 新一趟飞行: 清掉上一趟的接地锁存 (否则离地即"落地")
 			t_ = carry;
+			// ⚠️ 相位切换**只看计时器** (时序与改动前一字不动), 但"扣 1 发 + 架次+1"这笔账交给
+			//    TryChargeSortie: 这一步本身就是 Airborne 的第 1 步, 所以 bAirborne 已经为真时, 落账点
+			//    与改动前是**同一步** ⇒ 默认输入 (bAirborne=true) 下判定台的哈希基准逐位不变。
+			//    bAirborne=false 的场合 (桨转到位而机体没动) 就只是"放行", 账挂在 SortiePending() 上。
+			bSortiePending_ = true;
+			bSortieCharged_ = false;
+			TryChargeSortie(in.bAirborne);
 		}
 	}
 	void StepAirborne(const Inputs& in)
 	{
+		// 真离地才落账 (离地可能晚于放行若干步)。⚠️ 排在低电/人工返航判定**之前**: 同一帧"真离地"与
+		// "触发返航"同时成立, 这一趟是真飞出去了, 账必须记上, 否则低电那趟会被记成"没出击"。
+		TryChargeSortie(in.bAirborne);
 		// 低电优先于人工返航, 而且**只在 Airborne 判这一次**: 进了 Rtl 就不再重复判, 这就是"同一次飞行
 		// 只算一次"的实现位置 (电量为 0 时不会每步 +1, 见台架判据④)。
 		if (batteryFrac_ < p_.rtlBatteryFrac) { EnterRtl(true); return; }
 		if (in.bRtlRequest) EnterRtl(false);
+	}
+
+	// 出击侧**唯一**落账点 (㉒ 第 10 条): "Airborne 相内 Inputs::bAirborne 首次为真"那一步扣 1 发 + 架次+1。
+	// 只落一次的写法与低电 failsafe 同一条 (bSortiePending_ 落账即清 ⇒ 后续 625 步持续为真也不再重复);
+	// 未落账期间 Magazine() 一字不变; 账随离开 Airborne 作废 (见 EnterRtl/EnterRecovery), 因为机体从未
+	// 真飞出去 —— 让宿主用 SortiePending() 自己看见这笔悬账, 而不是内核偷偷替它补记。
+	void TryChargeSortie(bool bAirborne)
+	{
+		if (!bSortiePending_ || !bAirborne) return;
+		if (phase_ != EPhase::Airborne) return;
+		bSortiePending_ = false;
+		bSortieCharged_ = true;
+		ConsumeMagazine();
+		++sorties_;
 	}
 
 	void StepRtl()
@@ -388,6 +464,8 @@ private:
 			const double carry = t_ - p_.landSettleS;
 			armed_ = false;
 			bFailsafe_ = false;      // 沉降结束 = 这一趟彻底落地: WasFailsafe() 在此清零
+			bSortieCharged_ = false; // 同上: 一趟飞行到此结束, 下一趟重新记 (SortieCharged 只描述本趟)
+			bSortiePending_ = false;
 			phase_ = EPhase::Grounded;
 			t_ = carry;
 		}
@@ -395,21 +473,42 @@ private:
 
 	void StepRearming(const Inputs& in, double dt)
 	{
-		// DCS 地勤"补给车开走就停手": 进度保持、不扣不发、原因仍是 kRearmInProgress; 回到装弹位接着走。
+		// ① 操作员**明确中止** (㉒ 第 2 条新增的输入位): 这条指令优先于"地勤走开"那种冻住 —— 按了就是按了。
+		//    已到账的发数保留 (挂上发射架的弹不会自己掉下来), 本轮未满那一发的进度清零。
+		if (in.bAbortRearm) { AbortRearm(); return; }
+		// ② DCS 地勤"补给车开走就停手": 进度保持、不扣不发、原因仍是 kRearmInProgress; 回到装弹位接着走。
+		//    逐发到账之后这条要说清楚: 冻住的只有**当前这一发**的累加器 t_, 已到账的发数**不回吐**
+		//    (magazine_ 在装填侧只增不减, 台架判据⑧c 就盯着这条)。
 		if (!in.bAtRearmStation) { bPaused_ = true; return; }
 		if (magazine_ >= p_.magazineSize) { FinishRearm(); return; }   // 被外部超充: 没有可装的发了
 		bPaused_ = false;
-		const double dur = RearmSec();   // 每步现算 (× 还差几发), 所以中途超充会让剩余装填自动缩短
+		const double per = p_.rearmSecPerRnd;   // 构造时已清洗成 >0 且有限 ⇒ 下面的 while 必然终止
 		t_ += dt;
-		if (t_ >= dur) { const double carry = t_ - dur; FinishRearm(); t_ = carry; }
+		// ③ **逐发到账** (㉒ 第 2 条): 每满 rearmSecPerRnd 就挂上一发 (DCS 地勤一发一发挂), 而不是等整段
+		//    跑完才一次性到账。迭代上限 = 还差的发数 (每轮 ++magazine_), 与"这个相位本该装几发"同阶, 不空转。
+		//    不足一步的余量带进**下一发** (t_ -= per 而不是 t_ = 0), 所以总时长仍是 每发秒数 × 待发数
+		//    (只有 ±1 步量化差), 既有的 18 s 判据与"冻住 → 续装"判据因此都不用放松。
+		while (t_ >= per && magazine_ < p_.magazineSize) { t_ -= per; ++magazine_; ++reloaded_; }
+		if (magazine_ >= p_.magazineSize) FinishRearm();               // 挂满 ⇒ 离开装填相位
 	}
 
+	// 离开装填相位 (挂满 / 被外部超充到没有可装的发)。**它不再负责入账** —— 入账已挪进 StepRearming 的
+	// 逐发到账循环, 这里只做相位与计时的收尾, 所以它一个发数都不动 (台架判据⑧a 判的就是"什么时候看见
+	// Magazine() 变", 挪回这里就会当场 FAIL)。
 	void FinishRearm()
 	{
-		const int need = p_.magazineSize - magazine_;
-		const int add = need > 0 ? need : 0;
-		magazine_ += add;
-		reloaded_ += add;            // 只累加**实际补上**的发数 (超充不虚报工时)
+		bPaused_ = false;
+		phase_ = EPhase::Grounded;
+		t_ = 0.0;
+	}
+
+	// 中止装填 (Inputs::bAbortRearm): 与 FinishRearm 同样离开相位, 语义差别只在"当前这一发的进度**清零**
+	// 而不是留着"。已到账的发数与 RoundsReloaded() 一律不动; 下一轮装填从 Grounded 重新进来时 t_ 从 0 起算。
+	// ⚠️ 宿主若把这一位做成"按住不放"的电平: 弹舱未满且人还在装弹位时, StepGrounded 会在下一步立刻重开
+	//   装填, 于是每步都被这里清零 ⇒ 装填不推进。这是**正确**的"一直中止", 但 HUD 别显示成"卡死";
+	//   想要"中止一次"就给单帧脉冲 (台架判据⑧b 用的正是单帧 + 再看续装)。
+	void AbortRearm()
+	{
 		bPaused_ = false;
 		phase_ = EPhase::Grounded;
 		t_ = 0.0;
@@ -420,6 +519,7 @@ private:
 		phase_ = EPhase::Rtl;
 		t_ = 0.0;
 		bLandedSeen_ = false;        // 新的返航段: 只认离地之后的接地信号
+		bSortiePending_ = false;     // 离开 Airborne ⇒ 悬账作废 (机体从未真离地, 不该扣发/计架次)
 		bFailsafe_ = bFailsafe;
 		if (bFailsafe) ++failsafe_;
 	}
@@ -430,6 +530,7 @@ private:
 		// 不动 (那笔账要留给回收与理赔去看, 台架判据⑤ 也要求坠机后 magazine 不变)。
 		phase_ = EPhase::Recovery;
 		armed_ = false;
+		bSortiePending_ = false;     // 同理: 悬账不清零就会在 Recovery 里被 bAirborne 补记 (Recovery 不推进)
 		t_ = 0.0;
 	}
 
@@ -443,6 +544,8 @@ private:
 	bool      bFailsafe_ = false;   // 本段返航是否低电触发
 	bool      bPaused_ = false;     // 装填是否因离开装弹位而暂停
 	bool      bLandedSeen_ = false; // 本段飞行"已接地"锁存
+	bool      bSortiePending_ = false; // 已进 Airborne、账还没落 (见 SortiePending / TryChargeSortie)
+	bool      bSortieCharged_ = false; // 本趟的"扣 1 发 + 架次+1"已落账 (离开 Airborne 前保持)
 	bool      armed_ = false;       // 解锁态: 进 spin-up 为真, 中断/沉降为假
 	int       zeroHold_ = 0;        // 被喂 dt<=0/NaN 的次数 (只增, 诊断/防呆取证用)
 };

@@ -155,6 +155,17 @@ public:
 	double GroundLaunchHandoverS = 0.5;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps")
 	bool GroundAutoRearm = true;         // 回到机坪且弹舱未满时自动请地勤装填 (关掉则得手动, 本轮无手动键)
+	// ↓ **"真离地"门限** (喂内核 Inputs::bAirborne): 从这一档起, 扣发与架次由物理离地驱动, 不再由 spin-up
+	// 计时器驱动 ⇒ 这个门限直接定义"多高才算出击、才算消耗一发"。默认 0.15 m 的依据: 它要同时 (a) 高于地面
+	// 效应带与出生点高度抖动 (否则机体在地面滚一下就算一次出击), (b) 远低于剧本 2 m 的爬升目标 (否则时序对
+	// 了但只弹跳一下也会被判出击)。下限给到 0.01 m 是为了让"门限失效"这个工况可被跑出来看, 不是推荐值。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.01", ClampMax = "5.0", Units = "Meters", DisplayName = "真离地门限(m)"))
+	double GroundAirborneZGateM = 0.15;
+	// 出击请求排队时是否**中止当前装填**先出击 (内核 Inputs::bAbortRearm)。默认 false ⇒ 行为与加这一位之前
+	// 逐字相同 (等本次装填跑完, 只是排队)。开与关都是有依据的现实分支: "警报起来先出手" vs "这发已经挂了
+	// 一半, 挂完再走"。真生效那一步会打 [GOPS] 日志 (弹舱为空时薄壳侧强制不中止, 否则会装填↔中止死循环)。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps")
+	bool GroundAbortRearmForLaunch = false;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.02", ClampMax = "5.0", Units = "Seconds", DisplayName = "自检容差(仅剧本)"))
 	double GroundOpsTestTolS = 0.3;      // FPV_TEST_GROUND_OPS 判"通过/失败"的耗时容差。默认给到 0.3 s 的理由: 状态机跨相位带余量 ⇒ 偏差上界只有一帧, 但离屏冒烟不锁帧率, Dt 不截断时实测约 0.163 s, 0.2 s 只剩 0.037 s 余量 (慢帧会伪装成时序错)。结论行同时附 dt 实测 min/med/max, 让冒烟能分辨"慢帧"与"错时序"。
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.0", ClampMax = "300.0", DisplayName = "Spin-up 电流(安)"))
@@ -460,7 +471,9 @@ private:
 	double GopsLaunchZM = 0.0;          // 解锁那一刻的机体高度 (m): "离地高度"的零点
 	double GopsPadZM = 0.0;             // 坪面高度基准 (停稳时刷新; bLanded 判据用它, 不用绝对 z)
 	double GopsMaxClimbM = 0.0;         // 本趟最大离地高度 (机体 z − 解锁时 z)
-	bool bGopsPhysAirborne = false;     // 物理上真离过地 (>0.15 m), 之后才开始采接地量
+	bool bGopsPhysAirborne = false;     // 物理上真离过地 (>真离地门限), 之后才开始采接地量
+	bool bGopsSortieChargedLogged = false;  // "出击落账"那条只打一次 (扣发发生在真离地那一步, 与相位切换不同帧)
+	bool bGopsSortiePendingLogged = false;  // "已进 Airborne 但尚未真离地 ⇒ 暂不扣弹"那条只打一次
 	bool bGopsTouchdownLogged = false;  // "接地"那条痕只打一次
 	double GopsTouchdownImpact = 0.0;   // 接地速度 (m/s): 取内核 lastImpact 的本趟峰值 (子步精度, 比帧末 |vel| 准)
 	bool bGopsCrashedEver = false;      // 本趟是否**见过** Sim.crashed (内核在 !in.armed 那一步会清闭锁, 故必须自己锁存)
