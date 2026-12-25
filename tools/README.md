@@ -55,14 +55,15 @@ g++ -O2 -std=c++17 -Wall -Wextra -Werror -I. -o /tmp/opencode/fch tools/fire_con
 | `fc_error_attribution.cpp` | 误差归因: 真值/估计三输入自由组合 → "位置噪声几乎不花钱, 全部劣势在速度估计"; 另给门控效果与 σ_jerk 虚假乐观证据 |
 | `fc_crossover.cpp` | 交叉判据网格 (更新率 × σ_meas): CA 何时值得上 (结论: 60 Hz 需 σ≲0.3 m, 240 Hz 需 σ≲0.6 m) |
 | `fc_doppler_value.cpp` | **量测内容**价值台: 只位置 vs +多普勒 (σ_v=1/0.2) → 一条 σ_v≈1 m/s 测速就把现实链路 3.49→2.43 m 且让加速度增强由 −0.68 反转为 +0.39 m |
+| `ammo_ceiling.py` | (python, 零依赖) **弹速档位 → 外推误差上限**: `T=R/v_proj`、ωT、CV/CA 模型误差 rms + 仅位置量测可分辨加速度 σ_a=σ√[(XᵀX)⁻¹₂₂] 与 â 折算瞄点误差 ½σ_aT²。**动火控前先跑它** (比再跑一轮 A/B 便宜), 扫 `--win`/`--speed`/`--sigma`; 内置写实弹速档 (Vulcan 1036 / Bofors L60 881 m/s) 会直接显示"CV vs CA 这个问题有多大程度是慢弹造出来的" |
 | `quad_harness.cpp` | QuadSim 飞控台 (P2 老件, 与火控无关, 同族可复用套路) |
 
 ### 引擎内靶场 (`-FCTest`)
 - 起法: `MODES="0 1 2" REPEAT=1 FPS=60 SECS=25 SPREAD=0 ./tools/fctest_ab.sh <seed> <墙钟兜底秒>`；每跑须 `EXIT=0`(按 `-FCTSeconds` 模拟时长自退)，`EXIT=124` 即该点不可信。`REPEAT=1` 自报该模式**运行间噪声底**——比它小的模式间差不能当结论。
 - **采样粒度 = 每模拟秒帧数**（不是墙钟 fps、不是请求帧率）："最近接近距离"靠弹与靶机的逐帧位置算，靶机 22 m/s 时每帧跳多少就直接是量化误差下限。实测同一 10 s 定长窗：`640×360` → 7.4 帧/模拟秒（跳 3.0 m）、`64×64` → 8.6（2.6 m）、**`-nullrhi` → 198.5（0.11 m）**。故测台默认加 `-nullrhi`（27 倍粒度），`LVRHI=1` 才退回带渲染。降分辨率几乎无用——别在这条路上浪费时间。
 - 坑：日志里的 `[ NNN ]` 帧号是 **mod-1000 回绕**的，当单调帧号算斜率会得出完全错误的 fps（我就因此把 nullrhi 的 234 fps 读成 10.7 fps、把收益归错给分辨率）。`fctest_ab.sh` 的 `fps_of` 已做解卷绕，表头打印 `粒度=NN帧/模拟秒`。
-- 旋钮 (全命令行, 不写死): `-FCMode=0|1|2` `-FCSeed=` `-FCJerk=`(σ_jerk m/s³) `-FCAccGate=`(κ) `-FCTSeconds=`(模拟时长窗) `-FCSpreadDeg=`(0=关掉随转速放大的机械散布, 只比解算差) `-FCTAlt` `-FCTCpa` `-FCTSpeed` `-FCTWeave` `-FCTWeaveHz` `-FCTHalfLen`；CVar: `FPV.FC.Mode` `FPV.FC.AccGateK` `FPV.FC.MissLog` `FPV.TRK.Debug`。脚本环境变量: `MODES JERK GATE FPS SECS SPREAD RES LVRHI REPEAT OUT`。
-- 取证日志：`[FCTEST] 靶场就绪 …`、`[FC] 种子流确定性`、`[AAA] fire … err=`、`[FCF] 开火瞬间全量`(解算输入→输出→实际弹向)、`[FCX] miss approach=.. range=..`；`[TRK] 航迹 … CV/CA 双 RMS` 需另开 CVar **`FPV.TRK.Debug=1`**（默认关，2 s 周期）。
+- 旋钮 (全命令行, 不写死): `-FCMode=0|1|2` `-FCAmmo=`(弹种行名: `AP_35MM`/`AP_35MM_HV`/`HE_35MM` 或资产表任意行; 弹速进火控 T → 弹种是实验维度, 生效值见 `[AMMO]` 与就绪行 `ammo=`) `-FCSeed=` `-FCJerk=`(σ_jerk m/s³) `-FCAccGate=`(κ) `-FCTSeconds=`(模拟时长窗) `-FCSpreadDeg=`(0=关掉随转速放大的机械散布, 只比解算差) `-FCTAlt` `-FCTCpa` `-FCTSpeed` `-FCTWeave` `-FCTWeaveHz` `-FCTHalfLen`；CVar: `FPV.FC.Mode` `FPV.FC.AccGateK` `FPV.FC.MissLog` `FPV.FC.Ammo` `FPV.TRK.Debug`。脚本环境变量: `MODES JERK GATE FPS SECS SPREAD RES LVRHI REPEAT OUT WEAVE TRK AMMO`。
+- 取证日志：`[FCTEST] 靶场就绪 … ammo=<生效弹种>`、`[AMMO] 弹种=<行名> 弹速=…`、`[FC] 种子流确定性`、`[AAA] fire … err=`、`[FCF] 开火瞬间全量`(解算输入→输出→实际弹向)、`[FCX] miss approach=.. range=..`；`[TRK] 航迹 … CV/CA 双 RMS` 需另开 CVar **`FPV.TRK.Debug=1`**（默认关，2 s 周期）。
 
 ### 逐发独立复算 (引擎日志的第三方尺子)
 ```bash
