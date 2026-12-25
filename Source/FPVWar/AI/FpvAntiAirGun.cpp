@@ -559,6 +559,22 @@ void AFpvAntiAirGun::FireBurstTick(float Dt)
 	if (!Tr) return;
 	Tr->Init(MuzzleLoc, Dir * ProjSpeedCmS, Target, HitDamage);
 	UE_LOG(LogTemp, Display, TEXT("[AAA] fire muzzle=%c burst_left=%d err=%.1f"), bUseL ? 'L' : 'R', BurstLeft, AimErrorDeg());
+
+	// 开火瞬间全量取证 (FPV.FC.MissLog=1 时): 把"解算输入→解算输出→实际弹向"一次打全,
+	// 使 [FCX] 的脱靶距离可被独立解析重放复算 (tools/resim_fire.py), 而不是只能事后猜。
+	// aim=本次解算的拦截点, truth/v=目标真值位置与世界速度, dir=曳光弹真正拿到的单位弹向, T=预测飞行时间。
+	if (GMissLogCVar && GMissLogCVar->GetInt() != 0 && Target)
+	{
+		float TfDbg = 0.f;
+		const FVector AimDbg = PredictedAimPoint(*Target, TfDbg);
+		const FVector VDbg(float(Target->Sim.vel.x) * 100.0, -float(Target->Sim.vel.y) * 100.0, float(Target->Sim.vel.z) * 100.0);
+		const FVector PDbg = Target->GetActorLocation();
+		UE_LOG(LogTemp, Display, TEXT("[FCF] aim=(%.1f %.1f %.1f) truth=(%.1f %.1f %.1f) v=(%.1f %.1f %.1f) T=%.0fms dir=(%.4f %.4f %.4f) mz=(%.1f %.1f %.1f)"),
+			AimDbg.X / 100.0, AimDbg.Y / 100.0, AimDbg.Z / 100.0,
+			PDbg.X / 100.0, PDbg.Y / 100.0, PDbg.Z / 100.0,
+			VDbg.X / 100.0, VDbg.Y / 100.0, VDbg.Z / 100.0, TfDbg * 1000.0,
+			Dir.X, Dir.Y, Dir.Z, MuzzleLoc.X / 100.0, MuzzleLoc.Y / 100.0, MuzzleLoc.Z / 100.0);
+	}
 }
 
 void AFpvAntiAirGun::Tick(float Dt)

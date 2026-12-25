@@ -28,6 +28,9 @@ MODES="${MODES:-0 1 2}"
 JERK="${JERK:-20}"
 GATE="${GATE:-1}"
 FPS="${FPS:-60}"
+SPREAD="${SPREAD:-}"   # -FCSpreadDeg 透传: 0 = 关机械散布(只比解算差); 留空 = 用炮默认(现网口径: 散布随转速放大)
+#   (Mode0 裸真值提前抖动大→转速快→锥被放大到 1.2°≈4.4m@209m, Kalman 平滑航迹被夹到 0.08°≈0.29m;
+#    这一项**不是火控属性**却与被测量混杂, harness 固定 0.08° 锥看不到 → 故须能关掉再比)
 SECS="${SECS:-25}"   # 模拟时长窗 (s): 定长同窗才可比。靶机 t=0 起于 257m、CPA@t≈6.8s、t≈16.6s 出 300m
 #   → 25s 已覆盖整段近距离交战并留余量; 尾 3s 自动停火, 保证在飞曳光弹全部上报
 REPEAT="${REPEAT:-0}"
@@ -62,6 +65,7 @@ run_one() { # $1=MODE $2=TAG(空 或 _r2)
   systemd-inhibit --what=idle timeout "$RUN" "$UE" "$ROOT/FPVWar.uproject" "$MAP" \
     -game -RenderOffscreen -unattended -nopause -nosplash -ResX=640 -ResY=360 -stdout "${EXTRA[@]}" \
     -FCTest -FCMode=$1 -FCSeed="$SEED" -FCJerk="$JERK" -FCAccGate="$GATE" -FCTSeconds="$SECS" \
+    ${SPREAD:+-FCSpreadDeg=$SPREAD} \
     > "$OUT/fcab_m$1$TAG.log" 2>&1
   EC=$?   # 0=正常退出, 124=timeout 收尾 (两者都属正常)
   samples "$OUT/fcab_m$1$TAG.log" > "$OUT/fcab_m$1$TAG.samples"
@@ -71,7 +75,7 @@ declare -A NMED
 for MODE in $MODES; do
   run_one "$MODE" ""
   LOG="$OUT/fcab_m$MODE.log"
-  echo "===== Mode$MODE  EXIT=$EC  fire=$(grep -ac '\[AAA\] fire' "$LOG")  HIT=$(grep -ac '\[AAA\] HIT' "$LOG")  Fatal=$(grep -aic 'Fatal error' "$LOG")  fps=$FPS ====="
+  echo "===== Mode$MODE  EXIT=$EC  spread=${SPREAD:-炮默认}  fire=$(grep -ac '\[AAA\] fire' "$LOG")  HIT=$(grep -ac '\[AAA\] HIT' "$LOG")  Fatal=$(grep -aic 'Fatal error' "$LOG")  fps=$FPS ====="
   grep -am1 -a '\[FCTEST\] 靶场就绪' "$LOG" || true
   grep -am1 -a '\[FC\] FPV.FC.Mode' "$LOG" || true
   grep -a  -m1 '种子流确定性' "$LOG" || true
