@@ -436,6 +436,10 @@ public:
 	double PitchDeg() const { const V3 f = Forward(); return std::atan2(f.z, std::sqrt(f.x * f.x + f.y * f.y)) / kDeg; }   // nose up +
 	double RollDeg() const { const V3 l = att.Rotate({ 0, 1, 0 }), u = Up(); return std::atan2(l.z, u.z) / kDeg; }       // right wing down +
 	double HeadingDeg() const { const V3 f = Forward(); double h = std::atan2(-f.y, f.x) / kDeg; return h < 0 ? h + 360 : h; }
+	// 剩余电量分数 1..0 (与 Battery() 里电压模型的 used 同式, 只是反过来): 内核原本只存 mahUsed/voltage,
+	// 而地面出击循环 (FpvGroundOps.h) 的 pre-arm 低电拦阻与低电返航都要一个 0..1 的分数。
+	// 无限电池 (P.infiniteBattery) 不放电 ⇒ 恒 1, 否则出击检查会被"看不见的电量"卡住。
+	double BatteryFrac() const { return P.infiniteBattery ? 1.0 : 1.0 - std::clamp(mahUsed / P.batteryMah, 0.0, 1.0); }
 
 	V3 rateSetpoint;       // rad/s, last controller setpoint (for the harness / OSD)
 

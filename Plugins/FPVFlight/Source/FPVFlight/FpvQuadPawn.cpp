@@ -300,6 +300,7 @@ void AFpvQuadPawn::BeginPlay()
 	SettingsPath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("fpv_settings.json"));
 	BuildModel();
 	LoadSettings();
+	InitGroundOps();   // 地面出击循环: 旋钮→参数 (含命令行覆盖)。放在 LoadSettings 之后, ResetToStart 的复位日志才有意义
 	// 接触求解饱和上限 (试验场口径: 可扫可关)。-FpvContactMaxG=0 退回"无上限"的旧行为, 仅用于复现问题。
 	static const double ContactMaxG = [] { double V = 3000.0; FParse::Value(FCommandLine::Get(), TEXT("FpvContactMaxG="), V); return V; }();
 	static const double ContactMaxRate = [] { double V = 3000.0; FParse::Value(FCommandLine::Get(), TEXT("FpvContactMaxRate="), V); return V; }();   // °/s 每步
@@ -469,6 +470,7 @@ void AFpvQuadPawn::ResetToStart()
 	In = fpv::Inputs();
 	// P4§1: 复位同时复活机体 (测试/掉出世界路径; 库存经济在别处扣账)
 	bQuadDestroyed = false; HullHealth = HullHealthMax; LinkCutUntil = -100.0; bTestPin = false;
+	ResetGroundOps(TEXT("ResetToStart"));   // 状态机必须同步复位: 否则 Recovery 终态把机体永久钉死在"不许解锁"
 	ApplyPose();
 }
 
@@ -482,6 +484,7 @@ void AFpvQuadPawn::FlipReset()
 	Accum = 0; KbThrottle = 0; SettleTime = 0.35f; FlightTime = 0;
 	MouseStick = FVector2D::ZeroVector;
 	In = fpv::Inputs();
+	ResetGroundOps(TEXT("FlipReset"));   // 同 ResetToStart: G 键把物理侧 crashed 清了, 状态机也得从 Recovery 放出来
 	ApplyPose();
 	Say(TEXT("RESET 已重新居中并翻正 — 按 R 重新解锁"));
 }
@@ -531,6 +534,36 @@ void AFpvQuadPawn::OnMousePitchAxis(float V)
 
 void AFpvQuadPawn::ToggleArm()
 {
+	// 地面循环接管时 R **不再直写 In.armed** (那会绕开 pre-arm 检查, 也会与门控抢同一个字段):
+	// 在地面它 = "请求出击" (开始跑检查清单, 不是"可以起飞"); 在空中它 = "请求返航"。
+	if (bGroundOpsActive())
+	{
+		const fpvops::EPhase Ph = GroundOps.Phase();
+		if (Ph == fpvops::EPhase::Airborne || Ph == fpvops::EPhase::SpinUp)
+		{
+			// SpinUp 也允许举返航: 状态机把它当成"桨转一半就叫停", 走正常返航而**不扣发、不计出击**
+			bGopsRtlReq = !bGopsRtlReq;
+			GopsLoggedBlockMask = 0xFFFFFFFFu;
+			Say(bGopsRtlReq ? TEXT("RTL 已请求返航 (再按 R 取消)") : TEXT("RTL 取消 — 继续任务"));
+			UE_LOG(LogTemp, Warning, TEXT("[GOPS] %s t=%.2fs %s (R 键, 相位=%s)"), *GetName(), Sim.time,
+				bGopsRtlReq ? TEXT("请求返航") : TEXT("取消返航请求"), ANSI_TO_TCHAR(GroundOps.PhaseName()));
+			return;
+		}
+		if (Ph == fpvops::EPhase::Recovery)
+		{
+			Say(TEXT("机体已坠毁待回收 — 按 G 复位后重新出击"));
+			return;
+		}
+		bGopsWantsLaunch = !bGopsWantsLaunch;
+		GopsLoggedBlockMask = 0xFFFFFFFFu;   // 重新按一次就允许把新一轮的受阻原因再说一遍
+		Say(bGopsWantsLaunch ? TEXT("出击请求已提交 (跑 pre-arm 检查→旋翼 spin-up→离地)")
+			: TEXT("出击请求已撤回 (检查/spin-up 会中止)"));
+		UE_LOG(LogTemp, Warning, TEXT("[GOPS] %s t=%.2fs %s (R 键, 相位=%s 装置×%d 电量=%.0f%% 在坪=%d)"),
+			*GetName(), Sim.time, bGopsWantsLaunch ? TEXT("请求出击") : TEXT("撤回出击请求"),
+			ANSI_TO_TCHAR(GroundOps.PhaseName()), GroundOps.Magazine(), Sim.BatteryFrac() * 100.0,
+			IsOnPad() ? 1 : 0);
+		return;
+	}
 	if (In.armed) { In.armed = false; Say(TEXT("DISARMED 已上锁")); return; }
 	Sim.crashed = false;         // 上游逻辑: in.armed 为 false 时清除 crashed 闭锁; 这里按一次键即重新可用
 	In.armed = true;
@@ -710,6 +743,654 @@ void AFpvQuadPawn::UpdateInputs(float Dt)
 	In.turtle = bTurtleKey;
 }
 
+// ═════════════════════════════════════════════════════════════ 地面出击循环薄壳 ═══════════════════════
+//
+// 分工纪律 (与 FpvGroundOps.h 的类头注释一对): **时序** (预检/spin-up/起飞/返航/着陆/装填的先后与时长)
+// 全在那个纯 C++ 状态机里, 它能被 tools/ground_ops_harness.cpp 无引擎复算并位级重放。本文件只做四件事:
+// 喂输入 / 读状态 / 门控 In.armed+In.throttle / 留痕与显示。这里不出现任何"再等 N 秒"的自制计时,
+// 否则就是"编辑器一条时间线、台架另一条"的双头真相。
+//
+// ── magazine 的口径 (本轮只跑通时序, 没接经济) ──────────────────────────────────────────────
+// 状态机里的 magazine = **发射装置上已挂待发数** (离地瞬间扣一发, 装填完成加发); 库存经济的
+// `fpv_kamikaze` = **仓库总量**。本轮装置弹药只在 pawn 侧与 GroundOps 内部自洽, 出击扣 stock 的既有链路
+// 不动; pawn 侧完全不碰经济接口 (TryConsume/AddStock 会在 HandleEconomyChanged 里同步广播 → 触发自动
+// 出击, 那是 GameMode 的 bInLaunch 才挡得住的)。把"仓库取货"接到装置上的那一步在下一轮 (GameMode/经济侧)。
+
+namespace
+{
+	/** EFpvLaunchMethod (细节面板下拉) → fpvops::ELaunchMethod 的唯一映射点: 两侧枚举顺序逐位对齐,
+	 *  越界一律退回 Pad (状态机按整型查增益表/落盘回放, 错位会让旧录像串位)。 */
+	fpvops::ELaunchMethod ConvertLaunchMethod(EFpvLaunchMethod M)
+	{
+		const int32 I = static_cast<int32>(M);
+		return (I >= 0 && I < 5) ? static_cast<fpvops::ELaunchMethod>(I) : fpvops::ELaunchMethod::Pad;
+	}
+	/** 出击方式 → spin-up 增益: 直接读状态机那份增益表 (默认构造的 Params 就是它清洗前的同源值, 而本轮从不覆盖
+	 *  增益), 本文件不另抄一份数字 —— 抄了就有"面板算一套、状态机跑一套"的第二份真相。 */
+	double LaunchMethodGain(EFpvLaunchMethod M)
+	{
+		static const fpvops::Params GainTableOwner;   // 只借它的 spinUpGainPerMethod
+		return GainTableOwner.spinUpGainPerMethod[static_cast<int32>(ConvertLaunchMethod(M))];
+	}
+	/** 出击方式的中文名 (只给 [GOPS] 启用日志用; HUD 的中文在 HUD 侧翻) */
+	const TCHAR* LaunchMethodName(EFpvLaunchMethod M)
+	{
+		switch (M)
+		{
+		case EFpvLaunchMethod::GroundRoll:  return TEXT("地面滑跑");
+		case EFpvLaunchMethod::Catapult:    return TEXT("弹射");
+		case EFpvLaunchMethod::HandLaunch:  return TEXT("手抛");
+		case EFpvLaunchMethod::NetRecovery: return TEXT("网捕回收");
+		case EFpvLaunchMethod::Pad:         break;
+		}
+		return TEXT("机坪垂直起飞");
+	}
+}
+
+/**
+ * 地面循环是否对本机生效。**免疫名单**在这里: 靶场靶机 / 脚本航路 / 演示自动接战 / -FpvTest* 剧本 /
+ * 截图悬停 / 撞树撞楼剧本这几类机体是**试验场夹具**, 不是"停在坪上等出击的作战单位", 一律不进循环,
+ * 油门/解锁路径逐字照旧。不进循环的两条硬理由:
+ *   ① 它们的位置/姿态/油门由脚本每帧直写 (脚本航路在 Tick 顶写 pos/vel 并置 armed; 钉死与自动接战在物理步
+ *      后改写; 剧本在 UpdateInputs 里每帧喂 In.armed=true), 而地面循环要求"油门归零才能解锁、离地才算
+ *      Airborne" —— 两边抢同一个 In, 结果要么夹具卡在 Grounded 不动, 要么被门控在脚本态清掉推力
+ *      (QuadSim.h:255: in.armed=false 当步就清 armed/crashed)。
+ *   ② docs 里 ⑮/㉑ 那些实测数字 (载荷 G / 火控命中 / 撞树冲击) 是在"按 R 就直接解锁"的口径下取的;
+ *      地面流程一加, 起飞时刻整体后移, 新旧数字不再可比, 基线全废。
+ * 每条判据对应的路径 (行号是本次改动**之前**的取证位置): 见下面各行注释。
+ */
+bool AFpvQuadPawn::GroundOpsImmune() const
+{
+	// ── 免疫名单 (成员集合不许改) ─ 判据按 flag 走; 括注是**本次改动后**的现网行号 + 外部调用点, 便于复核
+	if (bScriptedCourse) return true;    // 靶场脚本航路靶机: FpvWarGameMode.cpp:558 SetScriptedCourse → 本机 Tick:1178 直写 pos/vel, :1291 kinematicDriven
+	if (bTestPin) return true;           // P4§4 冒烟钉死悬停: FpvWarGameMode.cpp:843 SetTestPin → 本机 :1411 物理步后拉回钉位
+	if (bAutoEngage) return true;        // FPV_AUTO_ENGAGE 演示直写姿态: FpvEngagementSubsystem.cpp:147 SetAutoEngage → 本机 :1440 Sim.armed=true
+	if (bTestFlight) return true;        // -FpvTestFlight 剧本: 解析:344 → 剧本:617-, :620 每帧 In.armed=true
+	if (bTestCruise) return true;        // -FPVTestCruise 剧本: 解析:346 → 剧本:635-, :653 每帧 In.armed=true
+	if (bFlyHold) return true;           // -FPVFlyHold 截图悬停: 解析:345 → :698-, :703 每帧 In.armed=true
+	if (bTreeCrashTest) return true;     // FPV_TEST_TREECRASH / FPV_TEST_BLDGCRASH: 解析:1302/:1305 → :1320 每帧喂解锁
+	return false;
+}
+
+/** 部署点 (机坪) 判定 —— **占位判据**, 头注释写明: 本仓暂无机坪 Actor, 只能拿部署点 StartCm 代替
+ *  (AFpvFlightField->StartCm 或战场图的 DeployStart; ResetToStart 会把机体强制拽到 StartCm+4cm)。
+ *  没有部署点信息时按 true —— 否则"场地还没生成"会被误报成"不在坪", 而冻结期本就不推进相位 (见上)。
+ *  将来换真机坪 Actor 时, 只需要把这里改成"到机坪 Actor 的距离/触发体", 状态机与 HUD 都不用动。 */
+bool AFpvQuadPawn::IsOnPad() const
+{
+	if (bWaitingForField) return true;   // 没有部署点信息 (还没放行): 按 true, 不参与"不在坪"判定
+	return FVector::Dist2D(ToUe(Sim.pos), StartCm) < GroundPadRadiusCm;   // 两侧同为 UE cm
+}
+
+/** 相位变化时的一条 [GOPS] 留痕 (由调用方保证只在变化时打)。
+ *  "从哪个相位来"的名字取自 GopsPhaseName 缓存 —— 它指进状态机那张 static 表 (PhaseName() 的返回值),
+ *  本文件不另抄一份相位名表 (抄了就会有第二份真相, 枚举改名时对不上)。 */
+void AFpvQuadPawn::LogGopsPhase(double PhaseProgress, const char* Reasons)
+{
+	const FString R = (Reasons && Reasons[0]) ? FString(ANSI_TO_TCHAR(Reasons)) : FString(TEXT("-"));
+	UE_LOG(LogTemp, Warning, TEXT("[GOPS] %s t=%.2fs %s→%s 进度=%.2f 装置×%d 阻塞=%s"),
+		*GetName(), Sim.time, ANSI_TO_TCHAR(GopsPhaseName), ANSI_TO_TCHAR(GroundOps.PhaseName()),
+		PhaseProgress, GroundOps.Magazine(), *R);
+	GopsPhaseName = GroundOps.PhaseName();   // 只记**名字** (指针指向状态机的静态表, 终身有效)
+}
+
+/** BeginPlay: 旋钮 (细节面板) → 命令行覆盖 → 夹持 → 喂给状态机。
+ *  夹持是就地写回 UPROPERTY 的 (与 ApplySettings 里 PhysicsHz 同一做法): 面板上看到的值就是生效值,
+ *  期望耗时的算式也不用再问一遍命令行 —— 一个数只存一处。 */
+void AFpvQuadPawn::InitGroundOps()
+{
+	// 总开关: 环境变量 FPV_GROUND_OPS=0 整体关掉 (回到"按 R 直接解锁"的旧手感, 与免疫名单无关)。
+	// 这里**不打日志**: "关掉的那台机"不属于"真的在跑地面循环", 留一条 [GOPS] 就成了假消息, 也会让
+	// "这些跑里 grep 到 [GOPS] 就是缺陷"这类冒烟断言失效。开关是否生效, 看行为 (R 键直接解锁) 与"没有行"。
+	const FString OffEnv = FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_GROUND_OPS"));
+	if (!OffEnv.IsEmpty() && FCString::Atoi(*OffEnv) == 0 && bGroundOpsEnabled)
+		bGroundOpsEnabled = false;
+	// 剧本钩子 FPV_TEST_GROUND_OPS=1 (pawn 级 env, 命名与 FPV_TEST_TREECRASH 一致): 自动演一遍并自检
+	if (!FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_GROUND_OPS")).IsEmpty())
+	{
+		bGopsTestScript = true;
+		if (!bGroundOpsEnabled)
+		{
+			bGroundOpsEnabled = true;
+			bGopsForcedByScript = true;   // "强制启用"那条同样推迟到真跑起来那一帧 (见 TickGroundOps 的启用块)
+		}
+	}
+
+	// 数值旋钮的命令行覆盖: 只有这三个 (试验场"别写死"口径); 给了非正数就当没给 (状态机那侧还有一层清洗)
+	double SpinUpS = GroundSpinUpS, RearmS = GroundRearmSecPerRnd;
+	int32 MagSize = GroundMagazineSize;
+	{ double V = 0; if (FParse::Value(FCommandLine::Get(), TEXT("FpvSpinUpS="), V) && V > 0.0) SpinUpS = V; }
+	{ double V = 0; if (FParse::Value(FCommandLine::Get(), TEXT("FpvRearmS="), V) && V > 0.0) RearmS = V; }
+	{ int32  V = 0; if (FParse::Value(FCommandLine::Get(), TEXT("FpvMagSize="), V) && V > 0) MagSize = V; }
+	GroundSpinUpS = FMath::Clamp(SpinUpS, 0.05, 10.0);
+	GroundRearmSecPerRnd = FMath::Clamp(RearmS, 0.5, 120.0);
+	GroundMagazineSize = FMath::Clamp(MagSize, 1, 64);
+	// 开局挂发数: **-1 (默认) = 满挂**, 跟着上面刚清洗完的容量走 —— 容量可被 -FpvMagSize= 改, 在这里再抄
+	// 一个常量就会出现"容量 8、开局 4"的两边不一致。要跑**冷装填开局** (出厂 0/2 发) 把这个旋钮调下来。
+	GroundMagazineInitial = (GroundMagazineInitial < 0)
+		? GroundMagazineSize : FMath::Min(GroundMagazineInitial, GroundMagazineSize);
+	GroundPreflightS = FMath::Clamp(GroundPreflightS, 0.05, 10.0);
+	GroundRtlBatteryFrac = FMath::Clamp(GroundRtlBatteryFrac, 0.02, 0.95);
+	GroundLaunchHoverThr = FMath::Clamp(GroundLaunchHoverThr, 0.1, 1.0);
+	GroundLaunchHandoverS = FMath::Clamp(GroundLaunchHandoverS, 0.0, 10.0);
+	GroundPadRadiusCm = FMath::Clamp(GroundPadRadiusCm, 50.0, 5000.0);
+	GroundSpinUpCurrentA = FMath::Clamp(GroundSpinUpCurrentA, 0.0, 300.0);
+	GroundOpsTestTolS = FMath::Clamp(GroundOpsTestTolS, 0.02, 5.0);
+	GroundOpsTestWatchdogS = FMath::Max(5.0, GroundOpsTestWatchdogS);
+
+	fpvops::Params P;
+	P.spinUpS = GroundSpinUpS;
+	P.preflightS = GroundPreflightS;
+	P.rearmSecPerRnd = GroundRearmSecPerRnd;
+	P.rtlBatteryFrac = GroundRtlBatteryFrac;
+	P.magazineSize = GroundMagazineSize;
+	P.method = ConvertLaunchMethod(LaunchMethod);
+	// 参数只在构造时清洗一次 (状态机故意不给运行期写入口: 中途改参数会让跑到半截的相位对不上新阈值)
+	GroundOps = fpvops::GroundOps(P);
+	// spin-up 增益取自状态机那份增益表 (见 LaunchMethodGain), 期望耗时的算式与本文件的旋钮值同源
+	GopsSpinUpGain = LaunchMethodGain(LaunchMethod);
+	GopsLaunchExpectS = GroundSpinUpS * GopsSpinUpGain + GroundPreflightS;
+	GroundOps.SetMagazine(GroundMagazineInitial);
+	GopsLoggedPhase = static_cast<int32>(GroundOps.Phase());
+	GopsPhaseName = GroundOps.PhaseName();
+	GopsPadZM = Sim.pos.z;        // 坪面基准 / 离地高度零点 (出生高度; 停稳时会再刷新, 见 ④ 的 else 分支)
+	GopsLaunchZM = Sim.pos.z;
+
+	// ⚠️ "启用"那条**不在这里打**。BeginPlay 这个时刻免疫名单还一条都没解析出来 (命令行的 bTestFlight/bFlyHold/
+	// bTestCruise 要到 BeginPlay:344-346, FPV_TEST_TREECRASH 要到 Tick:1302, SetScriptedCourse/SetTestPin/
+	// SetAutoEngage 更晚在 GameMode/Subsystem 那侧), 所以在此地无论怎么写门条件都会给免疫机体漏一条"启用"。
+	// 改到 TickGroundOps 里"状态机真正步进的第一帧"打 (见那里的启用块): 那才是"这台机器真的在跑地面循环"。
+	// 冻结-放行的战场首架机不会因此丢行 —— 行只是挪到放行那一帧, 而且挪后打出的时机更真。
+}
+
+/** 复位 (ResetToStart / FlipReset) 时把状态机一起退回起点。
+ *  **必须做**: Recovery (坠机回收) 在状态机里是终态, 而 ResetToStart/FlipReset 会清掉物理侧的 crashed 把机体
+ *  放回坪上 —— 状态机不同步复位的话, 门控会永远把 In.armed 压在 false, 机体再也起不来 (软锁)。
+ *  剧本状态也一起清零: 复位后重跑一遍才叫自证, 半截剧本的旧数字不配进结论行。 */
+void AFpvQuadPawn::ResetGroundOps(const TCHAR* Why)
+{
+	// 弹药**保持不动**: magazine 是"发射架上此刻物理挂着几发", 复位机体并不会让地勤凭空补弹;
+	// 把它写回 GroundMagazineInitial 等于无中生有 (计数自检也会被骗过去)。要改数请走 SetMagazine
+	// (下一轮由经济侧从仓库取货时调用)。
+	const int32 KeepMag = GroundOps.Magazine();
+	GroundOps.Reset();
+	GroundOps.SetMagazine(KeepMag);
+	bGopsWantsLaunch = false; bGopsRtlReq = false; bGopsArmedThisSortie = false;
+	GopsLoggedPhase = static_cast<int32>(GroundOps.Phase());
+	GopsPhaseName = GroundOps.PhaseName();
+	GopsLoggedBlockMask = 0xFFFFFFFFu;
+	GopsSpinUpAudio = -1.0;
+	GopsLaunchReqT = -1.0; GopsLaunchStartT = -1.0; GopsRearmT0 = -1.0; GopsRearmExpectS = 0.0;
+	bGopsSortieTaken = false; bGopsRearmTaken = false; bGopsScriptDone = false; bGopsTestTimeout = false;
+	bGopsRtlAsked = false; GopsTakeoffT = 0.0;
+	GopsSortieGotS = GopsSortieErrS = GopsRearmGotS = GopsRearmErrS = 0.0;
+	bGopsSortieOk = bGopsRearmOk = false;
+	GopsTestClock = 0.0; GopsSeenBlocks.Reset();
+	GopsHandoverLeftS = 0.0; bGopsHandoverLogged = false;
+	GopsTestDtSamples.Reset();
+	bGopsArmLatchSeen = false; bGopsArmWaitLogged = false; GopsArmWaitS = 0.0; GopsArmLatchT = 0.0;
+	GopsLaunchZM = Sim.pos.z; GopsPadZM = Sim.pos.z;
+	GopsMaxClimbM = 0.0; bGopsPhysAirborne = false; bGopsTouchdownLogged = false;
+	GopsTouchdownImpact = 0.0; bGopsCrashedEver = false;
+	bGopsRtlLoopLogged = false;
+	bGopsEnableLogged = false;   // 复位后"启用"那条会重新打一次 (复位 = 重新来一遍, 留痕跟着重来)
+	if (bGopsEverActive)   // 门 = "这台机器的状态机真跑过": 免疫 flag 在 ResetToStart 那会儿还没解析出来, 问免疫必然漏
+		UE_LOG(LogTemp, Display, TEXT("[GOPS] %s 状态机复位 (%s) 装置×%d"), *GetName(), Why, GroundOps.Magazine());
+}
+
+/** 每 Tick 一次, 在喂物理之前 (见 Tick 里的调用点): 推进状态机 → 按相位门控油门/解锁 → 一次性留痕 → 剧本自检。
+ *  ⚠️ 本函数必须在 UpdateInputs 之后、物理循环之前: 它要在玩家杆量写完之后才有权覆盖 In, 而覆盖结果必须
+ *  被本帧的物理步吃到 (QuadSim 每步都读 in.armed/in.throttle)。 */
+void AFpvQuadPawn::TickGroundOps(float Dt)
+{
+	if (!bGroundOpsActive()) return;
+
+	// "启用"那条留痕 (每台机一次): 为什么不在 InitGroundOps 打 —— BeginPlay 时免疫名单一条都还没解析出来
+	// (命令行 flag 在 BeginPlay:344-346, FPV_TEST_TREECRASH 在 Tick:1302, SetScriptedCourse/SetTestPin/
+	// SetAutoEngage 更晚在 GameMode/Subsystem 那侧), 在那儿无论怎么写门都会给免疫机体漏一条。这里是状态机
+	// **真正步进的第一帧**, 门条件 (GroundOpsLogGate) 已经问得出真话, 语义正好是"这台机器真的在跑地面循环"。
+	if (GroundOpsLogGate() && !bGopsEnableLogged)
+	{
+		bGopsEnableLogged = true;
+		bGopsEverActive = true;   // "真的跑过"这一事实**只在这里**落下 (复位留痕的门认它, 见 .h 注释)
+		UE_LOG(LogTemp, Warning, TEXT("[GOPS] %s 启用 方式=%s spin_up=%.2fs×增益%.2f 预检=%.2fs 起飞期望=%.2fs 装填=%.2fs/发 "
+			"装置=%d/%d 坪半径=%.0fcm 悬停油门=%.2f 交接=%.2fs 返航前馈油门=%.2f 返航下沉速率=%.1fm/s 自动装填=%d 剧本=%d%s"),
+			*GetName(), LaunchMethodName(LaunchMethod), GroundSpinUpS, GopsSpinUpGain, GroundPreflightS,
+			GopsLaunchExpectS, GroundRearmSecPerRnd, GroundOps.Magazine(), GroundMagazineSize, GroundPadRadiusCm,
+			GroundLaunchHoverThr, GroundLaunchHandoverS, GroundRtlThrottle, GroundRtlDescentRate, GroundAutoRearm ? 1 : 0,
+			bGopsTestScript ? 1 : 0, bGopsForcedByScript ? TEXT(" (FPV_TEST_GROUND_OPS 强制启用)") : TEXT(""));
+	}
+
+	// ── 物理取证采样 (必须放在这里, 不能塞进 ④ 门控): 门控跑在物理之前, 而此刻的 Sim.pos / Sim.lastImpact
+	// 是**上一帧全部子步跑完**的结果。PhysicsHz 默认 2000 ⇒ 一帧里有几千个接触子步, 帧末的 |vel| 早被接触力
+	// 改掉了, 内核在子步里记的 lastImpact 才是"接地速度"的真值 (QuadSim.h:18)。
+	if (bGopsArmLatchSeen)
+	{
+		const double Climb = Sim.pos.z - GopsLaunchZM;
+		if (Climb > GopsMaxClimbM) GopsMaxClimbM = Climb;
+		if (!bGopsPhysAirborne && Climb > 0.15)
+		{
+			bGopsPhysAirborne = true;
+			UE_LOG(LogTemp, Warning, TEXT("[GOPS] %s t=%.2fs 物理离地: z=%.2fm (解锁基准 %.2fm) |v|=%.2fm/s 内核armed=%d"),
+				*GetName(), Sim.time, Sim.pos.z, GopsLaunchZM, fpv::Len(Sim.vel), Sim.armed ? 1 : 0);
+		}
+		if (bGopsPhysAirborne)
+		{
+			if (Sim.onGround && !bGopsTouchdownLogged)
+			{
+				bGopsTouchdownLogged = true;
+				UE_LOG(LogTemp, Warning, TEXT("[GOPS] %s t=%.2fs 接地 (内核 onGround 首次为真): |vel|=%.2f m/s, 内核记录的法向冲击=%.2f m/s"),
+					*GetName(), Sim.time, fpv::Len(Sim.vel), Sim.lastImpact);
+			}
+			if (Sim.lastImpact > GopsTouchdownImpact) GopsTouchdownImpact = Sim.lastImpact;
+		}
+		// crashed 必须自己锁存: QuadSim.h:79 在 in.armed=false 的那一步把 crashed 一起清掉, 而落地断电恰好就是
+		// 那一步 ⇒ 只读当前值会把"这一趟空中撞过东西"洗成 0。
+		if (Sim.crashed) bGopsCrashedEver = true;
+	}
+
+	// 剧本时钟与状态机**同一条** (都是 Tick 的仿真 Dt, 与旁边 FlightTime += Dt 同源): 实测与期望都在同一把尺上
+	if (bGopsTestScript && !bGopsScriptDone)
+	{
+		GopsTestClock += Dt;
+		// 帧长样本: 结论行要报 dt 的 min/med/max, 让冒烟一眼分得开"这帧太慢"与"时序真错了"
+		// (容差 0.3 s 是按"偏差上界 = 一帧"给的, 不知道帧长就没法判边界工况)
+		if (Dt > 0.f) GopsTestDtSamples.Add(Dt);
+	}
+
+	// ⓪ 剧本举请求必须**早于本帧的 Step**: 晚一步生效就等于实测耗时里白多出一整帧 (量化余量本来就只有一帧)
+	if (bGopsTestScript && !bGopsScriptDone && !bGopsSortieTaken && GopsTestClock >= 1.0 && GopsLaunchReqT < 0.0)
+	{
+		bGopsWantsLaunch = true;   // 等价于操作手按下 R (ToggleArm 的 ground-ops 分支干的是同一件事)
+		GopsLaunchReqT = GopsTestClock;
+		UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 t=%.2f 请求出击 (期望 %.2fs 后离地: spin_up %.2f×增益%.2f + 预检%.2f)"),
+			GopsTestClock, GopsLaunchExpectS, GroundSpinUpS, GopsSpinUpGain, GroundPreflightS);
+	}
+
+	// 出击方式允许运行期换 (细节面板/蓝图: 换发射车、换手抛兵): 状态机只换增益表读数, 不参与已完成计时的换算,
+	// 所以半截换方式不会把当前相位拉回重算。**时序参数** (spin_up/预检/装填) 状态机故意不给运行期写入口
+	// (改了会让跑到半截的相位对不上阈值), 要换就改资产后重生成机体 —— 这里只在方式真的变了时留一条痕。
+	const fpvops::ELaunchMethod WantMethod = ConvertLaunchMethod(LaunchMethod);
+	if (WantMethod != GroundOps.Method())
+	{
+		GroundOps.SetMethod(WantMethod);
+		GopsSpinUpGain = LaunchMethodGain(LaunchMethod);
+		GopsLaunchExpectS = GroundSpinUpS * GopsSpinUpGain + GroundPreflightS;
+		UE_LOG(LogTemp, Warning, TEXT("[GOPS] %s t=%.2fs 出击方式 → %s (spin_up 增益 %.2f ⇒ 起飞期望 %.2fs; 时序参数改动需重建机体)"),
+			*GetName(), Sim.time, LaunchMethodName(LaunchMethod), GopsSpinUpGain, GopsLaunchExpectS);
+	}
+
+	// ⓪b 剧本接管杆量: 只在**内核真解锁之后**才推油门 (解锁前油门必须留在 0, 否则 QuadSim.h:80 那条
+	// "解锁要求油门<0.05"的条件永远不成立 —— 这正是上一版自检假通过的根)。交接窗口与 Rtl/Landing 相由门控
+	// 覆写这份杆量 (剧本只负责"举请求", 下降权威在 Rtl 分支那一条闭环上, 见 HoverAssistThrottle)。
+	if (bGopsTestScript && !bGopsScriptDone && bGopsArmLatchSeen)
+		KbThrottle = HoverAssistThrottle(GopsLaunchZM + GroundScriptClimbM);
+
+	// ① 组输入: 全部现读现喂 (电量/接地/坠机来自物理内核, 弹药是把状态机自己的权威值回灌回去)
+	fpvops::Inputs Gi;
+	Gi.bArmRequest = bGopsWantsLaunch;
+	Gi.bRtlRequest = bGopsRtlReq;
+	Gi.bOnPad = IsOnPad();
+	// 接地判据 (占位, 与"机坪即装填位"同一档次): 贴地 <0.5 m 且水平+垂直速度 <0.3 m/s。
+	// 状态机侧把 bLanded 锁存 (StepRtl 只看锁存值), 所以单帧脉冲也丢不掉。
+	// ⚠️ 相对**坪面**而不是绝对 z: 战场图的部署点高度是任意值, 拿绝对 z 判接地会让高台上的机体永远"不接地"、
+	// 坪在坑里的机体"一出生就接地"。GopsPadZM 在停稳时刷新 (见 ④ 的 else 分支)。
+	Gi.bLanded = (Sim.pos.z - GopsPadZM) < 0.5 && fpv::Len(Sim.vel) < 0.3;
+	Gi.bCrashed = Sim.crashed;
+	// 装弹位 = 机坪 (占位: 本仓暂无机坪/补给车 Actor)。
+	// 这个门为什么要绕内核的优先级: StepGrounded (FpvGroundOps.h:313-323) 里"在装弹位且弹舱未满 → 装填"
+	// **优先于** bArmRequest, 所以出击请求排着队时若把装弹位一直喂 true, 请求就被一整段自动装填插到前面去
+	// (默认旋钮下 6 s/发 × 待发数)。改法: 有出击请求排队时**不启动新的**装填 (这个"启动"只发生在 Grounded)。
+	// 但**弹舱已空时必须继续喂 true**, 否则死锁: 空弹出击会被 kNoWarhead (FpvGroundOps.h:281) 拦住, 而装填是
+	// 唯一能补上弹药的路 —— 两条都不许走, 机体就永久停在 Grounded 出不去。
+	// 第三个条件 bAlreadyRearming 是"中途按 R"的防死锁 (内核行号已核对): StepRearming 一看装弹位变 false 就
+	// bPaused_=true 把进度**原地冻住** (FpvGroundOps.h:399), 而 magazine_ 只在 FinishRearm 一次性到账、不是
+	// 逐发到账 (:407-411), 于是"3/4 装填中按下 R"会同时冻住装填与出击, 再没有任何输入能解冻 ⇒ 永久卡死。
+	// 装填已经在跑时撤走装弹位并不能"取消"它, 只会把它冻住, 所以这里绝不撤。
+	// ⚠️ 已知缺口 (本轮不动内核): 内核 Inputs 没有"中止当前装填"这一项, 因此**装填进行中**才按下出击请求,
+	//   仍要等本次装填跑完才进 PreArm (进度被打断不了, 只是排队)。要做真"中止装填先出击", 得给内核加
+	//   Inputs::bAbortRearm, 并在 tools/ground_ops_harness.cpp 补对应判据。
+	const bool bAlreadyRearming = (GroundOps.Phase() == fpvops::EPhase::Rearming);
+	Gi.bAtRearmStation = Gi.bOnPad && GroundAutoRearm
+		&& (GroundOps.Magazine() == 0 || !bGopsWantsLaunch || bAlreadyRearming);
+	Gi.batteryFrac = Sim.BatteryFrac();
+	Gi.magazine = GroundOps.Magazine();
+
+	GroundOps.Step(Dt, Gi);
+	const fpvops::EPhase To = GroundOps.Phase();
+	const double Prog = GroundOps.PhaseProgress();
+	const uint32 Mask = GroundOps.BlockMask();
+	const char* Reasons = GroundOps.BlockReasons();
+
+	// ② 相位变化才打一条 (同一相位反复 Step 绝不刷日志)
+	if (static_cast<int32>(To) != GopsLoggedPhase)
+	{
+		GopsLoggedPhase = static_cast<int32>(To);
+		LogGopsPhase(Prog, Reasons);
+	}
+	// 见过哪些阻塞原因 (自检结论行要列): 按字符串去重, 顺序 = 首次出现顺序
+	if (Mask != fpvops::kNone)
+	{
+		const FString R = ANSI_TO_TCHAR(Reasons[0] ? Reasons : "-");
+		if (!GopsSeenBlocks.Contains(R, ESearchCase::CaseSensitive))
+			GopsSeenBlocks += (GopsSeenBlocks.Len() ? TEXT("|") : TEXT("")) + R;
+	}
+
+	// 出击请求**真正被消费**的那一帧 (Grounded→PreArm): 剧本据此量"起飞耗时"。
+	// 为什么要单独记这一句: 脚下即装填位 + 装置未满时, 状态机会先自动装填 (StepGrounded 里装填**优先于**
+	// 出击请求), "按下出击→离地"里就混进了整整一段装填等待 (默认旋钮 6s/发 ×(4-2)=12s)。把起点定在 PreArm,
+	// 量的才是状态机该负责的"检查+spin-up"那一段; 排队多久另打一条留痕, 不藏。
+	if (bGopsTestScript && To == fpvops::EPhase::PreArm && GopsLaunchStartT < 0.0 && bGopsWantsLaunch)
+	{
+		GopsLaunchStartT = GopsTestClock;
+		UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 t=%.2f 出击请求放行 (排队 %.2fs 后开始跑检查; 起飞耗时从此刻起算)"),
+			GopsTestClock, GopsLaunchStartT - GopsLaunchReqT);
+	}
+
+	// ③ 请求被挡时把原因打出来: 只在"原因变化"或"刚按下请求"时打一次, 不许每帧刷。
+	// 只在地面两相 (Grounded/PreArm) 报: SpinUp/Airborne 的掩码是 kSpinningUp/kAirborne (状态机说"地面指令
+	// 无效"), 那不是"你的请求被挡", 拿它当受阻原因打印会把操作手引去查一个不存在的问题。
+	const bool bGroundPhase = (To == fpvops::EPhase::Grounded || To == fpvops::EPhase::PreArm);
+	if (bGopsWantsLaunch && bGroundPhase && Mask != fpvops::kNone && Mask != GopsLoggedBlockMask)
+	{
+		GopsLoggedBlockMask = Mask;
+		Say(FString::Printf(TEXT("出击受阻: %s"), ANSI_TO_TCHAR(Reasons)));
+		UE_LOG(LogTemp, Warning, TEXT("[GOPS] %s t=%.2fs 出击请求被挡 (%s) 相位=%s 装置×%d 电量=%.0f%%"),
+			*GetName(), Sim.time, ANSI_TO_TCHAR(Reasons), ANSI_TO_TCHAR(GroundOps.PhaseName()),
+			GroundOps.Magazine(), Sim.BatteryFrac() * 100.0);
+	}
+
+	// ④ 按相位门控油门与解锁。
+	// 语义陷阱 (QuadSim.h:79-80): in.armed=false 的那一步会**顺手清掉 crashed 闭锁**, 而解锁条件是
+	// `in.armed && !crashed && in.throttle < 0.05`。⇒ spin-up 完成前**绝不能**提前喂 armed (提前喂 = 提前
+	// 离地, 时序全废); ⇒ 进了 Airborne 之后要每帧喂 true (QuadSim 每步都读 in.armed, 喂一帧停一帧等于上锁)。
+	if (To == fpvops::EPhase::Airborne)
+	{
+		if (!bGopsArmedThisSortie)
+		{
+			bGopsArmedThisSortie = true;
+			bGopsRtlReq = false;       // 新一趟飞行: 清掉上一趟可能残留的返航请求
+			bGopsWantsLaunch = false;  // 出击请求已被"离地"消费掉, 当场收杆: 否则落地装完弹会**自动再来一架**
+			bGopsArmLatchSeen = false; bGopsArmWaitLogged = false; GopsArmWaitS = 0.0;
+			GopsHandoverLeftS = 0.0;   // 交接窗口从"内核真锁上"那一刻起算, 不是从进 Airborne 起算 (见下面两步解锁)
+			bGopsHandoverLogged = false;
+			bGopsRtlLoopLogged = false;   // 新的一趟飞行: 返航闭环那条痕要能再打一次
+		}
+		In.armed = true;
+		// ★ 两步解锁 (这是"自检假通过"的正解): 上一版在进 Airborne 的**同一帧**既喂 in.armed=true 又把油门钉到
+		//   悬停值 0.62 —— 内核那一步因 throttle ≥ 0.05 不解锁, 下一步 in.armed 已经是 true 就走不到解锁那条
+		//   分支, 于是桨**永远不转**: 状态机时序全对、结论行"通过", 机体却一毫米没动 (无引擎台架复现:
+		//   解锁锁上=0 最大离地=0.00m, 而起飞/装填耗时照样"OK")。所以这里先只喂解锁、油门压 0, 等 Sim.armed
+		//   真变真 (下一帧可见), 下一步起才把油门推起来。
+		if (!bGopsArmLatchSeen)
+		{
+			In.throttle = 0.0;
+			KbThrottle = 0.f;
+			if (Sim.armed)
+			{
+				bGopsArmLatchSeen = true;
+				GopsArmLatchT = Sim.time;
+				GopsLaunchZM = Sim.pos.z;        // "离地高度"的零点定在解锁那一刻 (坪面起伏不影响读数)
+				GopsHandoverLeftS = GroundLaunchHandoverS;
+				UE_LOG(LogTemp, Warning, TEXT("[GOPS] %s t=%.2fs 解锁锁上 (内核要求油门<0.05 的那一步才能锁上, 下一步才推起转) "
+					"内核时刻=%.3fs 基准z=%.3fm → %.2fs 内钉油门 %.2f 防当场拍地, 到点交回杆量) 装置×%d 出击计=%d"),
+					*GetName(), Sim.time, GopsArmLatchT, GopsLaunchZM, GroundLaunchHandoverS, GroundLaunchHoverThr,
+					GroundOps.Magazine(), GroundOps.SortiesFlown());
+			}
+			else
+			{
+				// 喂了 armed 而内核仍未解锁: 本帧的物理还没跑, 所以**第一帧必然**看到 false ⇒ 给 0.5 s 宽限期才告警
+				GopsArmWaitS += Dt;
+				if (!bGopsArmWaitLogged && GopsArmWaitS > 0.5)
+				{
+					bGopsArmWaitLogged = true;
+					UE_LOG(LogTemp, Error, TEXT("[GOPS] %s t=%.2fs 等待内核解锁超时 %.2fs: 已喂 in.armed=true 而 Sim.armed 仍 false "
+						"(crashed 闭锁? in.throttle=%.2f crashed=%d) ⇒ 这一趟不可能真飞"),
+						*GetName(), Sim.time, GopsArmWaitS, In.throttle, Sim.crashed ? 1 : 0);
+				}
+			}
+		}
+		else
+		{
+			// 油门只在**交接窗口内**由状态机钉住 (防解锁那一帧掉地), 窗口一到立刻交回 KbThrottle: 真玩家必须
+			// 能马上推爬升/收油门俯冲, 一直钉着等于这个开关一开手感就废了。钉的同时顺手写 KbThrottle,
+			// 所以交回的那一帧油门不跳变。下降**不**在这一段发生: 返航由 Rtl 分支那条闭环负责 (唯一的一条)。
+			if (GopsHandoverLeftS > 0.0)
+			{
+				GopsHandoverLeftS -= Dt;
+				KbThrottle = float(GroundLaunchHoverThr);
+			}
+			else if (!bGopsHandoverLogged)
+			{
+				bGopsHandoverLogged = true;
+				UE_LOG(LogTemp, Warning, TEXT("[GOPS] %s t=%.2fs 油门交回杆量 (交接值 %.2f, 从现在起收油门就会下降) 装置×%d"),
+					*GetName(), Sim.time, KbThrottle, GroundOps.Magazine());
+			}
+			In.throttle = KbThrottle;
+		}
+		GopsSpinUpAudio = -1.0;
+	}
+	else if (To == fpvops::EPhase::Rtl)
+	{
+		// ③ 返航段: **保持解锁 + 一条下降闭环**。两代缺陷都在这条分支上:
+		//   · 更早的版本走 else 分支把 In.armed 压成 false ⇒ 返航途中直接断电, "着陆"就是自由落体;
+		//   · 上一版只在**非剧本**情况下钉一个固定前馈油门 (0.28 ≈ 实测悬停点), 剧本在场时没人更新杆量 ⇒
+		//     机体在 0.7 m 悬到看门狗叫 (冒烟实录: 相位=RTL 返航已请求=1 接地=0 z=0.70m v=0.00)。
+		// 根因是"Rtl→Landing 的迁移条件是 bLanded, 而 bLanded 要求真落地" —— 状态机故意不管制导 (它只认
+		// "已接地"), 所以**把飞机开下来是宿主的职责**, 这里就是那条唯一的下降权威 (不区分剧本/手动:
+		// 手动玩家在 Rtl 相同样交杆, 这与 PX4 的 RTL 语义一致)。水平制导仍缺 (内核是 acro, 没有位置环):
+		// 现在的 Rtl 是"原地缓降", 飞回坪属下一步。
+		In.armed = true;
+		const double ZDescent = GopsPadZM - GroundRtlTouchUnderM;
+		KbThrottle = HoverAssistThrottle(ZDescent);
+		In.throttle = KbThrottle;
+		if (!bGopsRtlLoopLogged)
+		{
+			bGopsRtlLoopLogged = true;
+			UE_LOG(LogTemp, Warning, TEXT("[GOPS] %s t=%.2fs 返航下降闭环接管 (目标 z=%.2fm = 坪面 %.2fm − 下压 %.2fm, "
+				"下沉速率≤%.1fm/s, 前馈油门=%.2f) 当前 z=%.2fm 垂速=%.2fm/s"),
+				*GetName(), Sim.time, ZDescent, GopsPadZM, GroundRtlTouchUnderM, GroundRtlDescentRate,
+				GroundRtlThrottle, Sim.pos.z, Sim.vel.z);
+		}
+		GopsSpinUpAudio = -1.0;
+	}
+	else if (To == fpvops::EPhase::Landing)
+	{
+		// 沉降段: 保持解锁、油门收 0, 让内核吃接触并跑完 landSettleS (状态机在 Rtl 里已经确认过 bLanded,
+		// 这一段不该再有推力, 也不该断电 —— 断电那一步会把 crashed 闭锁一起清掉, 见 QuadSim.h:79)。
+		In.armed = true;
+		KbThrottle = 0.f;
+		In.throttle = 0.0;
+		GopsSpinUpAudio = -1.0;
+	}
+	else
+	{
+		bGopsArmedThisSortie = false;
+		GopsHandoverLeftS = 0.0;
+		In.armed = false;      // 地面/预检/spin-up/回收一律不上锁解锁杆: spin-up 的"解锁"是状态机内部状态
+		In.throttle = 0.0;
+		KbThrottle = 0.f;      // 顺手把键盘油门归零: 否则 R 键会看到"油门未归零, 无法解锁"这种与状态机无关的废话
+		if (fpv::Len(Sim.vel) < 0.3) GopsPadZM = Sim.pos.z;   // 停稳时刷新坪面基准 (bLanded 相对它判)
+		GopsSpinUpAudio = (To == fpvops::EPhase::SpinUp) ? GroundOps.PhaseProgress() : -1.0;   // 只给音量用的进度
+	}
+	if (To != fpvops::EPhase::Grounded && To != fpvops::EPhase::PreArm) GopsLoggedBlockMask = 0xFFFFFFFFu;
+
+	// ⑤ 剧本 FPV_TEST_GROUND_OPS: t=1.0 请求出击 → 等 Airborne → 离地 GroundScriptHoverWaitS 请求返航 (下降交给
+	// Rtl 那条闭环) → 落地自动装填 → 结论行
+	if (bGopsTestScript && !bGopsScriptDone && !bGopsTestTimeout && GopsTestClock > GroundOpsTestWatchdogS)
+	{
+		bGopsTestTimeout = true;
+		UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 超时 %.2fs > %.0fs 仍未跑完 (相位=%s) → 打失败结论行"),
+			GopsTestClock, GroundOpsTestWatchdogS, ANSI_TO_TCHAR(GroundOps.PhaseName()));
+	}
+	if (bGopsTestScript) ObserveGroundOpsScript(To);
+}
+
+/** 全工程**唯一**的一条高度/下沉闭环: 前馈 (吊住重量) + 串级 PD (外环位置→期望垂速, 内环垂速→期望加速度),
+ *  输出油门。前馈 = GroundRtlThrottle (实测静态悬停点 0.281, 待正式标定); 外环按 GroundRtlDescentRate 夹住
+ *  期望垂速 (没这个夹, 目标在下方时 PD 会把油门一路压到 0, 落地就成了砸)。
+ *  油门↔加速度的换算只用内核自己的常数 (QuadSim.h: 单电机推力 = maxThrust·w², w = idle + (1-idle)·油门):
+ *    a(U) = 4·maxThrust·w²/m − g ⇒ da/dU = 8·maxThrust·w·(1−idle)/m, 悬停处 w = √(mg/(4·maxThrust))
+ *  ⇒ ΔU = a_cmd/(da/dU)。忽略电压跌落 ⇒ 实测灵敏度约为该值的 0.7 倍 (只让收敛慢一点, 不改符号与稳态),
+ *  因此不必再引入一个需要手调的"力臂增益"。
+ *  ⚠️ 调用点只准有两处 (剧本爬升段 / Rtl 返航下降)。别处再写一份下降律就是第二份真相。 */
+float AFpvQuadPawn::HoverAssistThrottle(double ZTarget) const
+{
+	// 外环: 高度误差 → 期望垂速 (双向夹在 ±GroundRtlDescentRate 内)
+	const double Rate = FMath::Clamp(GroundRtlDescentRate, 0.1, 5.0);
+	const double VzDes = FMath::Clamp(GroundHoverAltKp * (ZTarget - Sim.pos.z), -Rate, Rate);
+	// 内环: 垂速误差 → 期望垂向加速度
+	const double Acc = GroundHoverVelKd * (VzDes - Sim.vel.z);
+	// 期望加速度 → 油门增量 (内核常数现算, 不写死)
+	const double M = FMath::Max(1e-6, Sim.P.mass);
+	const double Thr = FMath::Max(1e-6, Sim.P.maxThrust);
+	const double W = FMath::Sqrt(FMath::Max(1e-9, M * 9.81 / (4.0 * Thr)));
+	const double DAcc = 8.0 * Thr * W * (1.0 - Sim.P.idle) / M;   // (m/s²) 每单位油门
+	return float(FMath::Clamp(GroundRtlThrottle + Acc / FMath::Max(1e-6, DAcc), 0.0, 1.0));
+}
+
+/** 剧本期间的帧长统计: 中位取排序后的中间项 (奇偶样本数都落在真实帧上, 不做插值)。 */
+void AFpvQuadPawn::GopsDtStats(double& OutMin, double& OutMed, double& OutMax, int32& OutFrames) const
+{
+	OutMin = OutMed = OutMax = 0.0;
+	OutFrames = GopsTestDtSamples.Num();
+	if (OutFrames <= 0) return;
+	TArray<float> S = GopsTestDtSamples;
+	S.Sort();
+	OutMin = S[0];
+	OutMax = S[OutFrames - 1];
+	OutMed = S[OutFrames / 2];
+}
+
+/** 自检结论行。**通过/失败都走这一个函数** (格式只有一份, 冒烟的 grep 不会因为某条分支少字段而漏判)。
+ *  末尾的 dt 统计是给冒烟的"慢帧 vs 错时序"判据: 偏差的理论上界只有一帧, 而离屏冒烟不锁帧率, 一帧长到
+ *  0.163 s 时能伪装成同样量级的时序偏差 —— 有了 min/med/max 就能看出超差是帧慢还是时序错。 */
+void AFpvQuadPawn::LogGopsVerdict(bool bPass)
+{
+	double DMin = 0.0, DMed = 0.0, DMax = 0.0;
+	int32 Frames = 0;
+	GopsDtStats(DMin, DMed, DMax, Frames);
+	UE_LOG(LogTemp, Warning, TEXT("[GOPS] 自检 %s sortie=%d 起飞耗时=%.2fs 期望=%.2fs 装填耗时=%.2fs 期望=%.2fs "
+		"failsafe=%d 阻塞原因见过=%s dt实测min/med/max=%.4f/%.4f/%.4f 帧数=%d "
+		"解锁锁上=%d 最大离地=%.2f m 接地速度=%.1f m/s 内核crashed=%d"),
+		bPass ? TEXT("通过") : TEXT("失败"), GroundOps.SortiesFlown(), GopsSortieGotS, GopsLaunchExpectS,
+		GopsRearmGotS, GopsRearmExpectS, GroundOps.FailsafeCount(),
+		GopsSeenBlocks.Len() ? *GopsSeenBlocks : TEXT("无"), DMin, DMed, DMax, Frames,
+		bGopsArmLatchSeen ? 1 : 0, GopsMaxClimbM, GopsTouchdownImpact, bGopsCrashedEver ? 1 : 0);
+}
+
+/**
+ * FPV_TEST_GROUND_OPS=1 剧本的**收数**半边 (举请求在 TickGroundOps 的 ⓪ 段, 必须早于 Step, 否则请求会晚一步
+ * 生效, 实测耗时里凭空多出一整帧)。剧本: t=1.0 请求出击 → 等 Airborne → 离地 3 s 请求返航 → 落地后自动装填
+ * 到容量 → 打一条可 grep 的结论行。
+ *
+ * 期望值全部由**旋钮现算** (起飞 = spin_up×方式增益 + 预检; 装填 = 每发秒数 × (容量 - 进场弹数)), 本文件
+ * 不写任何"看起来像答案"的常数。实测与期望都走 GopsTestClock 这同一把尺 (与状态机同一个 Dt), 所以偏差里
+ * 只剩"步进量化"一项: 状态机跨相位会把余量带到下一相位, 因此误差上界是 1 帧 (30fps ⇒ 0.033s)。容差默认
+ * 0.3 s 是按**最坏工况**给的 (离屏冒烟不锁帧率, 实测 Dt 可达 0.163 s); 结论行附带 dt 的 min/med/max,
+ * 帧长正常时超差就是时序真错了, 不必再猜。
+ */
+void AFpvQuadPawn::ObserveGroundOpsScript(fpvops::EPhase To)
+{
+	if (bGopsScriptDone) return;
+	const double t = GopsTestClock;
+
+	// 看门狗: 剧本没跑完就必须打一条**失败**结论行, 不能留"没有这一行"给冒烟去猜 (缺行到底是没跑起来
+	// 还是卡在哪个相位, 只有打出来才知道)。默认旋钮 (开局满挂) 全程约 13.5 s: 1 起步 + 1.6 起飞 + 3 悬停
+	// + ~2.5 下降 + 0.2 沉降 + 6 装填一发; 冷装填开局 (initial=0) 会再加约 24 s, 90 s 的闸仍然够。
+	if (bGopsTestTimeout)
+	{
+		bGopsScriptDone = true;
+		LogGopsVerdict(false);
+		UE_LOG(LogTemp, Warning, TEXT("[GOPS] 自检失败原因=剧本超时 (%.0fs 未跑完) 剧本时钟=%.2fs 相位=%s 弹=%d/%d "
+			"起飞段已收数=%d 装填段已收数=%d 返航已请求=%d 电量=%.0f%% 接地=%d 坠机=%d 位置z=%.2fm 速度=%.2fm/s"),
+			GroundOpsTestWatchdogS, t, ANSI_TO_TCHAR(GroundOps.PhaseName()), GroundOps.Magazine(), GroundMagazineSize,
+			bGopsSortieTaken ? 1 : 0, bGopsRearmTaken ? 1 : 0, bGopsRtlAsked ? 1 : 0, Sim.BatteryFrac() * 100.0,
+			(Sim.pos.z < 0.5 && fpv::Len(Sim.vel) < 0.3) ? 1 : 0, Sim.crashed ? 1 : 0, Sim.pos.z, fpv::Len(Sim.vel));
+		return;
+	}
+
+	if (!bGopsSortieTaken)
+	{
+		if (To == fpvops::EPhase::Airborne && GopsLaunchStartT >= 0.0)
+		{
+			GopsSortieGotS = t - GopsLaunchStartT;
+			GopsSortieErrS = GopsSortieGotS - GopsLaunchExpectS;
+			bGopsSortieOk = FMath::Abs(GopsSortieErrS) <= GroundOpsTestTolS;
+			bGopsSortieTaken = true;
+			GopsTakeoffT = t;
+			UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 起飞段 %s: 实测 %.3fs 期望 %.3fs (spin_up %.2f×增益%.2f + 预检%.2f) 偏差 %+.3fs 排队 %.2fs"),
+				bGopsSortieOk ? TEXT("OK") : TEXT("超差"), GopsSortieGotS, GopsLaunchExpectS,
+				GroundSpinUpS, GopsSpinUpGain, GroundPreflightS, GopsSortieErrS, GopsLaunchStartT - GopsLaunchReqT);
+		}
+		return;
+	}
+
+	// 离地 GroundScriptHoverWaitS → 请求返航 (只请求一次)。**剧本到此为止**: 下降权威在 Rtl 分支那条闭环上
+	// (状态机认 bLanded, 宿主要负责把飞机开下来), 剧本不再自己写下降杆 —— 两处下降律必然对不上。
+	if (To == fpvops::EPhase::Airborne && !bGopsRtlAsked && t - GopsTakeoffT >= GroundScriptHoverWaitS)
+	{
+		bGopsRtlAsked = true;
+		bGopsRtlReq = true;
+		GopsLoggedBlockMask = 0xFFFFFFFFu;
+		UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 t=%.2f 离地 %.2fs → 请求返航 (之后由 Rtl 相的下降闭环接手, "
+			"剧本不再碰杆)"), t, t - GopsTakeoffT);
+		return;
+	}
+
+	if (To == fpvops::EPhase::Rearming)
+	{
+		bGopsRtlReq = false;       // 返航段已了结, 别让它把这趟装填又拽回 RTL
+		// 出击请求**只在"本趟已经飞过了"时才收杆**: 这一段装的若是落地后的补充弹, 收杆是对的 (否则装完弹会
+		// 自动再来一架)。但若请求还**排着队** (空弹出击被 kNoWarhead 拦住 → 先装填), 这里一清就把操作手
+		// 那一下按掉了 —— 装完弹谁也不会再按一次, 机体永远躺回 Grounded。所以只有收过数 (bGopsSortieTaken)
+		// 才清; 没收过数就留着, 装完弹 StepGrounded 会立刻吃它。
+		if (bGopsSortieTaken) bGopsWantsLaunch = false;
+		if (GopsRearmT0 < 0.0)
+		{
+			GopsRearmT0 = t;
+			// 进场弹数只读一次 (装填期间弹药权威值不动, 但外部超充会让状态机自己缩短剩余时长, 那种工况不在本剧本内)
+			GopsRearmExpectS = GroundRearmSecPerRnd * FMath::Max(0, GroundMagazineSize - GroundOps.Magazine());
+			UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 装填段起 t=%.2f: 装置×%d → ×%d, 期望 %.2fs (%.2fs/发)"),
+				t, GroundOps.Magazine(), GroundMagazineSize, GopsRearmExpectS, GroundRearmSecPerRnd);
+		}
+		return;
+	}
+	if (GopsRearmT0 < 0.0) return;   // 还没开始装填
+
+	// 装填段结束 (Rearming → 别的相位)
+	GopsRearmGotS = t - GopsRearmT0;
+	GopsRearmErrS = GopsRearmGotS - GopsRearmExpectS;
+	bGopsRearmOk = FMath::Abs(GopsRearmErrS) <= GroundOpsTestTolS;
+	bGopsRearmTaken = true;
+	bGopsScriptDone = true;
+
+	// 计数核对: 1 架次 / 补上的发数 = 容量 - 起飞前已挂(初始) + 1(起飞扣掉的那一发) / 不许有低电 failsafe
+	const int32 Sorties = GroundOps.SortiesFlown();
+	const int32 Reloaded = GroundOps.RoundsReloaded();
+	const int32 WantReloaded = GroundMagazineSize - (GroundMagazineInitial - 1);
+	const int32 Failsafe = GroundOps.FailsafeCount();
+	const int32 Mag = GroundOps.Magazine();
+	const bool bCountsOk = (Sorties == 1) && (Mag == GroundMagazineSize) && (Reloaded == WantReloaded) && (Failsafe == 0);
+	// "真飞"硬判据 (与耗时对不对**无关**): 内核没解锁 / 没离到最小高度 / 这一趟撞过 ⇒ 一律判失败。
+	// 这三条就是"自检假通过"的反证工具: 上一版时序全对而桨从未转, 只有问物理内核才抓得住。
+	const bool bFlyOk = bGopsArmLatchSeen && (GopsMaxClimbM >= GroundOpsTestMinClimbM) && !bGopsCrashedEver;
+	const bool bPass = bGopsSortieOk && bGopsRearmOk && bCountsOk && bFlyOk;
+
+	UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 装填段 %s: 实测 %.3fs 期望 %.3fs 偏差 %+.3fs"),
+		bGopsRearmOk ? TEXT("OK") : TEXT("超差"), GopsRearmGotS, GopsRearmExpectS, GopsRearmErrS);
+	// 结论行 (冒烟判据): 逐字格式见 LogGopsVerdict, 改那里等于改判据 (通过/失败同一个函数, 格式只有一份)
+	LogGopsVerdict(bPass);
+	if (!bPass)
+		UE_LOG(LogTemp, Warning, TEXT("[GOPS] 自检失败明细: 起飞偏差 %+.3fs / 装填偏差 %+.3fs (容差 %.2fs) "
+			"装置=%d/%d 装填发数=%d(期望%d) 架次=%d(期望1) 低电阈值=%.0f%% 电量=%.0f%% 相位=%s 无限电池=%d "
+			"解锁锁上=%d 最大离地=%.2fm(要求>=%.2fm) 接地速度=%.1fm/s 内核crashed=%d"),
+			GopsSortieErrS, GopsRearmErrS, GroundOpsTestTolS, Mag, GroundMagazineSize, Reloaded, WantReloaded,
+			Sorties, GroundRtlBatteryFrac * 100.0, Sim.BatteryFrac() * 100.0,
+			ANSI_TO_TCHAR(GroundOps.PhaseName()), Sim.P.infiniteBattery ? 1 : 0,
+			bGopsArmLatchSeen ? 1 : 0, GopsMaxClimbM, GroundOpsTestMinClimbM, GopsTouchdownImpact, bGopsCrashedEver ? 1 : 0);
+}
+
 // ------------------------------------------------------------------------------------------------ 飞行
 
 void AFpvQuadPawn::Tick(float DeltaSeconds)
@@ -817,6 +1498,9 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 	}
 
 	UpdateInputs(Dt);
+	// 地面出击循环: 必须在 UpdateInputs **之后** (它要在玩家杆量写完之后才有权覆盖 In)、物理循环**之前**
+	// (覆盖结果得被本帧的物理步吃到 —— QuadSim 每步都读 in.armed/in.throttle)。免疫名单的机体在此直接返回。
+	TickGroundOps(Dt);
 	// physics at a fixed rate; one broad-phase overlap per frame decides whether the contact traces are needed
 	const double T0 = FPlatformTime::Seconds();
 	FUeWorld W; W.World = GetWorld(); W.Params = FCollisionQueryParams(SCENE_QUERY_STAT(FpvQuadPawn), true, this);
@@ -925,6 +1609,13 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 	}
 	if (!Sim.crashed) bCrashReported = false;   // 复位/上锁清除 crashed 后允许下一次广播
 	if (Sim.armed) FlightTime += Dt;
+	// 地面循环 spin-up 相的耗电: 内核的电池模型只在 armed 时按油门放电, 而 spin-up 期间桨已经在转
+	// (音量都在转), 电量却纹丝不动 —— 那就是"看不见的白嫖": 预检低电拦住半小时, 地面 spin-up 反而一度不扣。
+	// 这里按电流口径补一笔 (mah += A×h), 功率随转速近似成立 (桨的功率≈转速三次方, 转速随进度线性爬到出击值)。
+	// **旋钮 GroundSpinUpCurrentA 默认 0 = 本行不产生任何扣减**: 那个安数是拍的近似值, 内核没有"桨功率×转速"
+	// 曲线可取证, 按本仓"不留未验证数字"的规矩先留在 0, 标定后才给非零值。免疫名单机体 GopsSpinUpAudio 恒 -1。
+	if (GopsSpinUpAudio >= 0.0 && !Sim.P.infiniteBattery)
+		Sim.mahUsed += GroundSpinUpCurrentA * Dt / 3600.0 * GopsSpinUpAudio * GopsSpinUpAudio * GopsSpinUpAudio;
 	if (Sim.pos.z < FromUe(StartCm).z - 200.0) ResetToStart();   // fell out of the world
 	UpdateProps(Dt);
 	// B3: 把现成油门量喂给部件驱动 (未解锁=0, 旋翼按 rpm_visual 降转; 默认无绑定时该调用零成本)
@@ -932,7 +1623,11 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 	// P5-c: 旋翼音 — 解锁=怠速也响, 油门推高音量/音高; 上锁淡出停 (2.5/s)
 	{
 		const float Thr = Sim.armed ? float(In.throttle) : 0.f;
-		const float Target = Sim.armed ? FMath::Lerp(0.15f, 1.0f, Thr) : 0.f;
+		float Target = Sim.armed ? FMath::Lerp(0.15f, 1.0f, Thr) : 0.f;
+		// 地面循环 spin-up 相: In.armed 仍是 false (语义陷阱: 提前喂 armed 就提前离地, 见 TickGroundOps ④),
+		// 但玩家该听见"桨在转起来" —— 用状态机的 PhaseProgress() 覆盖**音量目标** (只碰音量, 不碰
+		// armed/throttle/音高: 机体这一刻确实还没产生推力)。-1 = 不在 spin-up, 走原来的解锁判据。
+		if (GopsSpinUpAudio >= 0.0) Target = FMath::Lerp(0.15f, 1.0f, float(GopsSpinUpAudio));
 		RotorVol = FMath::FInterpTo(RotorVol, Target, Dt, Sim.armed ? 6.f : 2.5f);
 		if (RotorAudio && RotorAudio->GetSound())
 		{

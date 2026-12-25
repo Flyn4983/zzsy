@@ -19,6 +19,7 @@
 #include "GameFramework/Pawn.h"
 #include "QuadSim.h"
 #include "FpvDamageTypes.h"   // P4§0: 伤害接口下沉到本插件, QuadPawn 实现 IFpvDamageable
+#include "FpvGroundOps.h"     // 地面出击循环 (纯 C++ 状态机, 零 UE 依赖): UE 侧只做"喂输入+读状态+显示+扣资源"的薄壳
 #include "FpvQuadPawn.generated.h"
 
 class UCameraComponent;
@@ -34,6 +35,23 @@ class AFpvFlightField;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnQuadCrashed, AFpvQuadPawn*, Quad, float, ImpactSpeedMps);
 /** P4§1: 机体被击毁事件 (高炮/爆炸打死): 库存经济 [ECON] 监听扣库存 */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnQuadDestroyed, AFpvQuadPawn*, Quad);
+
+/**
+ * 出击方式 (细节面板下拉可选): 只影响地面循环 spin-up 的时长 (查 fpvops::Params::spinUpGainPerMethod),
+ * **不引入第二套时序**。语义借鉴 PX4 的起飞模式与 Arma/DCS 的发射方式; 枚举顺序与 fpvops::ELaunchMethod
+ * 逐位对齐 (ConvertLaunchMethod 是唯一映射点) —— 状态机侧按整型落盘回放, 错位会让旧录像串位。
+ * 声明在本头 (而非 FpvGroundOps.h) 是因为 UHT 要求 UENUM 必须落在带 .generated.h 的头里,
+ * 而那个头归另一个会话所有、必须保持零 UE 依赖。
+ */
+UENUM(BlueprintType)
+enum class EFpvLaunchMethod : uint8
+{
+	Pad         UMETA(DisplayName = "机坪垂直起飞"),
+	GroundRoll  UMETA(DisplayName = "地面滑跑"),
+	Catapult    UMETA(DisplayName = "弹射"),
+	HandLaunch  UMETA(DisplayName = "手抛"),
+	NetRecovery UMETA(DisplayName = "网捕回收")
+};
 
 UCLASS()
 class FPVFLIGHT_API AFpvQuadPawn : public APawn, public IFpvDamageable
@@ -78,6 +96,106 @@ public:
 	bool bInvertMousePitch = false;   // 若运行时感觉俯仰反向, 打开这个
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Input")
 	bool bInvertMouseYaw = false;
+
+	// ---- 地面出击循环 (预检→旋翼 spin-up→起飞→返航→着陆→装弹/换弹) 调参区
+	// 时序逻辑**全部**在纯 C++ 状态机 fpvops::GroundOps (Plugins/FPVFlight/Source/FPVFlight/FpvGroundOps.h),
+	// 本 pawn 只做薄壳: 喂输入 + 读状态 + 显示 + (将来)扣资源。参数语义借鉴 PX4/QGroundControl 的
+	// pre-arm→arm→takeoff→RTL 骨架 (Apache-2.0, 只借语义) 与 Arma 3 / DCS 的发射装置 magazine 抽象
+	// (专有, 仅观察"按发计再补给耗时/地勤走开即暂停"的行为), 本文件与那个头都是净室自写, 零拷贝。
+	// 任何一项都能从命令行/环境变量覆盖 (见 BeginPlay 的 FPV_GROUND_OPS / -FpvSpinUpS= / -FpvRearmS= / -FpvMagSize=),
+	// 没有任何数值写死在调用点上。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps")
+	bool bGroundOpsEnabled = true;   // 总开关; 环境变量 FPV_GROUND_OPS=0 可整体关掉 (回到"按 R 直接解锁"的旧手感)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (DisplayName = "出击方式"))
+	EFpvLaunchMethod LaunchMethod = EFpvLaunchMethod::Pad;   // 只改 spin-up 增益, 不改时序结构
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.05", ClampMax = "10.0", Units = "Seconds"))
+	double GroundSpinUpS = 1.2;          // 旋翼怠速→出击转速的基准时长 (× 出击方式增益)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.05", ClampMax = "10.0", Units = "Seconds"))
+	double GroundPreflightS = 0.4;       // pre-arm 检查耗时 (PX4 语义: 检查不是瞬时的; 状态机不许"0=瞬放行")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.5", ClampMax = "120.0", Units = "Seconds"))
+	double GroundRearmSecPerRnd = 6.0;   // 每发装填耗时 (Arma/DCS 的 magazine 再补给抽象)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.02", ClampMax = "0.95"))
+	double GroundRtlBatteryFrac = 0.25;  // 低电返航阈值: 低于它 pre-arm 拦住 / 空中触发 failsafe RTL
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "1", ClampMax = "64"))
+	int32 GroundMagazineSize = 4;        // **发射装置**弹舱容量 (Arma/DCS 的 magazine): 这台装置能挂几发
+	// -1 = **满挂 (跟容量走)**: 默认开局就挂满, 第一架次的响应是正常手感。
+	// 取"实际容量"而不是在这里再抄一个 4, 是因为容量可被 -FpvMagSize= 改 (抄了就会一边 8 一边 4)。
+	// 要试 **冷装填开局** (出厂 0/2 发, 先装填才能出击) 就把这个旋钮调下来 —— 那是**可扫的实验维度**, 不是默认。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "-1", ClampMax = "64", DisplayName = "开局挂发数(-1=满挂)"))
+	int32 GroundMagazineInitial = -1;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "50.0", ClampMax = "5000.0", Units = "Centimeters"))
+	double GroundPadRadiusCm = 400.0;    // "在发射坪"判据的半径 (到部署点的水平距离); 见 .cpp bOnPad 的占位说明
+	// 悬停油门的**来源** (不是拍的): 无引擎台架 /tmp/opencode/gops_phys_sim.cpp 里把默认机体 (0.65 kg / 6S / 5in,
+	// QuadSim.h 的 QuadParams) 解锁后钉住油门 1 s 量垂向加速度, 0.276→−0.214 m/s², 0.282→+0.060 m/s² ⇒
+	// 垂速过零内插 **0.281**。这里取 0.30 (略高于悬停点) 是为了交接窗口一定离坪, 不至于在坪面原地磨。
+	// ⚠️ 旧默认 0.62 = 悬停点的 2.2 倍, 窗口内会把机体顶到二十几米 (台架实测 24.3 m), 已纠正。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.05", ClampMax = "1.0"))
+	double GroundLaunchHoverThr = 0.30;  // 进入 Airborne 后交接窗口内钉住的悬停油门 (之后交回玩家杆量)
+	// 返航下降闭环的**前馈基准油门** (⚠️ 不再是"Rtl 相的油门", 那层意思已交给 HoverAssistThrottle 的闭环,
+	// 旧注释容易误读)。0.28 取自上面同一批实测 (静态悬停点 0.281): 闭环只负责"修正量", 前馈负责"吊住重量",
+	// 所以 PD 收敛慢的时候机体也是停在悬停推力附近, 不会先掉一头。属**待正式标定**值 (电量下降/挂载变化后
+	// 悬停点会往高漂, 前馈偏低就会变成缓降, 偏高就会变成缓升)。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.0", ClampMax = "1.0", DisplayName = "返航前馈油门"))
+	double GroundRtlThrottle = 0.28;
+	// 期望**下沉速率**上限 (m/s): 闭环的外环把"高度误差"换成"期望垂速", 再按这个值夹住。为什么必须有这个夹:
+	// 目标在机体下方很远时, 纯 PD 会把油门一路压到 0, 终端下沉速度只剩阻尼与阻力撑着 ⇒ 落地那一下就成了"砸"
+	// (本仓内核 crashSpeed = 11 m/s, 但从 20 m 自由落体就能到 20 m/s)。1.0 m/s 是"看得清、拍不死"的地勤手感。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.1", ClampMax = "5.0", DisplayName = "返航下沉速率(m/s)"))
+	double GroundRtlDescentRate = 1.0;
+	// Rtl 闭环的垂向目标 = 坪面 − 这个量: 目标正好压在坪面上时, 闭环在"误差→0"的方向上是渐近的, 机体可能
+	// 悬在最后十几厘米不动, bLanded (贴地 <0.5 m 且 |v| <0.3 m/s) 迟迟不成立。往下压一点点让它真坐到地上,
+	// 内核的地面接触负责接住。0.05 m 远小于 bLanded 的 0.5 m 门槛, 不会把"还没落地"误判成"已落地"。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.0", ClampMax = "1.0", Units = "Meters", DisplayName = "返航触地下压量(m)"))
+	double GroundRtlTouchUnderM = 0.05;
+	// 交接窗口: 进 Airborne 后钉住油门的时长。为什么要钉而不是直接交回: 内核给的是"油门 0 = 自由落体",
+	// 离地那一帧若立刻交回杆量, 没人按住 W 的机体 (以及无人冒烟) 会当场拍地。0.5 s 足够爬过地面效应带,
+	// 到点就交回 KbThrottle —— 交接帧已把 KbThrottle 写成悬停值, 所以交回不会跳变。真玩家在这 0.5 s 后
+	// 立刻能推爬升/收油门俯冲, 不必等状态机放行。0 = 完全交回, 只在交接那一帧给一次悬停值。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.0", ClampMax = "10.0", Units = "Seconds", DisplayName = "油门交接窗口"))
+	double GroundLaunchHandoverS = 0.5;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps")
+	bool GroundAutoRearm = true;         // 回到机坪且弹舱未满时自动请地勤装填 (关掉则得手动, 本轮无手动键)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.02", ClampMax = "5.0", Units = "Seconds", DisplayName = "自检容差(仅剧本)"))
+	double GroundOpsTestTolS = 0.3;      // FPV_TEST_GROUND_OPS 判"通过/失败"的耗时容差。默认给到 0.3 s 的理由: 状态机跨相位带余量 ⇒ 偏差上界只有一帧, 但离屏冒烟不锁帧率, Dt 不截断时实测约 0.163 s, 0.2 s 只剩 0.037 s 余量 (慢帧会伪装成时序错)。结论行同时附 dt 实测 min/med/max, 让冒烟能分辨"慢帧"与"错时序"。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.0", ClampMax = "300.0", DisplayName = "Spin-up 电流(安)"))
+	double GroundSpinUpCurrentA = 0.0;   // **待标定, 默认 0 = 不计入耗电** (本仓铁律: 不留未验证的数字进模型)。背景: 内核电池模型只认 armed+油门, spin-up 这段原本一度不扣, 薄壳可按此电流补扣 (功率≈转速³ 逐步爬); 真值应从内核"桨功率×转速曲线"取, 标定前别给非零默认。
+	// 超时闸: 修好 RTL 下降闭环后, 剧本整段 nominal 约 15~20 s (预检 0.4 + spin_up 1.2×增益 + 爬升 + 悬停 3 s
+	// + 返航下降 2~3 m ÷ 1 m/s + 沉降 0.2 + 装填 4×6=24 ⇒ 约 30 s 含装填)。**90 s 是有意的余量, 别为了让它
+	// 过而调小, 也别嫌它慢就调大**: 它的用途是"卡死也必须在有限时间内给一条失败结论行" (缺行 ≠ 没跑)。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "5.0", ClampMax = "600.0", Units = "Seconds", DisplayName = "剧本看门狗(仅自检)"))
+	double GroundOpsTestWatchdogS = 90.0;  // FPV_TEST_GROUND_OPS 跑不完时的超时闸: 到点打一条失败结论行 (缺行 ≠ 没跑, 要能分辨卡在哪一相)
+	// ↓ 自检要判"**真解锁真离坪**", 不能只判状态机自己的定时器 (上一版的"自检假通过"就是这么来的: 内核
+	// QuadSim.h:80 要求解锁那一步 `油门 < 0.05`, 而旧代码进 Airborne 同帧喂 armed=true + 油门 0.62 ⇒ 桨从未转,
+	// 机体没动过一毫米, 结论行照样"通过")。所以下面三个数是把"真飞"变成可判数字的量具。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.1", ClampMax = "50.0", Units = "Meters", DisplayName = "自检最小离地(m)"))
+	double GroundOpsTestMinClimbM = 1.0;   // 解锁后最大离地高度低于它就判自检失败 (与耗时对不对无关: 时序对而物理没动 = 假通过)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.0", ClampMax = "50.0", Units = "Meters", DisplayName = "剧本爬升高度(m)"))
+	double GroundScriptClimbM = 2.0;       // 剧本目标离地高度 (先爬这一截, 再悬停 GroundScriptHoverWaitS 后请返航)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.5", ClampMax = "60.0", Units = "Seconds", DisplayName = "剧本悬停时长(s)"))
+	double GroundScriptHoverWaitS = 3.0;   // 离地后悬停多久请求返航 (这段同时给"空中态阻塞位"取证时间)
+	// ↓ 下面两个增益是 HoverAssistThrottle 那条**唯一**闭环的环增益 (剧本的爬升段与 Rtl 的下降段共用它,
+	// 全工程不留第二份下降律)。外环: 高度误差 × Kp → 期望垂速 (再按 GroundRtlDescentRate 夹);
+	// 内环: 垂速误差 × Kd → 期望垂向加速度, 再按内核常数换成油门增量。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.0", ClampMax = "20.0", DisplayName = "高度环Kp(期望垂速/m)"))
+	double GroundHoverAltKp = 1.5;         // (m/s) 期望垂速 / m 高度误差
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.0", ClampMax = "20.0", DisplayName = "垂速环Kd(m/s² 每 m/s)"))
+	double GroundHoverVelKd = 2.5;         // (m/s²) 期望加速度 / (m/s) 垂速误差
+
+	/** 试验场夹具免疫名单 (七条, 判据按 flag 走; 每条的依据见 .cpp 里的注释)。
+	 *  ⚠️ 这些 flag 的**赋值时机比 BeginPlay 晚** (命令行在 BeginPlay:344-346、FPV_TEST_TREECRASH 在 Tick:1302、
+	 *  SetScriptedCourse/SetTestPin/SetAutoEngage 在 GameMode/Subsystem 那侧), 所以"某一时刻是否免疫"只能现问,
+	 *  不能在 BeginPlay 缓存。名单成员集合不许改 (改了会破坏既有冒烟基线)。 */
+	bool GroundOpsImmune() const;
+	/** [GOPS] 留痕的门: 语义是"这台机器真的在跑地面循环"。不含 bWaitingForField —— 冻结-放行的机体只是
+	 *  晚几帧开始跑, 它启用的事实仍然成立; 把它算进门里会让战场图首架机永远漏打"启用"。 */
+	bool GroundOpsLogGate() const { return bGroundOpsEnabled && !GroundOpsImmune(); }
+	// 地面循环是否对本机生效 (= 启用 && 已放行 && 不免疫)。bWaitingForField 这条的来历: 场地/部署点还没给时
+	// 战场图首架机走"冻结-放行"(GameMode ScanQuads → ReleaseToStart), 冻结期不推进相位、不占油门。
+	bool bGroundOpsActive() const { return bGroundOpsEnabled && !bWaitingForField && !GroundOpsImmune(); }
+	/** HUD 用: 返回本机地面循环状态机 (未启用 / 冻结期返回 nullptr, HUD 据此整行不画) */
+	const fpvops::GroundOps* GetGroundOps() const { return bGroundOpsActive() ? &GroundOps : nullptr; }
+	/** HUD 用: 剩余电量百分比 0..100 (内核只有 mahUsed, 分数在 QuadSim::BatteryFrac 里换算) */
+	float GetBatteryPercent() const { return float(FMath::Clamp(Sim.BatteryFrac(), 0.0, 1.0) * 100.0); }
 
 	// ---- 场地 (程序化训练场); GameMode 生成后调用 ApplyField(), 若本 Pawn 先生成则自行查找
 	UPROPERTY(BlueprintReadOnly, Category = "FPV|World") TObjectPtr<AFpvFlightField> Field;
@@ -224,6 +342,24 @@ private:
 	UStaticMeshComponent* Part(UStaticMesh* Mesh, const FVector& LocCm, const FRotator& Rot, const FVector& SizeCm, const FLinearColor& Color, float MeshSizeCm = 100.f);
 	AFpvFlightField* FindField() const;
 
+	// ---- 地面出击循环薄壳 (时序全在 fpvops::GroundOps; 这里只喂输入 / 读状态 / 留痕)
+	/** BeginPlay: 把细节面板旋钮 → fpvops::Params (含命令行覆盖), 重建状态机并挂上初始待发数 */
+	void InitGroundOps();
+	/** 每 Tick 一次 (喂物理之前): 推进状态机 + 按相位门控 In.armed/In.throttle + 一次性日志 + 剧本自检 */
+	void TickGroundOps(float Dt);
+	/** FPV_TEST_GROUND_OPS 剧本的收数半边 (举请求在 TickGroundOps 的 ⓪ 段, 必须早于 Step) */
+	void ObserveGroundOpsScript(fpvops::EPhase To);
+	/** 相位变化时打一条 [GOPS] (含进度/装置弹药/阻塞原因); 只在变化时调, 绝不每帧刷 */
+	void LogGopsPhase(double PhaseProgress, const char* Reasons);
+	/** 剧本期间的帧长统计 (min/中位/max + 帧数): 结论行靠它把"这帧太慢"与"时序真错了"分开 */
+	void GopsDtStats(double& OutMin, double& OutMed, double& OutMax, int32& OutFrames) const;
+	/** 自检结论行。**通过/失败都走这一个函数** —— 格式只有一份, 冒烟的 grep 才不会因为哪条分支少个字段而漏判 */
+	void LogGopsVerdict(bool bPass);
+	/** 复位 (ResetToStart/FlipReset) 时重建状态机: 否则坠机后的 Recovery 终态会把机体永久钉死在"不许解锁" */
+	void ResetGroundOps(const TCHAR* Why);
+	/** 本机是否处在"到坪"状态 (占位判据: 到部署点水平距离 < GroundPadRadiusCm; 无部署点信息时按 true) */
+	bool IsOnPad() const;
+
 	UPROPERTY() TObjectPtr<USceneComponent> Root;
 	UPROPERTY() TObjectPtr<USceneComponent> Body;
 	// P5-c: 旋翼 loop 音 (程序化合成 CC0, /Game/Audio/S_Rotor_Loop; 解锁后按油门调音量/音高)
@@ -278,4 +414,66 @@ private:
 	bool   bScriptedCourse = false;
 	FVector CourseOriginCm = FVector::ZeroVector; FVector CourseVelCmS = FVector::ZeroVector;
 	float  CourseWeaveAmpCm = 0.f, CourseWeaveFreqHz = 0.f; double CourseClock = 0.0;
+
+	// ---- 地面出击循环状态机与其薄壳状态
+	// magazine 的**权威值就在这个类里** (离地瞬间扣一发, 装填完成加发), pawn 每 Tick 读它写回 Inputs 再喂 Step,
+	// 所以两侧不会打架。⚠️ 它与库存经济的 `fpv_kamikaze` **不是一个东西**: 这里是"发射架上已挂待发数",
+	// 那里是"仓库总量"。两者的接线 (出击扣 stock / 装填从 stock 取货) 由 GameMode/经济侧下一步做, 本轮
+	// pawn 侧完全不碰经济接口 (AddStock/TryConsume 会在 HandleEconomyChanged 里同步广播触发自动出击)。
+	fpvops::GroundOps GroundOps;
+	bool bGopsWantsLaunch = false;      // 操作员"请求出击" (R 键 / 剧本), 喂 Inputs::bArmRequest
+	bool bGopsRtlReq = false;           // 操作员"请求返航", 喂 Inputs::bRtlRequest
+	bool bGopsArmedThisSortie = false;  // 本趟是否已把 In.armed 交回玩家杆量 (进 Airborne 才置真, 复位/落地清零)
+	int32 GopsLoggedPhase = -1;         // 已打过 [GOPS] 相位的编码 (相位变才打, 绝不每帧刷)
+	uint32 GopsLoggedBlockMask = 0xFFFFFFFFu;   // 已打过原因的阻塞掩码 (请求被挡时同一原因只打一次)
+	double GopsSpinUpGain = 1.0;        // 出击方式的 spin-up 增益 (取自 Params 的增益表, 不在这里另抄一份)
+	double GopsSpinUpAudio = -1.0;      // ≥0: 旋翼音量 Target 的覆盖值 (spin-up 的"听觉进度"; 只碰音量)
+	double GopsLaunchReqT = -1.0;       // 请求出击的仿真时刻 (自检算"排队多久"用)
+	double GopsLaunchStartT = -1.0;     // 请求真正被消费的仿真时刻 (Grounded→PreArm); 起飞耗时从它起算
+	double GopsLaunchExpectS = 0.0;     // 期望起飞耗时 = GroundSpinUpS×增益 + GroundPreflightS (按当前旋钮算)
+	double GopsRearmT0 = -1.0;          // 进入 Rearming 的仿真时刻
+	double GopsRearmExpectS = 0.0;      // 期望装填耗时 = GroundRearmSecPerRnd × (容量 - 进场弹数)
+	bool bGopsSortieTaken = false;      // 自检: 起飞段已收数 (一次)
+	bool bGopsRearmTaken = false;       // 自检: 装填段已收数 (一次)
+	bool bGopsScriptDone = false;       // 自检剧本已收尾 (结论行只打一次)
+	bool bGopsTestTimeout = false;      // 自检被看门狗掐停 (结论行按"失败"打, 并附卡住的相位)
+	const char* GopsPhaseName = "GROUNDED";   // 上一个相位的名字 (指进状态机那张 static 表, 日志的"从…来"用)
+	bool bGopsRtlAsked = false;         // 自检: 返航请求已举过 (一次)
+	double GopsTakeoffT = 0.0;          // 自检: 进入 Airborne 的仿真时刻 (离地 3 s 的基准)
+	double GopsSortieGotS = 0.0, GopsSortieErrS = 0.0;    // 自检: 起飞段实测 / 实测-期望
+	double GopsRearmGotS = 0.0, GopsRearmErrS = 0.0;      // 自检: 装填段实测 / 实测-期望
+	bool bGopsSortieOk = false, bGopsRearmOk = false;     // 自检: 两段各自是否在容差内
+	FString GopsSeenBlocks;             // 本次运行**见过**的阻塞原因集合 (自检结论行里列出来)
+	bool bGopsTestScript = false;       // FPV_TEST_GROUND_OPS=1: pawn 内自动演一遍出击循环并自检
+	bool bGopsForcedByScript = false;   // 剧本 env 覆盖了 FPV_GROUND_OPS=0 (留痕推迟到"真跑起来"那一帧才打)
+	bool bGopsEnableLogged = false;     // "启用"那条是否已打 (每台机一次; 复位留痕也以它为前提)
+	double GopsTestClock = 0.0;         // 剧本仿真时钟 (与状态机同一个 Dt)
+	TArray<float> GopsTestDtSamples;    // 剧本期间的逐帧 Dt (结论行报 min/med/max + 帧数, 用来区分"慢帧"与"错时序")
+	double GopsHandoverLeftS = 0.0;     // >0: 油门交接窗口还没到, 状态机继续钉悬停油门 (进 Airborne 时装成 GroundLaunchHandoverS)
+	bool bGopsHandoverLogged = false;   // "油门交回杆量"那条痕只打一次
+
+	// ---- "真解锁真离坪"取证 (状态机自己的定时器证明不了桨在转, 这四个量只能问物理内核) ----
+	bool bGopsArmLatchSeen = false;     // Sim.armed 是否真变过真 (内核 QuadSim.h:80 要求解锁那一步油门<0.05)
+	double GopsArmLatchT = 0.0;         // Sim.armed 首次变真的内核时刻 (s)
+	double GopsArmWaitS = 0.0;          // 已喂 in.armed=true 而内核仍未解锁的累计时长 (超时才告警, 防误报)
+	bool bGopsArmWaitLogged = false;    // "等待内核解锁"告警只打一次
+	double GopsLaunchZM = 0.0;          // 解锁那一刻的机体高度 (m): "离地高度"的零点
+	double GopsPadZM = 0.0;             // 坪面高度基准 (停稳时刷新; bLanded 判据用它, 不用绝对 z)
+	double GopsMaxClimbM = 0.0;         // 本趟最大离地高度 (机体 z − 解锁时 z)
+	bool bGopsPhysAirborne = false;     // 物理上真离过地 (>0.15 m), 之后才开始采接地量
+	bool bGopsTouchdownLogged = false;  // "接地"那条痕只打一次
+	double GopsTouchdownImpact = 0.0;   // 接地速度 (m/s): 取内核 lastImpact 的本趟峰值 (子步精度, 比帧末 |vel| 准)
+	bool bGopsCrashedEver = false;      // 本趟是否**见过** Sim.crashed (内核在 !in.armed 那一步会清闭锁, 故必须自己锁存)
+	bool bGopsRtlLoopLogged = false;      // "返航闭环接管"那条痕只打一次 (每次进 Airborne 重新计)
+	// 这台机器的状态机**有没有真的步进过** (置真点 = 打"启用"那条的唯一位置)。复位留痕的门用它, 不用
+	// GroundOpsImmune()/GroundOpsLogGate(): 免疫 flag 的**赋值时机比 ResetToStart 晚** (FPV_TEST_TREECRASH 要
+	// 等到 Tick 里才置, SetScriptedCourse/SetAutoEngage 更晚在 GameMode 那侧), 所以"复位那会儿问免疫"必然得到
+	// false ⇒ 免疫机体的复位痕照样漏出来 (冒烟实录: f_cruise 2 条 / f_tree 6 条 / f_demo 1 条)。改问事实:
+	// **没跑过的机器没有"复位"可言**; 跑过的机器复位必须留痕 (所以复位时**不**清这个标志)。
+	bool bGopsEverActive = false;
+
+	/** 全工程**唯一**的一条高度/下沉闭环 (前馈 + 串级 PD + 下沉速率限制)。调用点只有两处: Airborne 的剧本
+	 *  爬升段与 Rtl 相的返航下降 —— 别在别处再写第二份下降律 (两份真相迟早对不上)。 */
+	float HoverAssistThrottle(double ZTarget) const;
+
 };

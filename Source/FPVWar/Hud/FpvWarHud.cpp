@@ -26,6 +26,54 @@ namespace
 		T.bCentreX = bCentre;
 		Canvas->DrawItem(T);
 	}
+
+	// ── 地面出击循环的中文映射 ──────────────────────────────────────────────────────────────
+	// 状态机 (FpvGroundOps.h) 只吐大写英文枚举串 —— HUD 翻译层在这里, 插件内核里不塞 UI 文案。
+	// 按**字面串**匹配 (不是枚举值), 因为跨模块只暴露 PhaseName()/BlockReasons() 这两个稳定字符串;
+	// 内核哪天加相位, 这里落到"未知"分支显示原文, 宁可露英文也不能画错。
+
+	/** 相位英文串 → 中文 */
+	FString GopsPhaseCn(const FString& En)
+	{
+		if (En == TEXT("GROUNDED")) return TEXT("地面待命");
+		if (En == TEXT("PRE_ARM"))  return TEXT("出击检查");
+		if (En == TEXT("SPIN_UP"))  return TEXT("旋翼起转");
+		if (En == TEXT("AIRBORNE")) return TEXT("空中");
+		if (En == TEXT("RTL"))      return TEXT("返航");
+		if (En == TEXT("LANDING"))  return TEXT("着陆沉降");
+		if (En == TEXT("REARMING")) return TEXT("装填中");
+		if (En == TEXT("RECOVERY")) return TEXT("坠毁回收");
+		return En;
+	}
+
+	/** 单个阻塞原因英文串 → 中文 */
+	FString GopsBlockCn(const FString& En)
+	{
+		if (En == TEXT("NOT_ARMED"))         return TEXT("未解锁");
+		if (En == TEXT("NO_WARHEAD"))        return TEXT("无战斗部");
+		if (En == TEXT("LOW_BATTERY"))       return TEXT("电量低");
+		if (En == TEXT("NOT_ON_PAD"))        return TEXT("不在机坪");
+		if (En == TEXT("REARM_IN_PROGRESS")) return TEXT("装填中");
+		if (En == TEXT("CRASHED"))           return TEXT("已坠毁");
+		if (En == TEXT("SPIN_UP"))           return TEXT("旋翼起转中");
+		if (En == TEXT("SPINNING_UP"))       return TEXT("旋翼起转中");   // 内核相位单因用的是这个拼写
+		if (En == TEXT("AIRBORNE"))          return TEXT("已在空中");
+		if (En == TEXT("NO_STATION"))        return TEXT("无装填位");
+		if (En == TEXT("MULTI_SEE_BLOCKMASK")) return TEXT("多重阻塞(见掩码)");
+		return En;
+	}
+
+	/** BlockReasons() 的 "A|B|C" 串 → "未解锁|电量低"; 空串返回 false */
+	bool GopsBlocksCn(const FString& En, FString& Out)
+	{
+		Out.Reset();
+		if (En.IsEmpty() || En == TEXT("-")) return false;
+		TArray<FString> Parts;
+		En.ParseIntoArray(Parts, TEXT("|"), true);
+		for (const FString& P : Parts)
+			Out += (Out.Len() ? TEXT("|") : TEXT("")) + GopsBlockCn(P);
+		return true;
+	}
 }
 
 void AFpvWarHud::BeginPlay()
@@ -344,6 +392,32 @@ void AFpvWarHud::DrawMissionPanel(float Sc)
 	TxtLocal(Canvas, FString::Printf(TEXT("备机 fpv_kamikaze ×%d    credits %d"),
 		Econ->GetStock(FName(TEXT("fpv_kamikaze"))), Econ->GetCredits()),
 		X, Y0 + 50.f * Sc, White, 0.85f, false);
+
+	// 地面出击循环一行 (仅当本机启用了状态机才画: GetGroundOps 对免疫名单/冻结期返回 nullptr, 整行消失,
+	// 战斗 HUD 与旧冒烟截图的基线版面不受影响)。⚠️ 这里的"装置×N"是**发射架已挂待发数**, 与上一行
+	// 仓库口径的 fpv_kamikaze 不是一回事 (接线在下一轮), 所以文案上刻意分开措辞。
+	AFpvQuadPawn* Q = GetOwningPlayerController() ? Cast<AFpvQuadPawn>(GetOwningPlayerController()->GetPawn()) : nullptr;
+	const fpvops::GroundOps* GO = Q ? Q->GetGroundOps() : nullptr;
+	if (GO)
+	{
+		const FString PhEn = ANSI_TO_TCHAR(GO->PhaseName());
+		const int32 Pct = int32(FMath::Clamp(GO->PhaseProgress(), 0.0, 1.0) * 100.0);
+		const int32 Mag = GO->Magazine();
+		const int32 Battery = int32(FMath::Clamp(Q->GetBatteryPercent(), 0.f, 100.f));
+		FString BlockCn;
+		const bool bBlocked = GopsBlocksCn(ANSI_TO_TCHAR(GO->BlockReasons()), BlockCn);
+		// 颜色: 阻塞=琥珀, 坠机=红, 其余=白 (低电在阻塞串里, 会跟着变琥珀)
+		const FLinearColor Col = (PhEn == TEXT("RECOVERY")) ? FLinearColor(1.f, 0.25f, 0.18f, 0.95f)
+		                          : bBlocked                 ? FLinearColor(1.f, 0.72f, 0.28f, 0.95f)
+		                          :                          White;
+		TxtLocal(Canvas, FString::Printf(TEXT("出击状态 %s %d%%    装置弹药 ×%d/%d    电量 %d%%    出击 %d"),
+			*GopsPhaseCn(PhEn), Pct, Mag, Q->GroundMagazineSize, Battery, GO->SortiesFlown()),
+			X, Y0 + 72.f * Sc, Col, 0.85f, false);
+		// 阻塞原因只在被挡时多占一行 (不常显, 免得面板长期挂一串废话)
+		if (bBlocked)
+			TxtLocal(Canvas, FString::Printf(TEXT(" 受阻: %s"), *BlockCn),
+				X, Y0 + 90.f * Sc, FLinearColor(1.f, 0.72f, 0.28f, 0.9f), 0.75f, false);
+	}
 }
 
 void AFpvWarHud::DrawSignalBar(float Sc)
@@ -596,7 +670,12 @@ void AFpvWarHud::DrawAttackHud(float Sc)
 		}
 		DrawLine(gToX(1.f), gy, gToX(1.f), gy + 13.f * Sc, Wh, 1.5f);   // 1.0g 静止基准刻 (白, **向下加长**: 原上凸 4Sc 会插进上方 "LOAD" 字样, 1280×720 实测可见)
 		DrawLine(gToX(GStructuralLimitG), gy, gToX(gMax), gy, Red, 2.5f);          // 结构极限以右 = 红区
-		TxtLocal(Canvas, TEXT("LOAD"), gx0, gy - 18.f * Sc, Gd, 0.55f, false);
+		// "LOAD" 标签两处实测碰撞 (都以 1280×720 / 1920×1080 取证图为准, 见 docs/PROJECT_STATE.md ⑳㉒):
+		//   ① 原 gy-18Sc: 指针尖端占 gy-8Sc..gy (倒V 两笔) ⇒ 载荷≈1g 时指针**穿过字身** → 上移到 gy-30Sc;
+		//   ② 上移后又与**上方高度/空速带最末刻度 "1.0-" 同高相邻** (实测仅剩 ~2px 间距, 读起来像 "LOAD1.0-")。
+		// 竖向躲不掉 (那条刻度是每 ~28px 一级, 怎么挑高度都对上一个数字), 所以**横向让**: 标签右移到尺身
+		// 中段上方 —— 那里不会再被指针穿 (指针竖向只占 gy-8Sc..gy, 与标签竖向无交叠), 又离开了带尾标注列。
+		TxtLocal(Canvas, TEXT("LOAD"), gx0 + 52.f * Sc, gy - 30.f * Sc, Gd, 0.55f, false);
 		if (bGOk)
 		{
 			const FLinearColor NC = NG >= GStructuralLimitG ? Red : (NG >= GWarnFraction * GStructuralLimitG ? Amber : G);
