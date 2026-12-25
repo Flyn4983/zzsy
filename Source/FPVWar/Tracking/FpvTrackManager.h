@@ -37,6 +37,10 @@ public:
 	/** 查询航迹预测态(世界 cm / cm·s⁻¹)+位置协方差迹(cm², 越大越不可信)。无航迹→false。 */
 	bool QueryTrack(const AActor* Target, FVector& OutPredPosCm, FVector& OutPredVelCmS, float& OutPosCovTraceCm2) const;
 
+	/** 查询 CA 航迹预测态(世界 cm / cm·s⁻¹ / cm·s⁻²)+位置协方差迹(cm²)+加速度协方差迹(cm²·s⁻⁴)。
+	 *  要求已初始化且已确认: 加速度外推只在滤波收敛后才可信 (未收敛→false, 火控侧应退回 CV)。 */
+	bool QueryTrackCA(const AActor* Target, FVector& OutPosCm, FVector& OutVelCmS, FVector& OutAccCmS2, float& OutPosCovTraceCm2, float& OutAccCovTraceCmS4) const;
+
 	/** 是否有该目标的已确认航迹 (M-of-N 达标)。 */
 	bool HasConfirmedTrack(const AActor* Target) const;
 
@@ -45,6 +49,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Track") float SigmaAccelMps2 = 10.f;      // 机动白加速度谱密度 σ_a (m/s²)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Track") float InitPosSigmaCm = 300.f;     // 新航迹位置初 σ (cm)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Track") float InitVelSigmaCms = 3000.f;   // 新航迹速度初 σ (cm/s)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Track") float SigmaJerkMps3 = 20.f;        // CA 过程噪声: 机动"加加速度"谱密度 σ_jerk (m/s³) — harness 标定 (fire_control_harness 靶场镜像内点极小, P50@20); <~10 时滤波自报 σ_â 虚假乐观 (实测 σ_j=1 声称 3.95 实际误差 19.0 m/s²) → Mode2 显著性门控的 σ_a 可信度系于此值
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Track") float InitAccSigmaMps2 = 30.f;     // 新航迹加速度初 σ (m/s²)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Track", meta = (ClampMin = "1")) int32 ConfirmHits = 3;   // M-of-N 确认所需命中数
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Track", meta = (ClampMin = "1")) int32 CoastDropFrames = 60; // 连续无更新达此定步数→丢航迹 (60@60Hz=1s)
 
@@ -53,12 +59,15 @@ private:
 	struct FEntry
 	{
 		fpv_track::FFpvKalmanCV KF;
+		fpv_track::FFpvKalmanCA KFC;   // 并行 CA 滤波 (与 CV 吃同一条量测流 → 同种子可逐位 A/B; 不占独立生命周期)
 		int32 HitsSinceInit = 0;     // 累计更新次数 (→ 确认)
 		int32 MissStreak = 0;        // 连续无更新定步数 (→ 丢)
 		bool  bConfirmed = false;
 		// 调试 (FPV.TRK.Debug=1): 预测 vs 真值(AFpvQuadPawn 实际位姿) 累计
 		double SumSqErrCm2 = 0.0;
 		int32  DbgN = 0;
+		double SumSqErrCm2CA = 0.0;    // CA 预测 vs 真值 (同一调试回路, 与 CV 并列上报)
+		int32  DbgNCA = 0;
 	};
 
 	void StepTracking(float FixedDt);   // 一个固定步: 预测全部 → 冲刷量测 → 生命周期清理

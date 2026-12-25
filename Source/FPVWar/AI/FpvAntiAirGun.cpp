@@ -20,7 +20,8 @@
 namespace
 {
 	IConsoleVariable* GFCSeedCVar = nullptr;   // FPV.FC.Seed: 探测噪声基种子 (数字试验场可复现)
-	IConsoleVariable* GFCModeCVar = nullptr;   // FPV.FC.Mode: 0=现网单次提前(默认) 1=Kalman航迹+PIP
+	IConsoleVariable* GFCModeCVar = nullptr;   // FPV.FC.Mode: 0=现网单次提前(默认) 1=Kalman航迹+PIP 2=CA航迹+加速度增强PIP(带显著性门控, 不显著时等价Mode1)
+	IConsoleVariable* GAccGateCVar = nullptr;  // FPV.FC.AccGateK: Mode2 加速度显著性门控 κ (‖â‖²>κ²·tr(P_aa) 才用 CA; 0=关门控恒用CA)
 	IConsoleVariable* GTestSightCVar = nullptr;// FPV.AAA.TestSightCm: >0 覆盖视距并豁免起飞保护 (离屏 A/B 确定性获靶, 0=关闭走现网)
 	IConsoleVariable* GMissLogCVar = nullptr;  // FPV.FC.MissLog: =1 每发曳光弹销毁时打印"弹道 vs 目标最近接近距离"(实弹 A/B 分级样本)
 
@@ -44,7 +45,13 @@ namespace
 		{
 			IConsoleVariable* E = IConsoleManager::Get().FindConsoleVariable(TEXT("FPV.FC.Mode"));
 			GFCModeCVar = E ? E : IConsoleManager::Get().RegisterConsoleVariable(
-				TEXT("FPV.FC.Mode"), 0, TEXT("火控解算: 0=现网单次提前(默认) 1=Kalman航迹+PIP (A/B 验证后再翻默认)"), ECVF_Default);
+				TEXT("FPV.FC.Mode"), 0, TEXT("火控解算: 0=现网单次提前(默认) 1=Kalman航迹+PIP 2=CA航迹+加速度增强PIP(带显著性门控, 不显著时等价Mode1) (A/B 验证后再翻默认)"), ECVF_Default);
+		}
+		if (!GAccGateCVar)
+		{
+			IConsoleVariable* E = IConsoleManager::Get().FindConsoleVariable(TEXT("FPV.FC.AccGateK"));
+			GAccGateCVar = E ? E : IConsoleManager::Get().RegisterConsoleVariable(
+				TEXT("FPV.FC.AccGateK"), 1.f, TEXT("Mode2 加速度显著性门控 κ: 仅 ‖â‖²>κ²·tr(P_aa) 才用 CA 增强PIP, 不显著→落 Mode1 CV (0=关门控恒用CA)"), ECVF_Default);
 		}
 		if (!GTestSightCVar)
 		{
@@ -64,6 +71,8 @@ namespace
 		if (FParse::Value(FCommandLine::Get(), TEXT("TestSight="), V))         { GTestSightCVar->Set(V, ECVF_SetByConsole); }
 		if (FParse::Value(FCommandLine::Get(), TEXT("FCSeed="), V))            { GFCSeedCVar->Set(V, ECVF_SetByConsole); }
 		if (FParse::Value(FCommandLine::Get(), TEXT("MissLog="), V))           { GMissLogCVar->Set(V, ECVF_SetByConsole); }
+		float FV = 0.f;
+		if (FParse::Value(FCommandLine::Get(), TEXT("FCAccGate="), FV))        { GAccGateCVar->Set(FV, ECVF_SetByConsole); }
 	}
 }
 
@@ -266,9 +275,17 @@ void AFpvAntiAirGun::BeginPlay()
 
 	// Pass2·步骤2: 火控 CVar + 种子化探测噪声 + 解析航迹子系统
 	EnsureFcCvars();
+	// 种子盐确定性: 旧盐掺 GetUniqueID() (进程级熵) → 探测噪声/散布逐-run 皆不同, in-engine A/B
+	//   从未跨进程可重放/可配对 (同种子 median 也漂 ~±0.7m, 与被测效应同量级)。现盐=炮 FName 序号
+	//   (FpvAntiAirGun_0/1/…, 同图加载稳定) → 同 -FCSeed 跨进程逐位重放; 演示多样性改 -FCSeed
+	//   而非依赖进程熵 (项目铁律: 确定性 > 演示小聪明)。分布与每流抽取次数不变, 仅种子推导变。
 	const int32 BaseSeed = GFCSeedCVar ? GFCSeedCVar->GetInt() : 20251224;
-	DetectionRng.Initialize(BaseSeed ^ (int32)(GetUniqueID() * 2654435761u));   // 每炮唯一但确定性
-	FireRng.Initialize(BaseSeed ^ (int32)(GetUniqueID() * 40503u) ^ 0x5A5A5A5A); // 散布独立流, 同种子可重放
+	const uint32 GunIdx = (uint32)(GetFName().GetNumber() + 2);   // 无名后缀返回 -1 → +2 保证盐非零 (避免 xor 退化)
+	DetectionRng.Initialize((int32)((uint32)BaseSeed ^ (GunIdx * 2654435761u)));          // 每炮唯一但可重放 (奇乘子区分流)
+	FireRng.Initialize((int32)(((uint32)BaseSeed ^ 0x5A5A5A5Au) ^ (GunIdx * 40503u)));    // 散布独立流 (异乘子+xor 常数), 同种子跨进程重放
+	static bool bLoggedSeed = false;   // 首个高炮一次性取证
+	if (!bLoggedSeed) { bLoggedSeed = true;
+		UE_LOG(LogTemp, Display, TEXT("[FC] 种子流确定性 FCSeed=%d gun盐=%u (同种子跨进程逐位重放)"), BaseSeed, GunIdx); }
 	TrackMgr = GetWorld()->GetSubsystem<UFpvTrackManager>();
 
 	UE_LOG(LogTemp, Display, TEXT("[AAA] gun online @ (%.0f,%.0f) sight=%.0fm protect=%.0fs"),
@@ -363,29 +380,77 @@ FVector AFpvAntiAirGun::PredictedAimPoint(const AFpvQuadPawn& Q, float& OutFligh
 {
 	const FVector Base = FireOrigin();
 	const float GravityCm = 981.f;
+	FVector PipAim = FVector::ZeroVector;   // SolvePipCV 解算输出 (lambda 写入, 命中后由调用处返回)
 
-	// Mode 1 (CVar FPV.FC.Mode=1): Kalman 航迹 + 迭代 PIP (数字试验场真解算, 去裸真值速度依赖)。
-	//   无航迹 / 无收敛解 / 超出用时包线 → 回落下方裸真值单次提前 (保证任何时刻都有解, 绝不 NaN)。
-	if (GFCModeCVar && GFCModeCVar->GetInt() == 1 && TrackMgr)
+	// Kalman 航迹火控 (CVar FPV.FC.Mode=1/2, 数字试验场真解算, 去裸真值速度依赖)。mode 2 CA 不可用时回落此 CV 路。
+	//   无航迹 / 无收敛解 / 超出用时包线 → false → 下方裸真值单次提前兜底 (保证任何时刻都有解, 绝不 NaN)。
+	auto SolvePipCV = [&](void) -> bool
 	{
 		FVector TrackPos, TrackVel; float CovTrace = 0.f;
-		if (TrackMgr->QueryTrack(&Q, TrackPos, TrackVel, CovTrace))
+		if (!TrackMgr || !TrackMgr->QueryTrack(&Q, TrackPos, TrackVel, CovTrace)) { return false; }
+		const fpv_track::FFpvPipResult Sol = fpv_track::FpvSolvePip(
+			{ Base.X, Base.Y, Base.Z },
+			{ TrackPos.X, TrackPos.Y, TrackPos.Z },
+			{ TrackVel.X, TrackVel.Y, TrackVel.Z },
+			ProjSpeedCmS, GravityCm, /*MaxFlightTime=*/3.0);
+		if (!Sol.bValid) { return false; }
+		static bool bLoggedMode1 = false;
+		if (!bLoggedMode1) { bLoggedMode1 = true;
+			UE_LOG(LogTemp, Display, TEXT("[FC] FPV.FC.Mode=1 Kalman+PIP 生效 (迭代%d TOF=%.0fms 航迹σ迹=%.0f cm²)"),
+				Sol.Iterations, Sol.TimeOfFlight * 1000.0, CovTrace); }
+		OutFlightTime = (float)Sol.TimeOfFlight;
+		PipAim = { Sol.Intercept.x, Sol.Intercept.y, Sol.Intercept.z };
+		return true;
+	};
+
+	const int32 FCMode = GFCModeCVar ? GFCModeCVar->GetInt() : 0;
+	if (FCMode == 1 && SolvePipCV()) { return PipAim; }
+	if (FCMode == 2 && TrackMgr)
+	{
+		// Mode 2: CA 航迹 + ½a·t² 增强 PIP, 但按 â 显著性门控 (κ): ‖â‖² > κ²·tr(P_aa) 才说明机动是统计真实,
+		//   否则 CA 外推只会把滤波噪声当机动吃进弹道 (镜像实测 σ_jerk=40: 无门控 4.75m vs 门控后 3.41m)。
+		//   门控关闭时走 CV 滤波器 (SolvePipCV, 非 CA pos/vel 重跑 PIP) → 行为与 Mode 1 完全一致;
+		//   CA 不可用 / 门开但无收敛解 → 同样落 CV; 最终裸真值兜底 (fallback 链: CA→CV→裸真值, 绝不 NaN)。
+		FVector TrackPos, TrackVel, TrackAcc; float CovTrace = 0.f, AccCovTrace = 0.f;
+		if (TrackMgr->QueryTrackCA(&Q, TrackPos, TrackVel, TrackAcc, CovTrace, AccCovTrace))
 		{
-			const fpv_track::FFpvPipResult Sol = fpv_track::FpvSolvePip(
-				{ Base.X, Base.Y, Base.Z },
-				{ TrackPos.X, TrackPos.Y, TrackPos.Z },
-				{ TrackVel.X, TrackVel.Y, TrackVel.Z },
-				ProjSpeedCmS, GravityCm, /*MaxFlightTime=*/3.0);
-			if (Sol.bValid)
+			// κ 生效值: CVar 优先于炮属性 (A/B 免重编可扫); κ=0 → 门控禁用恒用 CA。滤波器已 Sanitize → â/协方差必有限
+			const float GateK = FMath::Max(0.f, GAccGateCVar ? GAccGateCVar->GetFloat() : AccGateK);
+			const bool bAccSig = GateK <= 0.f || TrackAcc.SizeSquared() > GateK * GateK * AccCovTrace;
+			static int32 NCaUsed = 0, NGateFall = 0;   // 决策计数 (in-engine 取证: 门控真实开合比例)
+			if (bAccSig)
 			{
-				static bool bLoggedMode1 = false;
-				if (!bLoggedMode1) { bLoggedMode1 = true;
-					UE_LOG(LogTemp, Display, TEXT("[FC] FPV.FC.Mode=1 Kalman+PIP 生效 (迭代%d TOF=%.0fms 航迹σ迹=%.0f cm²)"),
-						Sol.Iterations, Sol.TimeOfFlight * 1000.0, CovTrace); }
-				OutFlightTime = (float)Sol.TimeOfFlight;
-				return { Sol.Intercept.x, Sol.Intercept.y, Sol.Intercept.z };
+				const fpv_track::FFpvPipResult Sol = fpv_track::FpvSolvePipCA(
+					{ Base.X, Base.Y, Base.Z },
+					{ TrackPos.X, TrackPos.Y, TrackPos.Z },
+					{ TrackVel.X, TrackVel.Y, TrackVel.Z },
+					{ TrackAcc.X, TrackAcc.Y, TrackAcc.Z },
+					ProjSpeedCmS, GravityCm, /*MaxFlightTime=*/3.0);
+				if (Sol.bValid)
+				{
+					static bool bLoggedMode2 = false;
+					if (!bLoggedMode2) { bLoggedMode2 = true;
+						UE_LOG(LogTemp, Display, TEXT("[FC] FPV.FC.Mode=2 KalmanCA+PIP 生效 (迭代%d TOF=%.0fms 位置σ迹=%.0f cm² 加速度σ=%.0f cm/s² a=(%.0f,%.0f,%.0f))"),
+							Sol.Iterations, Sol.TimeOfFlight * 1000.0, CovTrace, FMath::Sqrt(FMath::Max(0.f, AccCovTrace)),
+							TrackAcc.X / 100.f, TrackAcc.Y / 100.f, TrackAcc.Z / 100.f); }   // a 打印除以 100 → m/s² (仅日志可读性)
+					if ((++NCaUsed + NGateFall) % 20 == 0)
+						UE_LOG(LogTemp, Display, TEXT("[FC] Mode2 决策计数 CA=%d CV回落=%d (κ=%.2f)"), NCaUsed, NGateFall, GateK);
+					OutFlightTime = (float)Sol.TimeOfFlight;
+					return { Sol.Intercept.x, Sol.Intercept.y, Sol.Intercept.z };
+				}
+			}
+			else
+			{
+				static bool bLoggedGateFall = false;
+				if (!bLoggedGateFall) { bLoggedGateFall = true;
+					UE_LOG(LogTemp, Display, TEXT("[FC] FPV.FC.Mode=2 加速度不显著(‖a‖=%.1f m/s² ≤ κ=%.2f·σ_a=%.1f m/s²) → 落 CV 火控"),
+						FMath::Sqrt(FMath::Max(0.0, TrackAcc.SizeSquared())) / 100.0, GateK,
+						FMath::Sqrt(FMath::Max(0.0, (double)AccCovTrace)) / 100.0); }   // cm→m 仅日志可读性
+				if ((NCaUsed + ++NGateFall) % 20 == 0)
+					UE_LOG(LogTemp, Display, TEXT("[FC] Mode2 决策计数 CA=%d CV回落=%d (κ=%.2f)"), NCaUsed, NGateFall, GateK);
 			}
 		}
+		if (SolvePipCV()) { return PipAim; }
 	}
 
 	// Mode 0 (默认) / 回落: 现网单次提前量 (裸真值 pos/vel)。t=dist/弹速; 预测点 = 未来位置 + ½g·t² 弹道抬高。

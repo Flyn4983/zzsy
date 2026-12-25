@@ -94,12 +94,13 @@ private:
 	// ---- 数字试验场·实弹火控 A/B 靶场 (-FCTest): 空地只留"一门炮 + 一架脚本航路靶机", 用最近接近距离分级 Mode0(裸真值提前) vs Mode1(Kalman+PIP)
 	void SetupFcTestRig();
 	bool bFcTest = false;
+	bool bFcFireStopped = false;   // 靶场尾段停火已执行 (一次性; 见 SetupFcTestRig 定长模拟时长退出)
 	UPROPERTY() TObjectPtr<AFpvAntiAirGun> FcTestGun;
 	UPROPERTY() TObjectPtr<AFpvQuadPawn> FcTestTarget;
 
 	UPROPERTY() TArray<TObjectPtr<AFpvTargetActor>> Targets;
 	UPROPERTY() TArray<TObjectPtr<AFpvQuadPawn>> BoundQuads;
-	FTimerHandle ScanTimer, TestTimer, NextTimer, FcReapTimer;
+	FTimerHandle ScanTimer, TestTimer, NextTimer, FcReapTimer, FcExitTimer;   // FcExitTimer: 靶场定长(模拟时间)退出倒计时 (-FCTSeconds)
 	bool bEconomyBound = false;
 	bool bInLaunch = false;          // 出击重入护栏 (TryConsume 广播会回调 HandleEconomyChanged)
 

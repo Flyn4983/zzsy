@@ -78,6 +78,7 @@ public:
 	// ---- Pass2·步骤2 航迹传感器层 (commit3): 光电探测上报 UFpvTrackManager 的量测 σ 模型 (公开可调) ----
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA|Track", meta = (ClampMin = "0")) float OpticSigmaBaseCm = 15.f;   // 光电位置基准 σ (cm)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA|Track", meta = (ClampMin = "0")) float OpticSigmaPerRad = 0.004f;  // 随距角 σ (4 mrad: σ += 4mrad×距)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA|Track", meta = (ClampMin = "0")) float AccGateK = 1.f;   // Mode2 加速度显著性门控 κ: 仅当 ‖â‖² > κ²·tr(P_aa) 才敢用 CA 外推 (机动统计上真实才吃 ½a·t²; 0=关门控恒用CA; CVar FPV.FC.AccGateK 覆盖)
 
 	/** 雷达预警网: 共享目标 (优先级高于自身感知; null → 撤销) */
 	virtual void NotifyRadarTarget_Implementation(AFpvQuadPawn* Quad) override;

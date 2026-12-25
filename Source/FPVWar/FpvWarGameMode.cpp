@@ -4,6 +4,7 @@
 #include "Combat/FpvTargetActor.h"
 #include "AI/FpvRadarStation.h"
 #include "AI/FpvAntiAirGun.h"
+#include "Tracking/FpvTrackManager.h"
 #include "Mission/FpvEconomySubsystem.h"
 #include "Engagement/FpvCombatAudioSubsystem.h"
 #include "Hud/FpvWarHud.h"
@@ -16,6 +17,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "TimerManager.h"
 #include "UObject/SoftObjectPath.h"
 #include "HAL/IConsoleManager.h"
@@ -504,6 +506,14 @@ void AFpvWarGameMode::SetupFcTestRig()
 	const float WeaveAmp = GetF(TEXT("FCTWeave="),      500.f);   // 横向机动幅 (默认 ±5m; 0=直线)
 	const float WeaveHz  = GetF(TEXT("FCTWeaveHz="),     0.3f);   // 机动频率
 	const float HalfLen  = GetF(TEXT("FCTHalfLen="),  15000.f);   // 过顶前后各半程 (默认 ±150m)
+	const float EndSimS  = GetF(TEXT("FCTSeconds="),     40.f);   // 定长**模拟时长**(s)到点自退: 外派墙钟 timeout 会让同种子各进程模拟时长不同(headless sim≈0.68×实机且随负载漂) → 交战线数/中位数漂米级, 测台失效
+	// 靶场专用散布锥覆盖 (仅 -FCTest 内写 FcTestGun, ConeHalfAngleDeg 为公开 UPROPERTY、他处不写 → shipping 不受影响):
+	//   炮侧 SpreadDeg = ConeHalfAngleDeg × clamp(SlewDegPerS/TraversalDps, 0.1, 1.5) (FpvAntiAirGun.cpp:543) 是**模式相关**的 —
+	//   裸真值提前(Mode0)的抖动瞄点转得快 → 锥可放大到 1.5×0.8°=1.2°(≈4.4m@209m); Kalman 平滑瞄点(Mode1/2)被钳到 0.1×0.8°=0.08°(≈0.29m)
+	//   → 散布与"解算质量"混淆, 且 harness 定锥 0.08° 看不到此项。-FCSpreadDeg=0 → ConeHalfAngleDeg=0 → SpreadDeg=0
+	//   (FpvAntiAirGun.cpp:552 的 R= 抽样恒为 0) → 纯确定性弹道, 把"解算差"与"随转速放大的散布"分开。不给开关=保留炮默认 0.8°。
+	float SpreadDeg = -1.f;   // 哨兵: 命令行未给则不覆盖
+	FParse::Value(FCommandLine::Get(), TEXT("FCSpreadDeg="), SpreadDeg);
 
 	IConsoleManager& CM = IConsoleManager::Get();
 	float TmpF;
@@ -516,6 +526,14 @@ void AFpvWarGameMode::SetupFcTestRig()
 	if (!FParse::Value(FCommandLine::Get(), TEXT("MissLog="), TmpF)) ML->Set(1, ECVF_SetByConsole);
 	int32 FCMode = 0; int32 TmpI;
 	if (FParse::Value(FCommandLine::Get(), TEXT("FCMode="), TmpI)) FCMode = TmpI;
+	// CA 过程噪声逐-run 扫描免重编: -FCJerk=<m/s³> 给了就覆盖航迹子系统默认 (不给=子系统默认)
+	float SigmaJerk = 0.f;
+	if (UFpvTrackManager* Trk = W->GetSubsystem<UFpvTrackManager>())
+	{
+		float J;
+		if (FParse::Value(FCommandLine::Get(), TEXT("FCJerk="), J)) Trk->SigmaJerkMps3 = J;
+		SigmaJerk = Trk->SigmaJerkMps3;   // 上报实生效值 (每-run 自记档)
+	}
 
 	// 清场: 只留靶机 (销毁插件预生成的玩家机体等一切其它机体, 避免高炮误选最近目标污染样本)
 	for (TActorIterator<AFpvQuadPawn> It(W); It; ++It) It->Destroy();
@@ -527,6 +545,7 @@ void AFpvWarGameMode::SetupFcTestRig()
 	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 	const FRotator AimYaw = (FVector(GunLoc.X + CpaCm, GunLoc.Y, GunLoc.Z + AltCm) - GunLoc).Rotation();
 	FcTestGun = W->SpawnActor<AFpvAntiAirGun>(GunLoc, FRotator(0.f, AimYaw.Yaw, 0.f), SP);
+	if (FcTestGun && SpreadDeg >= 0.f) { FcTestGun->ConeHalfAngleDeg = SpreadDeg; }   // 见上: 靶场散布覆盖 (就绪行上报生效值)
 
 	// 一架脚本靶机: 起点在炮一侧 (航路 t=0), 沿 +Y 匀速飞过, 横向(X)正弦机动; spawn transform=起点 → 出生即贴合
 	const FVector Origin(GunLoc.X + CpaCm, GunLoc.Y - HalfLen, GunLoc.Z + AltCm);
@@ -549,9 +568,41 @@ void AFpvWarGameMode::SetupFcTestRig()
 			if (*It != FcTestTarget) It->Destroy();
 	}), 0.2f, true);
 
-	UE_LOG(LogTemp, Display, TEXT("[FCTEST] 靶场就绪 gun=%s target=%s alt=%.0fm cpa=%.0fm speed=%.0fm/s weave=%.0fm@%.2fHz slantCPA=%.0fm FCMode=%d TestSight=%.0fm"),
+	// 定长同窗退出: 截止判定只认**模拟时间**(GetTimeSeconds 游戏钟) → 0.1s 定时器的墙钟投递抖动不改变截止位置
+	//   (越过阈值的那个 tick 打印实测 sim 时刻, 可验证落点 ~FCTSeconds 而非提前)。两段收尾:
+	//   先停火留 3s 让在飞曳光弹(寿命1.6s)自然终止并全部上报 [FCX], 再退进程 — 否则空中弹随世界销毁而无声消失, 污染样本。
+	GetWorldTimerManager().SetTimer(FcExitTimer, FTimerDelegate::CreateWeakLambda(this, [this, EndSimS]()
+	{
+		UWorld* RW = GetWorld();
+		if (!RW) return;
+		const float SimNow = (float)RW->GetTimeSeconds();
+		if (!bFcFireStopped && SimNow >= EndSimS - 3.f)
+		{
+			// 停火用现成炮侧闸门: FireErrorDeg(公开 UPROPERTY)是"指向误差**上限**"(FireBurstTick:
+			//   `err > FireErrorDeg → return`), 故置**负值**(-1)使永真返回 → 不再新增曳光弹。
+			//   (抬到 1e6 方向相反 = 永不拦截, 首次 6s 验证实锤。)err 由 acos 界定于 [0,180°]、-1 为有限
+			//   纯比较不参与运算 → 绝无 NaN 路径; 不动目标/航迹/量测, 尾段样本几何不受影响。
+			if (FcTestGun) { FcTestGun->FireErrorDeg = -1.f; }
+			bFcFireStopped = true;
+			UE_LOG(LogTemp, Display, TEXT("[FCTEST] 停火 @sim%.1fs (FireErrorDeg→-1, 在飞曳光弹继续上报)"), SimNow);
+		}
+		if (SimNow >= EndSimS)
+		{
+			UE_LOG(LogTemp, Display, TEXT("[FCTEST] 模拟时长达 %.1fs → 退出 (定长同窗比对, 尾段已停火保证在飞曳光弹全部上报)"), SimNow);
+			GetWorldTimerManager().ClearTimer(FcExitTimer);
+			GetWorldTimerManager().ClearTimer(FcReapTimer);
+			UKismetSystemLibrary::QuitGame(RW, nullptr, EQuitPreference::Quit, false);
+		}
+	}), 0.1f, true);
+
+	// κ 门控记档: 高炮 BeginPlay 已注册 FPV.FC.AccGateK (炮在上一步已生成), 查不到则回退默认 1
+	float AccGateK = 1.f;
+	if (IConsoleVariable* AG = CM.FindConsoleVariable(TEXT("FPV.FC.AccGateK"))) AccGateK = AG->GetFloat();
+
+	UE_LOG(LogTemp, Display, TEXT("[FCTEST] 靶场就绪 gun=%s target=%s alt=%.0fm cpa=%.0fm speed=%.0fm/s weave=%.0fm@%.2fHz slantCPA=%.0fm FCMode=%d σ_jerk=%.0fm/s³ κ=%.2f TestSight=%.0fm FCTSeconds=%.0f Spread=%.2f°"),
 		*GetNameSafe(FcTestGun), *GetNameSafe(FcTestTarget), AltCm / 100.f, CpaCm / 100.f, Speed / 100.f,
-		WeaveAmp / 100.f, WeaveHz, FMath::Sqrt(CpaCm * CpaCm + AltCm * AltCm) / 100.f, FCMode, TS->GetInt() / 100.f);
+		WeaveAmp / 100.f, WeaveHz, FMath::Sqrt(CpaCm * CpaCm + AltCm * AltCm) / 100.f, FCMode, SigmaJerk, AccGateK, TS->GetInt() / 100.f, EndSimS,
+		FcTestGun ? FcTestGun->ConeHalfAngleDeg : -1.f);
 }
 
 // ════════════════════════════════════════ 无人机 / 目标 事件 ════════════════════════════════════════
