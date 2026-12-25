@@ -553,3 +553,71 @@ CCIP 调研建议升级直线射线为**前向积分小重力下垂制导弹道*
 - **期望伤害也站在弹速这边**（伤害 × HIT）：AP 25×2 = 50、HV 18×8 = 144、HE 60×1 = 60。所以"HE=面杀伤所以更凶"在这个几何（slantCPA 209 m、靶机 22 m/s、0.3 Hz 机动）里不成立：它的定位应该是**打不准时的兜底**，当成通用弹种会让防空期望效能掉到 HV 的 42%。
 - **仪器诚实性两条**（都要记着）：① `REPEAT=1` 自检报 **`两遍不一致 ✗`**（均值差 −0.04 m、第 1 遍更优 63%）⇒ 逐弹**不可配对**，只有分位数能用；抖动来源是每模拟秒帧数（本批 268~389 帧/s），跟 `[FC] 种子流确定性` 说的 RNG 流不是一回事。本批结论差异（2.15 m）高出该噪声底 ~50 倍，可当结论。② HV 有 **8 次引擎 `HIT` 而分位数口径只有 7 发** `approach<45cm` ⇒ 帧采样把"最近接近距离"系统性抬高，真实 median 略优于报值（AP/HE 两档 计数与 HIT 完全吻合）。
 - **对 ⑱ 与弹速标定的含义（下次动手直接用）**：现网默认 380 m/s 比真实 35 mm 高炮 HVABT（~1100–1400 m/s）低 3 倍，本批实测说明这个偏低**直接吃掉 3.7 倍解算精度**，所以"默认弹速"不该维持 380。但翻它会连带改 ⑯ 的弹药上限算式（`T=R/v_s`）、曳光存命时长需求（1.5 s 在 1100 m/s 下够飞 1.6 km）与防空节奏（射速/点射/换弹），因此**与 P8 出击-装弹循环一起标定**，本轮只把证据与方向写死：候选默认区间 900–1100 m/s。
+
+### ㉒ P8 无人机地面出击循环（预检 → 旋翼起转 → 离地 → 返航 → 着陆沉降 → 装弹/换弹 → 回收）
+
+**为什么不走 `docs/REUSED_OPEN_SOURCE.md` D4 原写的 StateTree**：① 本工程 `.uproject` 没启用 StateTree 插件；② 更要紧的是**数据资产驱动的状态机没法 UE-free 复算/位级重放**，与本仓既有的"仿真时序必须能被无引擎台架审计"这条做法（`QuadSim.h` + `quad_harness` + `resting_contact_check`）正面冲突。⇒ 时序放进纯 C++ 头 `Plugins/FPVFlight/Source/FPVFlight/FpvGroundOps.h`（464 行，`#include <cmath> <cstdint>`，零 UE 依赖/零动态内存/零异常），UE 侧只做"喂输入 + 读状态 + 门控 + 显示"薄壳；StateTree 留给将来当关卡设计师用的可选包装。借鉴纪律同前：PX4（**BSD-3-Clause**，见 `REUSED_OPEN_SOURCE.md` D4 许可字段纠正）/QGroundControl（Apache-2.0）的 pre-arm→arm→takeoff→RTL 语义、Betaflight/iNav（GPL-3.0，**仅观察**）的"pre-arm 阻塞必须逐条报出原因"、Arma3/DCS 的 magazine/再补给抽象（仅观察）；**零代码拷贝**。
+
+**内核语义**：`Grounded → PreArm(preflightS) → SpinUp(spinUpS × 发射方式增益) → Airborne(离地瞬间扣 1 发 + 架次+1) → Rtl(低电或请求) → Landing(landSettleS) → Grounded`；`Rearming = rearmSecPerRnd × (magazineSize − magazine)`，离开装填位**原地冻住**（DCS 地勤"补给车开走就停手"）、回来续装；`bCrashed ⇒ Recovery` 终态（除 `Reset()` 外 arm/装弹全无效）。计时全用累加器 + **跨相位带余量**（`t_ −= 阈值`），所以换步长不产生系统性走偏。pre-arm 阻塞是**位掩码**（`NOT_ARMED|NO_WARHEAD|LOW_BATTERY|NOT_ON_PAD|REARM_IN_PROGRESS|CRASHED|SPIN_UP|AIRBORNE|NO_STATION`）。
+
+**判定台 `tools/ground_ops_harness.cpp`**（699 行，`g++ -O2 -std=c++17 -Wall -Wextra -Werror`，零 UE）六判据全 PASS / `exit=0`：① 两段 campaign（A 六趟出击含一次低电、B 四次装填含一次中途离开）在 dt=1/50·1/200·1/1000 下**同 dt 两遍哈希逐位相同**、跨 dt 末态计数与进度一致；② 七条 pre-arm 阻塞**有且只有一条**且不许偷偷解锁；③ 时序（弹射 spin-up 0.9000 s=90 步、手抛比机坪快、装填 1800 步=18.00 s、离开→进度冻结 3.9950 s 不变后回来续装、跨相位余量偏差 <2.2 步/循环）；④ 低电 RTL **只计 1 次**（阈值下 625 步也只 1 次），落地沉降后 `WasFailsafe()` 归零；⑤ Recovery 终态 10 s 内 arm/装弹全无效，`Reset()` 是唯一出口；⑥ 退化参数（0/负/NaN）不造 NaN、`dt≤0/NaN` 只记拒绝不改状态。**并且做了变异测试证明这张表有牙齿**：去掉 carry／把 failsafe 计数挪进 Rtl／去掉装填暂停 ⇒ 对应判据立刻 FAIL。
+
+**UE 薄壳（4 文件 +1064 −2 行既有代码）**：`FpvQuadPawn.h` **23 个** `EditAnywhere`（含总开关 `bGroundOpsEnabled` 与发射方式五档下拉 `LaunchMethod`；`GroundSpinUpS/PreflightS/RearmSecPerRnd/RtlBatteryFrac/MagazineSize/MagazineInitial(-1=满挂)/PadRadiusCm/LaunchHoverThr/LaunchHandoverS/AutoRearm/TestTolS/SpinUpCurrentA/TestWatchdogS` + 本轮加的 `TestMinClimbM/RtlThrottle/RtlDescentRate/RtlTouchUnderM/HoverAltKp/HoverVelKd/ScriptClimbM/ScriptHoverWaitS`）+ `FpvQuadPawn.cpp` 门控与剧本 + `QuadSim.h` 只加 `BatteryFrac()` + `FpvWarHud.cpp` 中文映射与状态行。命令行只开三个数值旋钮（`-FpvSpinUpS= -FpvRearmS= -FpvMagSize=`，**只在 BeginPlay 建参时生效**，因为半截相位会对不上阈值；发射方式可运行期换）。
+- **免疫名单七条**（`bGroundOpsActive()`）：脚本航路靶机 / 钉死靶 / `-FpvTestFlight` / `-FPVTestCruise` / `-FPVFlyHold` / `FPV_AUTO_ENGAGE` 演示 / 撞树剧本——这些是**试验场夹具**，被地面流程门住就会让 ⑮/㉑ 那些实测数字不可比。全 diff 只删 2 行既有代码：① 旋翼音 `const float Target` → 非 const + 一行受 `GopsSpinUpAudio>=0` 保护的覆盖（免疫机体恒 −1 ⇒ 逐字不变）；② HUD `LOAD` 标签定位（排版，见第 8 条）。除此之外没有覆盖任何既有行为。
+- **门控**：非 `Airborne` ⇒ `In.armed=false; In.throttle=0`（spin-up 段**只**抬音效音量、绝不提前喂解锁，因为 `QuadSim.h:255` 的 `armed=false` 当步会清 crashed 闭锁、解锁还要求 `throttle<0.05`）；进 `Airborne` 那一帧置真并每帧续喂；离地后油门只钉 `GroundLaunchHandoverS`(0.5 s) 防当场拍地，到点交回杆量。
+- **防死锁门**（我自己写错过一次，被台架抓回来）：`bAtRearmStation = bOnPad && AutoRearm && (Magazine()==0 || !WantsLaunch || 已在 Rearming)`。多出最后一项是因为内核 `StepRearming` 见 station 转 false 就 `bPaused_=true` **冻住**（不是取消），而弹数只在 `FinishRearm` 一次性到账 ⇒ 按我原式，"装填中才按出击"会永久卡死（探针实测冻到 40 s 结束；带保护版 18.03 s 装满 → 19.67 s 起飞）。"空弹 + 请求出击"路径也实测过：先装满 4 发 → 放行 → 起飞，不死锁。
+
+**真引擎实测（第一轮 = 假通过，已判作废；下面是修好之后的数字）**：
+
+> ⚠️ **第一轮冒烟我差点把"假通过"当结论写进来**：`FPV_TEST_GROUND_OPS=1` 在 CityBattle/DroneFly 都打 `自检 通过`（起飞 1.61–1.77 s vs 期望 1.60 s、装填 6.01–6.15 s vs 6.00 s、`failsafe=0`、`Fatal/ensure/STATE=0`），但**机体从头到尾没离坪**。抓破它的两条独立证据：① `QuadSim.h:256` 的解锁语义是 `else if (!armed && !crashed && in.throttle < 0.05) armed = true;` —— 解锁**只在"同一帧 `in.armed=true` 且 `in.throttle<0.05`"时才锁上**，而门控在进 `Airborne` 的那一帧同时喂 `armed=true` 与 `throttle=0.62` ⇒ 桨从未转；② 日志自己招了：`AIRBORNE→RTL` 后 `RTL→LANDING` 只花 0.05 s、`LANDING→GROUNDED` 正好 0.20 s（= `landSettleS`），而 `bLanded` 要求 `z<0.5 m 且 |v|<0.3 m/s` ⇒ 真飞 3 s 再返航绝不可能 0.05 s 就"已着陆"。**根因是自检只量状态机自己的定时器**，压根没问物理世界发生过什么 —— 正是本仓"宁可打表也不印物理上不存在的数字"要防的失效模式。
+>
+> **修法四条**（全部 UE 侧，内核一字未动）：① 进 `Airborne` 的那一步只喂 `armed=true; throttle=0`，**下一步**才钉起转油门（对齐真电调"怠速解锁再推"的顺序）；② 自检尾巴追加 `解锁锁上=0|1 最大离地=x.xx m 接地速度=x.x m/s 内核crashed=0|1`，并新增 `GroundOpsTestMinClimbM`(默认 1.0 m) 硬判据："最大离地不足 1 m"或"内核 crashed=1" ⇒ 判失败（**不许为了过而调小阈值**）；③ `Rtl` 相不再喂 `throttle=0`（那等于任何高度返航都关机坠落，与 PX4 带动力下降的 RTL 语义相反），改喂 `GroundRtlThrottle`（默认 0.28 = DroneFly 巡航剧本 t=4s 时 0 km/h 的实测油门值，**待正式标定**；**这条"固定前馈油门"本身后来被证明不够，见下面第二轮**），`Landing` 相保留断油下沉、由"接地速度"打印暴露后果；④ 免疫/关闭机体不再打 `[GOPS] 启用 …`/`状态机复位 …`（第一轮连 `FPV_GROUND_OPS=0` 也照打这两条，等于"没启用的机器对外声称启用"）。
+
+**真引擎实测（第二轮，四修之后，两图都过）**：
+
+| 判据 | CityBattle(`-FPVNoAAA`) | DroneFly |
+|---|---|---|
+| 结论行 | `自检 通过` | `自检 通过` |
+| 起飞耗时 | 1.743 s（期望 1.600，**+0.143**） | 1.600 s（**+0.000**） |
+| 装填耗时 | 6.003 s（期望 6.000，+0.003） | 6.000 s（+0.000） |
+| `解锁锁上` | **1** | **1** |
+| `最大离地` | **2.00 m** | **2.01 m** |
+| `接地速度`(内核法向冲击峰值) | 0.62 m/s | 0.51 m/s |
+| `内核crashed` | **0** | **0** |
+| 阻塞位见过 | `NOT_ARMED\|SPINNING_UP\|AIRBORNE\|REARM_IN_PROGRESS` | 同 |
+| dt min/med/max | 0.0131/**0.0631**/0.2944 s（192 帧） | 0.0069/0.0130/0.4000 s（1067 帧） |
+| `Fatal`/`ensure`/`STATE` | 0/0/0 | 0/0/0 |
+
+一次真跑的分相时刻（CityBattle）：`解锁锁上 t=2.60` → `离地 3.04 s → 请求返航` → `返航下降闭环接管 t=5.62（目标 z=−0.02 m = 坪面 0.03 − 下压 0.05，下沉≤1.0 m/s，前馈 0.28）` → `接地 t=8.86（onGround 首次为真）` → `装填段起 t=9.20：装置×3 → ×4` → `装填段 OK 6.003 s`。⚠️ 剧本走 `GopsTestClock`、相位留痕走 `Sim.time`，**两套时钟原点差 ~0.17 s**，读日志别当成乱序。CityBattle 起飞偏差 +0.143 s 与它的中位帧长 63 ms（另有 294 ms 单帧，已被 `[TIME]` 报出并丢弃多余时长）同量级，DroneFly 那跑帧长 13 ms ⇒ 偏差 0.000 s ⇒ **这条耗时判据的分辨率就是帧长**，别拿 +0.14 当物理结论。
+
+**第二轮修好后当场暴露的第二个缺陷（不是同一个 bug，是新的一层）**：`自检 失败 … 剧本超时 (90s 未跑完) 相位=RTL 位置z=0.70m 速度=0.00m/s 装填耗时=0.00s 期望=0.00s` —— 机体**在 0.7 m 悬到看门狗叫**。机理：剧本的高度环只挂在相位还是 `Airborne` 的分支上，一进 `Rtl` 就没人再更新 `KbThrottle`，于是把 Airborne 末期那个≈悬停的杆量一路喂下去；而 `Rtl → Landing` 的迁移条件恰恰是 `bLanded` ⇒ **死结**。根因表述：**RTL 相没有下降权威**（内核是 acro、无位置环，把飞机开下来是宿主的职责，而宿主没写）。修法：把剧本那份 `GopsScriptThrottle` 提成**全工程唯一一条下降律** `HoverAssistThrottle(double ZTarget)`（外环 `Kp·Δz` → 期望垂速，双向夹在 ±`GroundRtlDescentRate`；内环 `Kd·(VzDes−vz)` → 期望垂加速度；再按内核常数 `da/dU = 8·maxThrust·w·(1−idle)/mass`、`w=√(mg/4maxThrust)` 换算油门增量；前馈 = `GroundRtlThrottle`），`Rtl` 相与剧本爬升段**共用它**，剧本自己那份下降分支整个删掉（`bGopsScriptDescend` 在 .h/.cpp 全文 0 命中，注释里也不留）——不留第二份下降律。剧本现在只剩"举请求"这一个动作。
+- 顺带抓到一条真缺陷（它自查）：`Rtl`/`Landing` 原先落进 `else` 分支被压 `In.armed=false` ⇒ **返航途中直接断电，所谓"着陆"是自由落体**。
+- **默认值纠错**：`GroundLaunchHoverThr 0.62 → 0.30`。0.62 是**台架实测静态悬停点 0.281** 的 2.2 倍，0.5 s 交接窗能把机顶到 24 m。悬停点测法（空中 z=1 m 钉油门 1 s、量 Δvz 过零内插）**是 g++ 台架数、不是引擎实测**，所以 `GroundRtlThrottle` 注释仍写"待正式标定"（电量下降/挂载变化后悬停点会漂）。
+- **我给的预测错了（好事，说明它没顺着我）**：我按"Landing 收油后自由落体那一段"预测接地 1.4~3.0 m/s，实测 **0.62/0.51 m/s** —— 闭环在离坪 10~45 cm 段已经把垂速收掉，收油时的剩余高度不足以加速到那个量级。
+
+**新增旋钮 5 个**（全部 `EditAnywhere` + `ClampMin/Max`，无命令行入口）：
+
+| 名 | 默认 | 量程 | 作用 |
+|---|---|---|---|
+| `GroundOpsTestMinClimbM` | 1.0 m | 0.1–50 | 自检硬判据：最大离地低于它就**判失败**（时序对而物理没动＝假通过） |
+| `GroundRtlDescentRate` | 1.0 m/s | 0.1–5.0 | 期望下沉速率上限；没它闭环会把机子砸下去 |
+| `GroundRtlTouchUnderM` | 0.05 m | 0.0–1.0 | 闭环目标压在坪面下一点点，否则渐近不动、`bLanded` 永不成立 |
+| `GroundHoverAltKp` / `GroundHoverVelKd` | 1.5 / 2.5 | 0–20 | 那条**唯一**高度环的外/内环增益（由剧本专用名 `GroundScriptAltKp/VelKd` 改名共用） |
+
+**回归零变化**（同批跑，免疫名单三跑）：撞树判定三轮同值 `impact=17.3 m/s (62 km/h)`（t 0.56→0.53→0.50 s 属帧长漂移），`[GHUD]` 条数 50=50，`STATE`/`Fatal`/`ensure` 三跑全 0，`[KINEMATIC]` 只在 `FPV_AUTO_ENGAGE` 演示跑里 2 条（符合预期）。第二轮 `[GOPS]` 在这三跑里 **0 条**（第一轮还漏 2/6/1 条，见下条）。
+
+**诚实条目 / 未收口**：
+1. 我写的冒烟断言"免疫跑里 grep 到 `[GOPS]` 就是缺陷"**两轮各抓到一条真缺陷**，现已收口（第二轮三跑 `[GOPS]=0` 实测）：
+   - 第一轮：`启用 …` 与 `状态机复位 …` 两条 Display 是**无条件**打的，连 `FPV_GROUND_OPS=0`（整体关闭）也照打 ⇒ 一台"根本没启用"的机体对外声称启用。改成门 `GroundOpsLogGate() && !bGopsEnableLogged`；注意**不能用 `bGroundOpsActive()`**，否则战场图首架机在放行前 `bWaitingForField` 会漏打启用行。
+   - 第二轮：`启用` 对了（真跑 GOPS 的两跑各 1 条、免疫三跑 0 条），但 `状态机复位 (ResetToStart)` 仍漏 2/6/1 条。机理与代码注释同源：**免疫 flag 的赋值时机比调用点晚**（`FPV_TEST_TREECRASH` 在 `Tick:1457` 才置位，`ResetToStart` 早就跑完了）⇒ 任何"猜 flag"的门都会漏。最终改**按事实判断**：新增 `bGopsEverActive`，唯一置真点就在打 `启用` 那个块里，复位门换成它——**没跑过的机器没有"复位"可言，跑过的机器复位必须留痕**（按 R 重来 / `FlipReset` 仍打，`ResetGroundOps` 只清 `bGopsEnableLogged` 不清它）。
+   - 一条既定语义（不是漏洞）：若某机**先跑过** GOPS、之后才被置免疫（如中途 `SetTestPin`），它的复位痕照打。
+   - 三条**非 GOPS** 的油门律（`SetScriptedCourse` 剧本 / 撞树演示段 / `-FPVFlyHold`）仍在同一文件里，属免疫路径，本轮**没动**——"全工程只准一条下降律"是限定在地面循环范围内的，不含糊过去。
+2. **内核没有"中止当前装填"的输入** ⇒ 装填进行中才按出击，仍要等本次装填跑完（`rearmSecPerRnd × 缺口`，默认 18 s 级）。下一步：给内核加 `Inputs::bAbortRearm` 并在判定台补对应判据。
+3. `IsOnPad()`（到部署点水平距离 <4 m）、`bLanded`（z<0.5 m 且 |v|<0.3 m/s）、**机坪即装填位** 三处都是**占位判据**（头注释已写明），等真机坪/补给位 Actor 到位只改 `IsOnPad()` 一处；手动请求装填也要等真补给位 + 一条键。
+4. **装置 magazine 与经济 `fpv_kamikaze` 尚未接线**：本轮只跑通时序与显示。出击扣 stock 的既有链路不动；下一步在 GameMode 侧接"仓库→挂架"，并给 `HandleEconomyChanged` 加地面态门（否则会"装填完成→AddStock→秒发一架"）。
+5. `GroundSpinUpCurrentA` 默认 **0**：52 A 是"桨功率≈转速³"拍出来的近似，按"不留未验证的旋钮/数字"不许默认进电池模型；旋钮留着，真值应从内核桨功率×转速曲线取（spin-up 段内核原本一度不扣电）。
+6. 复位**不回满弹药**（保持当前弹数）：坠机复位凭空补弹等于无中生有，也会骗过计数自检；外部改数走 `SetMagazine`。
+7. **顺带查出的现网事实**（与本 feature 无关但值得记）：`-FpvTestCruise` 剧本**没有终点**，沿 −X 平飞在 DroneFly `x≈−1207 m`(z≈112) 撞上地形——`ω=3006°/s / 3007°/s` 两次独立跑出同一时刻 `t=91.6 s`、接触力矩 12.7 N·m、随后 roll 翻 −180 停住，而 **`crashed` 仍为 0**（倒扣停住不判坠毁，这条要单独查）。这也解释了"同一条命令行两次跑出 24~50 条 `[GHUD]`"：帧长决定能否跑到撞击点，**不是仿真不确定**（同一点位的两次 ω 相差 0.03%），别把它当回归——已写进 `tools/README.md`。
+8. HUD 取证遗留的排版瑕疵已收口，**两处碰撞都以出图复核**：① `LOAD` 原画在 `gy-18Sc`，而倒 V 指针尖占 `gy-8Sc..gy` ⇒ 载荷≈1 g 时指针**穿过字身** → 上移到 `gy-30Sc`；② 上移后又与上方高度/空速带最末刻度 `1.0-` 只剩 ~2 px（读起来像 `LOAD1.0-`）；那条带每 ~28 px 一级，**竖向躲不掉**，所以改成**横向让**到尺身中段上方（指针竖向只占 `gy-8Sc..gy`，与标签竖向无交叠，不会重蹈①）。第二轮出图 `/tmp/opencode/crops_p8/lock{1,2}_load_tight.png` 人眼确认 1280×720 与 1920×1080 两档都让开。
+9. **`Rtl` 现在只是"原地缓降"，不飞回坪**：内核 acro 无位置环，闭环只管 z。要真返航需要"回坪水平制导"（水平 PD 或 trajectory）—— 与 ⑳㉑ 记的"PX4 `navigator` 的 RTL 语义"同一件事，做的时候借它的语义而不是自己发明。同时 `GroundRtlThrottle`(0.28) 与 `GroundHover*` 增益仍需**正式标定**（现在是台架悬停点 + 手工 Kp/Kd）。
+10. **内核语义缺口（下一步）**：`SpinUp → Airborne` 是**定时器**到点就切相位，与"机体真的离开地面"无关，所以"离地瞬间扣 1 发 / 架次+1"实际是"放行瞬间扣发"。 本轮靠 UE 侧自检的 `最大离地≥1 m` 硬判据把"没飞却算出击"堵在门外，但**内核层面仍然可以**在没飞的情况下计一次出击。 干净做法：给 `fpvops::Inputs` 加 `bAirborne`（真离地判据由宿主给），扣发/计数改由它驱动，并在 `tools/ground_ops_harness.cpp` 补一条判据 （"spin-up 计时到点但 `bAirborne=false` ⇒ 不许扣发"）—— 内核时序台已有位级重放，加这条几乎零成本。

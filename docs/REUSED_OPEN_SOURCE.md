@@ -138,7 +138,7 @@
 - **借的是管线与纪律，不是代码**：本仓 `Source/FPVWar/Tracking/FpvTrackCore.h` + `UFpvTrackManager`（步骤2）采用 SeaShield 的 **探测 → Kalman 航迹 → 火控(PIP) → 交战 → 杀伤评估** 分层与 **确定性 60Hz 核心、航迹零随机(随机只在传感器 plot)** 纪律；具体恒速 Kalman(CWNA 过程噪声/仅位置量测) 与 PIP 迭代均由本仓**从第一性原理自写**（`// ref: Nhahan/seashield` 标于 PIP 处）。
 - **明确未复用**：SeaShield 的海军**无控火箭齐射/外弹道表(thrust+阻力+RK4+风场)/齐射拦截 Pk** 与 3cm 曳光弹球形 Overlap 判定不匹配 → **不 port**，仅留作将来齐射分配/BDA 的接口范式。故 SeaShield 由"侦察待 port"降级为"架构已借鉴"。
 
-### D4 无人机地面循环：起飞 / 装弹 / 换弹 行为（用户 2026-12-24 追加待办，⏳ 适当时候开发）
+### D4 无人机地面循环：起飞 / 装弹 / 换弹 行为（用户 2026-12-24 追加待办，🟢 时序内核 + UE 薄壳已落地 = `PROJECT_STATE.md` ㉒；余下"发射装置 Actor / 经济接线 / 真机坪判据"待做）
 
 > 用户原话记要：**"后续加上无人机的起飞、装弹、换弹等行为（包括但不限于），充分参考成熟商业软件的设计，尽可能模仿与完善。先记下来，在适当时候开发。"**
 > 本节 = 设计观察清单 + 落地蓝图。**先观察、后自研**（军用地面流程无授权开源可直接 port，参照铁律 5/6：宽松件借鉴、GPL/专有仅观察行为自绘）。
@@ -156,12 +156,23 @@
 |---|---|---|---|
 | **Arma 3**（Bohemia）后勤系统 | 商业游戏 | 专有（仅观察） | "再补给"抽象：补给车/弹药箱→`setAmmo`/magazine 容量/分品类再装、虚拟货物、地勤动作；再装时机与交互距离 |
 | **DCS World**（Eagle Dynamics） | 商业模拟 | 专有（仅观察） | 地勤**热舱/冷舱再装填**、机场弹药装载页(loadout)、地勤车到位→逐站挂弹流程、装填进度与耗时 |
-| **QGroundControl / PX4** | **开源** | **Apache-2.0**（可借） | 真无人机 GCS **预检(pre-arm check)→解锁(arm)→起飞(takeoff)→RTL** 状态机、检查项失败阻断解锁、模式(Mission/Position/Stab)切换——最贴"起飞/解锁序列"的合法参考 |
+| **PX4 Autopilot** / **QGroundControl** | **开源** | **PX4 = BSD-3-Clause**（其官方贡献政策明写 "All code contributions must be made under the permissive BSD 3-clause license"）；**QGC = Apache-2.0** ⇒ 两者都属**可直接 port** 档（本台账原把 PX4 记成 Apache-2.0，字段不准，2026-12-25 纠正） | 真无人机 GCS **预检(pre-arm check)→解锁(arm)→起飞(takeoff)→RTL** 状态机、检查项失败阻断解锁、模式(Mission/Position/Stab)切换——最贴"起飞/解锁序列"的合法参考。**㉒ 已落地的正是这条**：pre-arm 位掩码 + arm→spin-up→takeoff→RTL→landing。**下一步还要从它借两件**（别自己发明）：① `control_allocator`（`CA_ROTOR_COUNT` 那套）= 电机/桨失效后的力矩重构，用来把现在的布尔开关 `GroundOpsAllowEngineOut` 填真；② `navigator` + failsafe 矩阵（低电/失联/围栏各自动作，含 `RTL` 带动力下降的语义）——⑳㉑ 为了让 157 m 落点散布可测是把 `MIS_LTRIGN`/`NAV_RTL_MIN_ZM` **关掉**的，真做返航制导时从这里取语义 |
 | **Mission Planner / ArduPilot** | 开源 | **GPL-3.0**（仅观察，不链接） | Arming 检查清单、Failsafe（低电量/RC 丢失/GPS 丢失→RTL/落地）行为语义——净室复刻行为 |
 | **Betaflight / iNav** | 开源 | **GPL-3.0**（仅观察） | Arm/disarm、pre-arm 阻塞原因提示、低电/失控保护(failsafe)手感——见 §C 红线（读语义不拷码） |
 | **LockOnTarget**（`J1blCblu`）/ EnhancedProjectile / GAS 冷却 GE | 开源 | **MIT** | 已在 D3；发射能力/弹药 definition/装填冷却用 GAS GameplayEffect cooldown tag 表达（引擎自带 GAS/GameplayDamage，开关即用，勿 vendored） |
 
-**落地蓝图（开工时）**
+**评估过但决定"不引入"（2026-12-25 记，免得下轮重新评估）**
+
+| 候选 | 许可 | 结论与理由 |
+|---|---|---|
+| **JSBSim** | **LGPL-2.1** | **不链**。① LGPL 在 UE 打包（monolithic 静态链）下会触发**可重链接义务**，按铁律 5 只能落到"谨慎/仅借鉴"档；② 它的强项是固定翼**表格化气动 + trim 求解器**，旋翼走 `rotor` 组件、社区资料停留在邮件列表 HOWTO，多旋翼 trim 至今还是研究课题，覆盖不了我们刚需的**每桨一阶转速滞后 / 地面效应 / C-rate→内阻→电压 sag**（这三样正是"自杀式俯冲末端功率塌陷"的物理支点）；③ 英制惯性单位（slug/ft/lb + NED）与 UE 的 cm/左手系又要一层换算（见 ㉑ 的 `10 cm = 1 m` 教训）。**值得借的是思路而非代码**：用它的 **trim 思想**把 `QuadSim.h` 里的裸常数（阻力、桨性能）反解成标定表——我们已有实测原料（静态悬停油门 0.281、平飞 −3.9 m/s² 减速段、俯冲 v_eff）。 |
+| **PX4 当运行时依赖**（SITL/MAVLink 桥） | BSD-3（许可没问题） | **不引**。它带 OS/中间件/进程/uORB/MAVLink，与 UE 帧同步要靠 lockstep 桥；官方对多机 SITL 到 6× 实时自己也留保留，而我们内核实测单步 ~0.4 ms、38× 实时。更根本的是：我们的玩法**不需要状态估计器**（游戏里是真值），引入它等于为用不上的两层付实时性。**借流程语义（已做）+ 借 control_allocator/navigator 语义（下一步）**。 |
+| **ArduPilot / Mission Planner / iNav** | GPL-3.0 | 仅观察（红线，见 §D）。已从它们借的是**行为形态**：arming checklist 逐条报因、failsafe 分类。 |
+
+**与两个成熟件的能力差（诚实边界）**：我们的 `QuadSim.h` 是 **acro-only**（角速度指令 + 油门，**没有位置/速度环**），比 PX4 的级联控制器低一整层——P8 的"返航只能原地缓降、不能飞回坪"就是这一层缺失的直接表现（`PROJECT_STATE.md` ㉒ 第 9 条）。换来的是两个它们都没有的性质：**UE-free 位级可重放**（时序判定台不链引擎头）与**和游戏后勤（弹药/机库/装填）耦合**。
+
+
+**落地蓝图（开工时）** — ⚠️ 前两条已被 ㉒ 的实际落地方式**修正**：状态机**没有**用 StateTree（`.uproject` 未启用 + 数据资产驱动没法 UE-free 位级重放），而是放进纯 C++ 头 `FpvGroundOps.h`；HUD 已加出击状态行与装置弹药显示。
 - **发射装置 Actor**：`MagazineSize`、`ReloadSec`、`bRearmInProgress`、可交互半径；出击走 `AFpvWarGameMode::LaunchNextAirframe`（已存在），改为扣装置弹药 + 进入装填冷却而非无限秒发。
 - **起飞/解锁状态机**：StateTree（引擎自带）表达 `Idle→SpinningUp→Cleared→Airborne→(RTL/Failsafe)`；参考 QGC 预检把"未解锁/未装弹/低电"做成阻断条件。
 - **换弹交互**：到补给点触发 `装填`（计时 + 进度 HUD + 地勤动画占位），完成 +1 到装置弹药；与库存经济（credits/补给扣款）打通。
