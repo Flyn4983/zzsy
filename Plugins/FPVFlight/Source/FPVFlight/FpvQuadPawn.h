@@ -243,7 +243,8 @@ private:
 	FProp Props[4];
 	UPROPERTY() TArray<TObjectPtr<UObject>> Keep;   // keeps the prop components / materials referenced
 
-	double Accum = 0;
+	double Accum = 0;            // 物理定步长累加器 (吃**未截断**真实时长, 见 Tick 的时间基注释)
+	bool bSlowTimeWarned = false;   // 单帧物理补步封顶首次咬住时告警一次 (说明该 run 已不可与时序比较)
 	float KbThrottle = 0;
 	FVector2D MouseStick = FVector2D::ZeroVector;   // 鼠标虚拟摇杆 (x=偏航, y=俯仰), -1..1
 	double LastMouseMove = -100;

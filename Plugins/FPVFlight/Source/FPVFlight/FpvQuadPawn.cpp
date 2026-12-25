@@ -621,7 +621,16 @@ void AFpvQuadPawn::UpdateInputs(float Dt)
 void AFpvQuadPawn::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	const float Dt = FMath::Min(DeltaSeconds, 0.05f);
+	// ── 时间基 (⑭ 现网级隐患根治) ─────────────────────────────────────────────────────────
+	// 旧写法 `Dt = min(DeltaSeconds, 0.05f)` 被**全部**下游吃用 (物理累加器/输入/相机/FlightTime/各种
+	// clock), 于是帧率低于 20fps 时每帧丢弃 (DeltaSeconds−50ms) 的真实时间 → 全体无人机连同计时一起
+	// 进入"慢动作", 且丢多少**取决于当时渲染负载** → 同一场景两次跑的行为不再可比 (脚本航路因此曾报
+	// "名义 22m/s 实际只推进 6.8m/s", 见下 bScriptedCourse 注释; 那次只修了脚本靶, 现把其余部分也归位)。
+	// 正确做法: 下游一律吃真实时长, **稳定性由物理自己的定步长保证** (PhysicsHz 切片), 截断只用于给
+	// 单帧补步封顶 (防死亡螺旋/断点恢复时一次跑几百步)。≥20fps 时 DeltaSeconds≤0.05 → 与旧写法逐位
+	// 相同, 故既有冒烟与截图轮基线不受影响; 只有低帧率场景从"慢动作"变成"正确但步进粗"。
+	const float Dt = DeltaSeconds;
+	constexpr float MaxCatchUpS = 0.2f;   // 单帧最多补 0.2s 物理 (≈20fps 以下的部分丢弃并告警)
 	Fps = FMath::Lerp(Fps, 1.f / FMath::Max(DeltaSeconds, 1e-4f), 0.05f);
 
 	// 数字试验场·脚本航路: 靶机在 Tick 顶强制贴合解析航路, 绕过飞行/场地/坠毁逻辑 (仅 SetScriptedCourse 时生效)。
@@ -722,6 +731,18 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 	W.bNear = GetWorld()->OverlapBlockingTestByChannel(ToUe(Sim.pos), FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(Reach * 100.0), W.ParamsSimple);
 	const double H = 1.0 / PhysicsHz;
 	Accum += Dt;
+	if (Accum > MaxCatchUpS)
+	{
+		// 封顶确实咬住了 = 本帧真实时长超过可补步上限 → 物理比墙钟慢, 该 run 的**交战时序不可**与其他 run
+		// 比较。宁可吵闹也不静默: 数字试验场最怕的就是"看起来跑完了, 其实模拟时长不够"。
+		if (!bSlowTimeWarned)
+		{
+			bSlowTimeWarned = true;
+			UE_LOG(LogTemp, Warning, TEXT("[TIME] %s 帧长 %.0fms 超过物理补步上限 %.0fms → 已丢弃多余时长"
+				"(此 run 的时序不可比较; 请降画质或用 -nullrhi)"), *GetName(), DeltaSeconds * 1e3, MaxCatchUpS * 1e3);
+		}
+		Accum = MaxCatchUpS;
+	}
 	const bool bWasCrashed = Sim.crashed;
 	while (Accum >= H) { Sim.Step(H, In, &W); Accum -= H; }
 	if (SettleTime > 0.f)   // 翻正复位后的短暂静止: 冻结速度/角速度, 让接触稳定
