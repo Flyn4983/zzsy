@@ -514,6 +514,8 @@ CCIP 调研建议升级直线射线为**前向积分小重力下垂制导弹道*
 
 **⑭ 顺带揪出的现网级隐患（待办，勿忘）**：`AFpvQuadPawn::Tick` 的 `Dt = Min(DeltaSeconds, 0.05f)` 是给 QuadSim 定步长保稳的上游做法，但它意味着**帧率低于 20 fps 时所有无人机（含玩家机）相对世界物体进入"慢动作"**——曳光弹、高炮、任务计时都按真 `dt` 走。本次是靶机踩中才暴露；实测离屏 6 fps 下靶机只有标称速度的 31%。修复只覆盖脚本靶（`SetScriptedCourse` 路径）。若"真实数字试验场"要在低帧率/高负载下仍可信，需二选一：(a) 给 QuadSim 积分做**定步长累加器**（一帧内多子步，稳且与帧率无关）；(b) 或让同场景的世界时钟也吃同一 clamp（一致但整体变慢，不推荐）。建议并入 P8 一起做（P8 会把出击/装弹循环接进来，正好统一时间基）。
 
+**验证汇总**：`FPVWarEditor` `BUILD_EXIT=0`（`-Werror` 0 警）；五个 UE-free 台（`fire_control_harness` / `ca_filter_ref_check` / `fc_error_attribution` / `fc_crossover` / `fc_doppler_value`）全 `-Wall -Wextra -Werror` 干净且位级重放；`tools/resim_fire.py` 为引擎日志的独立复算台（A/B/C 三判据）；靶场跑 `Fatal=0`、`EXIT=0`（按模拟时长自退）、`fire==fcx`（无在飞弹丢失）；shipping 默认路径不受影响（Mode2/门控/`-FC*`/`[FCF]` 取证全在 `-FCTest` 或 CVar 之后，仅"脚本航路时钟"一条落在插件内但只在 `SetScriptedCourse` 生效）。
+
 **⑳ HUD 载荷 G 的"两级"修法 + 顺带揪出仿真核一个会污染整段 run 的接触失控（r86）**。
 
 背景：左下 G 尺仪表在演示跑里长期打表（34~259 g），并且巡航/演示跑偶发 `att=NaN`。两条独立根因，都在这一轮闭合。
@@ -539,4 +541,15 @@ CCIP 调研建议升级直线射线为**前向积分小重力下垂制导弹道*
   - **新预警档第一次上岗就把"是谁推着 ω 涨的"答完**：`[OMEGA] …3322°/s @t=0.11s（着地=1 油门=0.00）力矩分解 N·m: 电机 0.0018 接触 66.4 角阻尼 0.019 桨洗 0 陀螺 0.60` ⇒ 真实翻滚，非控制器飞车、非负阻尼。带 AAA 的那跑（不加 `-FPVNoAAA`）另有一条**要写进口径的事实**：巡航机在 `t≈21 s` 被 `[AAA] HIT×4 → hp=0 → DESTROYED`，此后剧本失去控制、残骸自由落体砸地，触发 `OMEGA=3 CONTACT=3`（`接触 75~93 N·m`、其余项近零）而 `STATE=0` —— 这类"被击毁后的残骸"不是数值事故，做仪表取证时加 `-FPVNoAAA`（该开关令 `SpawnProtectS=1e9`、航迹恒 0，**火控验证禁用**）。
 - **⑳ 验证汇总**：`FPVWarEditor` `Result: Succeeded`（`-Werror` 0 警）；UE-free 台 `g++ -Wall -Wextra -Werror` 全清：`resting_contact_check` **VERDICT: PASS / EXIT=0**（代码默认参数在 `dt=1/500`（`physics_hz` 下限）与 `dt=1/2000`（现网默认）末态 `|ω|=0.00°/s`、`roll=0.0°`、`Δroll=0.00°`）、`quad_harness` 39/40 行与 HEAD 逐字符相同（例外见上条）、五个火控台 `build=0 run=0` 未受影响；UE 四跑（巡航×2、演示、撞树）全部 `Fatal=0`、`Handled ensure=0`、无 `-nan`、**`STATE=0`**；命令行旋钮 `-FpvContactK/Zeta/SubDt/SubMargin/Hold/MaxG/MaxRate`、`-FpvOmegaGate/OmegaWarn`、`FPVCruise{Z,Fwd,Pull,PullPitch,PullS,Spd,PitchMax}` 全部运行时可扫，缺省值即上述实测值。
 
-**验证汇总**：`FPVWarEditor` `BUILD_EXIT=0`（`-Werror` 0 警）；五个 UE-free 台（`fire_control_harness` / `ca_filter_ref_check` / `fc_error_attribution` / `fc_crossover` / `fc_doppler_value`）全 `-Wall -Wextra -Werror` 干净且位级重放；`tools/resim_fire.py` 为引擎日志的独立复算台（A/B/C 三判据）；靶场跑 `Fatal=0`、`EXIT=0`（按模拟时长自退）、`fire==fcx`（无在飞弹丢失）；shipping 默认路径不受影响（Mode2/门控/`-FC*`/`[FCF]` 取证全在 `-FCTest` 或 CVar 之后，仅"脚本航路时钟"一条落在插件内但只在 `SetScriptedCourse` 生效）。
+**㉑ 弹种 A/B 把"解算精度 vs 杀伤几何"这条账算清了，并且给 ⑱ 的弹速标定定了方向**（机器独占跑，`MODES="1" SECS=25 SPREAD=0 REPEAT=1 TRK=1`，同种子 `20261225`，`-nullrhi`，三跑全 `EXIT=0`、`fire==fcx`、`Fatal=0`；`-FCSpreadDeg=0` 关掉机械散布 ⇒ 弹间只剩**弹道与解算**的差别）。
+
+| 弹种 | v₀ | 射速/点射/换弹 | 判定半径 | fire | 有效样本 n | median approach | p90 | ≤1 m | approach<判定半径 | 引擎 HIT | HIT/fire | TOF≈209/v₀ |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `AP_35MM`（现网默认） | 380 m/s | 10/s · 5 · 1.8 s | 20+25=45 cm | 45 | 38 | **2.94 m** | 5.22 | 6 | 2 | 2 | 4.4% | 0.55 s |
+| `AP_35MM_HV` | 1100 m/s | 10/s · 5 · 2.2 s | 45 cm | 40 | 32 | **0.79 m** | 1.23 | 25 | 7 | 8 | 20.0% | 0.19 s |
+| `HE_35MM` | 300 m/s | 8/s · 3 · 2.4 s | 25+30=55 cm | 24 | 18 | **3.46 m** | 5.05 | 2 | 1 | 1 | 4.2% | 0.70 s |
+
+- **杠杆是弹速（⇒飞行时间⇒提前量误差），不是杀伤几何**：`AP_35MM` 与 `AP_35MM_HV` 判定半径**完全相同（45 cm）**，只把 v₀ 从 380 抬到 1100 m/s，median 就从 2.94 m 掉到 0.79 m（3.7×），每发命中率 4.4%→20%（4.5×）。反过来 `HE_35MM` 把判定半径加到 55 cm（+22%），却因 v₀ 最低（300 m/s）成为**命中率最差**的一档。median 随 TOF 单调上升（三点幂律指数在 0.7~1.2 之间，样本太少不做拟合），与"提前量误差 ≈ 目标机动不确定度 × TOF"的量纲一致 —— 这正是 ⑯ 那条 `T = R/v_s` 上限的实测版本。
+- **期望伤害也站在弹速这边**（伤害 × HIT）：AP 25×2 = 50、HV 18×8 = 144、HE 60×1 = 60。所以"HE=面杀伤所以更凶"在这个几何（slantCPA 209 m、靶机 22 m/s、0.3 Hz 机动）里不成立：它的定位应该是**打不准时的兜底**，当成通用弹种会让防空期望效能掉到 HV 的 42%。
+- **仪器诚实性两条**（都要记着）：① `REPEAT=1` 自检报 **`两遍不一致 ✗`**（均值差 −0.04 m、第 1 遍更优 63%）⇒ 逐弹**不可配对**，只有分位数能用；抖动来源是每模拟秒帧数（本批 268~389 帧/s），跟 `[FC] 种子流确定性` 说的 RNG 流不是一回事。本批结论差异（2.15 m）高出该噪声底 ~50 倍，可当结论。② HV 有 **8 次引擎 `HIT` 而分位数口径只有 7 发** `approach<45cm` ⇒ 帧采样把"最近接近距离"系统性抬高，真实 median 略优于报值（AP/HE 两档 计数与 HIT 完全吻合）。
+- **对 ⑱ 与弹速标定的含义（下次动手直接用）**：现网默认 380 m/s 比真实 35 mm 高炮 HVABT（~1100–1400 m/s）低 3 倍，本批实测说明这个偏低**直接吃掉 3.7 倍解算精度**，所以"默认弹速"不该维持 380。但翻它会连带改 ⑯ 的弹药上限算式（`T=R/v_s`）、曳光存命时长需求（1.5 s 在 1100 m/s 下够飞 1.6 km）与防空节奏（射速/点射/换弹），因此**与 P8 出击-装弹循环一起标定**，本轮只把证据与方向写死：候选默认区间 900–1100 m/s。
