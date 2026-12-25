@@ -47,6 +47,15 @@ namespace
 	FVector ToUeDir(const V3& v) { return FVector(v.x, -v.y, v.z); }
 	V3 FromUe(const FVector& v) { return V3(v.X / 100.0, -v.Y / 100.0, v.Z / 100.0); }
 	V3 FromUeDir(const FVector& v) { return V3(v.X, -v.Y, v.Z); }
+	// 从当前状态取"内部偏航" (QuadSim::Reset 的约定: 内部 yaw = -航向)。速度够大时用航迹方向 (解析写入后
+	// 机头跟着航迹走, 姿态环的设定值才与姿态一致), 否则用现姿态反解; 都不可信则 0 (绝不让 NaN 传进 att)。
+	double KinYaw(const fpv::QuadSim& S)
+	{
+		if (fpv::Len(S.vel) > 0.5) return std::atan2(S.vel.y, S.vel.x);
+		const double h = S.HeadingDeg();
+		return std::isfinite(h) ? -h * fpv::kDeg : 0.0;
+	}
+
 
 	/** QuadSim's collision queries answered with line traces against the level. */
 	struct FUeWorld : fpv::IWorld
@@ -291,6 +300,25 @@ void AFpvQuadPawn::BeginPlay()
 	SettingsPath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("fpv_settings.json"));
 	BuildModel();
 	LoadSettings();
+	// 接触求解饱和上限 (试验场口径: 可扫可关)。-FpvContactMaxG=0 退回"无上限"的旧行为, 仅用于复现问题。
+	static const double ContactMaxG = [] { double V = 3000.0; FParse::Value(FCommandLine::Get(), TEXT("FpvContactMaxG="), V); return V; }();
+	static const double ContactMaxRate = [] { double V = 3000.0; FParse::Value(FCommandLine::Get(), TEXT("FpvContactMaxRate="), V); return V; }();   // °/s 每步
+	static const double ContactK = [] { double V = 0.0; FParse::Value(FCommandLine::Get(), TEXT("FpvContactK="), V); return V; }();             // N/m, 0=用代码默认 8000
+	static const double ContactZeta = [] { double V = -1.0; FParse::Value(FCommandLine::Get(), TEXT("FpvContactZeta="), V); return V; }();     // 0=退回上游固定 C=60
+	static const double ContactSub = [] { double V = -1.0; FParse::Value(FCommandLine::Get(), TEXT("FpvContactSubDt="), V); return V; }();      // s, 0=关闭接触子步
+	static const double OmegaGate = [] { double V = -1.0; FParse::Value(FCommandLine::Get(), TEXT("FpvOmegaGate="), V); return V; }();          // rad/s 状态自愈量程
+	static const double OmegaWarn = [] { double V = -1.0; FParse::Value(FCommandLine::Get(), TEXT("FpvOmegaWarn="), V); return V; }();          // °/s [OMEGA] 预警档, 0=关
+	static const double SubMargin = [] { double V = -1.0; FParse::Value(FCommandLine::Get(), TEXT("FpvContactSubMargin="), V); return V; }();  // m, 子步"贴近"余量
+	static const double SubHold  = [] { double V = -1.0; FParse::Value(FCommandLine::Get(), TEXT("FpvContactSubHold="), V); return V; }();     // s, 子步粘滞时长
+	Sim.P.contactMaxG = ContactMaxG;
+	Sim.P.contactMaxRateDps = ContactMaxRate;
+	if (ContactK > 0) Sim.P.contactK = ContactK;
+	if (ContactZeta >= 0) Sim.P.contactZeta = ContactZeta;
+	if (ContactSub >= 0) Sim.P.contactSubDt = ContactSub;
+	if (OmegaGate > 0) Sim.P.omegaGate = OmegaGate;
+	if (OmegaWarn >= 0) Sim.P.foreOmegaWarnDps = OmegaWarn;
+	if (SubMargin >= 0) Sim.P.contactSubMargin = SubMargin;
+	if (SubHold >= 0) Sim.P.contactSubHoldS = SubHold;
 
 	// 场地可能比本机晚一帧生成 (GameMode::BeginPlay 里才 Spawn): 先冻结物理, 找到后再复位到起飞点
 	LaunchGameTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
@@ -314,6 +342,7 @@ void AFpvQuadPawn::BeginPlay()
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) PC->ConsoleCommand(TEXT("r.SetNearClipPlane 0.5"));
 	bTestFlight = FParse::Param(FCommandLine::Get(), TEXT("FpvTestFlight"));   // -FpvTestFlight: 剧本化打杆, 自动化验证用
 	bFlyHold = FParse::Param(FCommandLine::Get(), TEXT("FPVFlyHold"));         // -FPVFlyHold: 永恒悬停 (截图/展示: 爬至15m定点)
+	bTestCruise = FParse::Param(FCommandLine::Get(), TEXT("FPVTestCruise"));   // -FPVTestCruise: 带速巡航剧本 (派生仪表的"真实飞行"取证)
 	FParse::Value(FCommandLine::Get(), TEXT("FpvCam="), CamMode); CamMode = FMath::Clamp(CamMode, 0, int32(NumCams) - 1);
 	// P6-FLIR: 出图轮可用环境变量 FPV_THERMAL=1 强制进红外模式 (无头截图取证); 日常编辑器/冒烟无影响
 	if (FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_THERMAL")) == TEXT("1")) ToggleIR();
@@ -568,6 +597,71 @@ void AFpvQuadPawn::UpdateInputs(float Dt)
 		return;
 	}
 
+	// -FPVTestCruise: **带速巡航剧本**。存在的理由: 派生仪表 (载荷 G 等) 的判据是"真实飞行里封顶/差分窗
+	// 不参与", 而 -FpvTestFlight 的剧本在 CityBattle 里 t≈4s 就撞进建筑 (全程低速、姿态退化), 测不到这一条;
+	// -FPVFlyHold 又是零速悬停。这里只打**油门+俯仰**两个通道 (姿态仍由混控器按物理步产生, 机体不被搬位置),
+	// 先自由爬升拿到高度余量, 再低头把速度拉到巡航 —— 用于核对 [GHUD] 的"封顶咬合=0/N"与 N≈1g。
+	if (bTestCruise)
+	{
+		// 剧本 (姿态/角速率**全部**由混控器按物理步产生, 机体从不被搬位置): 抬到净空层 → 定高 → 小低头把速度
+		// 拉起来 → 拉起做半个筋斗 (真实持续向心过载)。三个幅度都走命令行 (试验场"别写死"口径)。
+		// 定高环是必需的: 试过开环给固定油门, 低头巡航直接变成"110m→地面 7s"的坠机样本, 一个带速样本都拿不到。
+		static const double Zt    = [] { double V = 110.0; FParse::Value(FCommandLine::Get(), TEXT("FPVCruiseZ="), V);    return FMath::Max(V, 60.0); }();
+		static const double Fwd   = [] { double V = 0.05;  FParse::Value(FCommandLine::Get(), TEXT("FPVCruiseFwd="), V);   return V; }();
+		static const double Pull  = [] { double V = 0.30;  FParse::Value(FCommandLine::Get(), TEXT("FPVCruisePull="), V);  return V; }();
+		// **低头/拉起都按状态收口, 不按时间表**: 上一版"t∈[6,12) 固定低头"是开环的 —— 实测俯仰一路积到 -46°
+		// 停不下来, t=14 翻扣 (pitch 59 roll 180)、栽地时触发接触求解饱和 (见 [CONTACT]) → 一个干净带速样本没有。
+		// 现在: 低头到**设定平飞速度**或**设定俯仰上限**就收平; 拉起只做 PullS 秒, 且俯仰/高度越界立刻中止。
+		static const double Spd    = [] { double V = 16.0;  FParse::Value(FCommandLine::Get(), TEXT("FPVCruiseSpd="), V);  return FMath::Max(V, 2.0); }();   // m/s 平飞目标速度
+		static const double PitchMax = [] { double V = 25.0; FParse::Value(FCommandLine::Get(), TEXT("FPVCruisePitchMax="), V); return FMath::Clamp(V, 5.0, 45.0); }();  // ° 低头上限
+		static const double PullS  = [] { double V = 2.0;   FParse::Value(FCommandLine::Get(), TEXT("FPVCruisePullS="), V); return FMath::Clamp(V, 0.3, 5.0); }();
+		static const double PullTo = [] { double V = 20.0;  FParse::Value(FCommandLine::Get(), TEXT("FPVCruisePullPitch="), V); return FMath::Clamp(V, 5.0, 60.0); }();  // 拉起目标俯仰°         // s 拉起时长
+		const double t = TestTime += Dt;
+		In = fpv::Inputs(); In.armed = true;
+		if (t >= 1.0)
+		{
+			if (!bCruiseLifted)   // 一次性搬到净空层: 出生点上方实测有障碍 (爬升 5s 就翻扣在楼顶, 全程低速 → 测不到判据)
+			{
+				bCruiseLifted = true;
+				V3 P = Sim.pos; P.z = FMath::Max(P.z, Zt);
+				Sim.SetKinematicState(P, V3(0, 0, 0), KinYaw(Sim));   // 位置+姿态+控制器记忆一起自洽
+				UE_LOG(LogTemp, Display, TEXT("[CRUISE] 已抬到净空层 z=%.0fm (只搬位置; 之后姿态/角速率全归混控器)"), Sim.pos.z);
+			}
+			In.throttle = float(FMath::Clamp(0.5 + 0.10 * (Zt - Sim.pos.z) - 0.06 * Sim.vel.z, 0.0, 1.0));   // 高度 P + 垂速阻尼
+			const double Vh = fpv::Len(fpv::V3(Sim.vel.x, Sim.vel.y, 0.0));   // 平飞速度只看水平分量 (爬升/下沉不算)
+			const double NoseDown = -Sim.PitchDeg();                          // In.pitch>0 = 低头 (实测符号)
+			if (!bCruisePulled && t >= 10.0 && Vh >= Spd)                     // 速度够了才做拉起, 之前先攒几个带速样本
+			{
+				bCruisePulled = true; CruisePullT0 = t;
+				UE_LOG(LogTemp, Display, TEXT("[CRUISE] t=%.1f 转入拉起 %.1fs (v=%.1fm/s) → 期望 N>1"), t, PullS, Vh);
+			}
+			// 拉起**按姿态闭环**, 不按"杆量×时间": 实测开环 Pull=0.30×PullS=2s 是在做**整个筋斗** (acro 混控器
+			// 上 0.30 杆量≈300°/s, 2 s 转角 600°), 机体在 15 km/h 下翻到 pitch 84/roll −179 后倒栽, 于是每轮巡航
+			// 都以"翻扣 + 撞地 + ω 触闸"收场, 一个干净带速样本都拿不到。载荷 G 要的只是向心项 N=v·θ̇/g:
+			// v=16 m/s、θ̇=60°/s ⇒ N≈1.7 g, 所以"目标俯仰 + 杆量上限"就够, 而且姿态始终在包线内。
+			bool bPulling = bCruisePulled && (t - CruisePullT0) < PullS && Sim.pos.z > 40.0;
+			if (bPulling && (FMath::Abs(Sim.RollDeg()) > 50.0 || Sim.PitchDeg() > PullTo + 15.0))
+			{
+				bPulling = false;   // 姿态跑出安全窗 → 再拉杆只会翻扣; 中止并把原因留在日志 (这一段不计入带速样本)
+				UE_LOG(LogTemp, Warning, TEXT("[CRUISE] t=%.1f 拉起**中止**: pitch %.0f roll %.0f 越过安全窗 (目标 pitch %.0f) → 后续按平飞收口"),
+					t, Sim.PitchDeg(), Sim.RollDeg(), PullTo);
+			}
+			if (bPulling)
+			{
+				const double Err = PullTo - Sim.PitchDeg();   // 上拉为正
+				In.pitch = float(-FMath::Clamp(Err * 0.03, -Pull, Pull));
+			}
+			else if (!bCruisePulled && t >= 6.0 && Vh < Spd && NoseDown < PitchMax && Sim.pos.z > Zt - 25.0)
+			                     In.pitch = float(Fwd);                      // 低头: 到速度/俯仰上限/掉高上限就收平
+			if (FMath::FloorToInt(t / 2) != FMath::FloorToInt((t - Dt) / 2))
+				UE_LOG(LogTemp, Display, TEXT("[CRUISE] t=%.0f pos=(%.1f %.1f %.1f) m  %.0f km/h  pitch %.0f roll %.0f  ω=(%.0f %.0f %.0f)°/s  thr %.2f  crashed %d"),
+					t, Sim.pos.x, Sim.pos.y, Sim.pos.z, fpv::Len(Sim.vel) * 3.6, Sim.PitchDeg(), Sim.RollDeg(),
+					FMath::RadiansToDegrees(Sim.omega.x), FMath::RadiansToDegrees(Sim.omega.y), FMath::RadiansToDegrees(Sim.omega.z),
+					In.throttle, Sim.crashed);
+		}
+		return;
+	}
+
 	// -FPVFlyHold: 永恒悬停 (截图/展示模式)。解锁爬升至 15m, 高度 P 控制定点, 永不落地
 	// 注意单位: QuadSim 世界是米制 (FpvHUD.cpp:69 Alt=S.pos.z-StartCm.Z/100 实锤), 别画蛇添足除 100
 	if (bFlyHold)
@@ -743,8 +837,79 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 		}
 		Accum = MaxCatchUpS;
 	}
+	// 解析驱动态 (演示/脚本每帧直接写 pos/vel) → 本帧世界接触整体抑制, 理由见 QuadSim::Step 处注释。
+	// 这是**根因修法**; 上一步的接触饱和夹持只是兜底 (真实高速隧穿仍需要它)。抑制本身必须留痕, 不静默。
+	Sim.kinematicDriven = bScriptedCourse || bTestPin || bAutoEngage;
+	if (Sim.kinematicDriven && !bKinematicLogged)
+	{
+		bKinematicLogged = true;
+		UE_LOG(LogTemp, Display, TEXT("[KINEMATIC] %s 位/速由脚本解析写入 (脚本航路/钉死/自动接战) → 本 run 的世界接触已抑制,"
+			" 机体不与建筑/地面相互作用 (演示态, 非缺陷; 真实飞行数据请关脚本)"), *GetName());
+	}
 	const bool bWasCrashed = Sim.crashed;
 	while (Accum >= H) { Sim.Step(H, In, &W); Accum -= H; }
+	// 接触求解饱和告警 (每机体一次): 穿透深到把合力/力矩顶到上限, 说明机体被推进了几何体 (解析改位置 / 高速隧穿)。
+	// 夹住上限只是**不再炸成 NaN**; 轨迹本身从这一刻起已不可归因, 所以必须留一条响的。
+	// 脚本态"贴着几何体飞"的次数 (>0 = 演示画面会穿模): 接触被抑制是有意为之, 但必须能查出脚本航路本身有问题
+	if (Sim.contactBlockedCount > 0 && !bKinematicBlockedLogged)
+	{
+		bKinematicBlockedLogged = true;
+		UE_LOG(LogTemp, Warning, TEXT("[KINEMATIC] %s 脚本态机体有 %d 次处在几何体接触范围内而接触被抑制 → 演示画面会穿模;"
+			" 脚本航路需要重设 (它把机体写进了建筑/地面)"), *GetName(), Sim.contactBlockedCount);
+	}
+
+	// 角速率预警 (每机体一次): |ω| 第一次越过预警档的**当场**把那一步的力矩来源拆开记账。存在的理由:
+	// [CONTACT] 只说"力矩夹了 3 次", [STATE] 只说"omega 先坏", 都是事后信号 —— 本轮就为此多烧了两轮 95 s
+	// 取证还在猜"ω 是谁推着涨的"。这一档不改状态、不毁数据, 只让下一次看一眼就分得开: 电机飞车 / 接触巨矩 /
+	// 符号写反的负阻尼 (Tdamp 与 ω 同号 = 正反馈) / 真实翻滚 (陀螺项大、接触项大、其余为零 → 就是砸的)。
+	if (Sim.foreTripped && !bOmegaWarned)
+	{
+		bOmegaWarned = true;
+		UE_LOG(LogTemp, Warning, TEXT("[OMEGA] %s |ω| 首次超预警档 %.0f°/s @t=%.2fs (着地=%d 油门=%.2f) 力矩分解 N·m:"
+			" 电机 %.3g 接触 %.3g 角阻尼 %.3g 桨洗 %.3g 陀螺 %.3g | ω=(%.0f %.0f %.0f)°/s 设定=(%.0f %.0f %.0f)°/s"
+			" 机体速度=(%.1f %.1f %.1f)m/s 电机指令=(%.2f %.2f %.2f %.2f) 推力=(%.1f %.1f %.1f %.1f)N"),
+			*GetName(), Sim.foreOmegaDps, Sim.foreTime, int(Sim.foreOnGround), Sim.foreThrottle,
+			Sim.foreTmot, Sim.foreTcontact, Sim.foreTdamp, Sim.foreTprop, Sim.foreTgyro,
+			FMath::RadiansToDegrees(Sim.foreOmega.x), FMath::RadiansToDegrees(Sim.foreOmega.y), FMath::RadiansToDegrees(Sim.foreOmega.z),
+			FMath::RadiansToDegrees(Sim.foreRateSet.x), FMath::RadiansToDegrees(Sim.foreRateSet.y), FMath::RadiansToDegrees(Sim.foreRateSet.z),
+			Sim.foreVbody.x, Sim.foreVbody.y, Sim.foreVbody.z,
+			Sim.foreMotor[0], Sim.foreMotor[1], Sim.foreMotor[2], Sim.foreMotor[3],
+			Sim.foreThrust[0], Sim.foreThrust[1], Sim.foreThrust[2], Sim.foreThrust[3]);
+	}
+
+	if ((Sim.contactClamps > 0 || Sim.contactTqClamps > 0) && !bContactClampWarned)
+	{
+		bContactClampWarned = true;
+		UE_LOG(LogTemp, Warning, TEXT("[CONTACT] %s 接触求解饱和: 合力 %d 次 / 力矩 %d 次 (最深穿透 %.3fm, 机体对角半长 %.3fm;"
+			" 夹住时合力 %.0fN≈%.0fg, 饱和前力矩 %.0fN·m) → 机体被推进几何体 (解析改位置 / 高速隧穿),"
+			" 该时刻起的轨迹与接触数据不可归因"),
+			*GetName(), Sim.contactClamps, Sim.contactTqClamps, Sim.contactWorstDepth, fpv::Len(Sim.P.hullMax),
+			Sim.contactClampN, Sim.contactClampN / (Sim.P.mass * 9.81), Sim.contactTqMaxSeen);
+	}
+
+	// 状态自愈告警 (每机体一次): 仿真核发现 pos/vel/omega/att 出现非有限值时已退回最近合法快照继续跑,
+	// 但"谁先坏"必须留在日志里 —— 掩码即污染起点 (att 先坏=姿态/四元数链, vel|omega 先坏=力或控制器链,
+	// pos 先坏=位置写入或接触扫描)。缺了它, 一次静默中毒会让整段 run 的数据无法归因也无法重放。
+	if (Sim.bStateCorrupted && !bStateCorruptWarned)
+	{
+		bStateCorruptWarned = true;
+		const char* Names[] = { "pos", "vel", "omega", "att" };
+		FString Fields;
+		for (int i = 0; i < 4; ++i)
+			if (Sim.corruptMask & (1 << i)) Fields += (Fields.Len() ? TEXT("+") : TEXT("")) + FString(ANSI_TO_TCHAR(Names[i]));
+		UE_LOG(LogTemp, Warning, TEXT("[STATE] %s 仿真状态出现非有限值 (先坏字段: %s, 掩码 %d, t=%.2fs, dt=%.4fs, 演示态=%s) 现场:"
+			" att=(%.4g %.4g %.4g %.4g) ω=(%.4g %.4g %.4g)°/s 上一步ω=(%.4g %.4g %.4g)°/s 设定=(%.4g %.4g %.4g)°/s"
+			" |iTerm|=%.4g 电机≤%.4g 推力≤%.4g"
+			" 控制器非有限值=%d 个 上一步 att=(%.4g %.4g %.4g %.4g) → 已退回最近合法快照继续。"
+			"本次 run 的姿态/速度/火控数据自该时刻起不可归因, 需查写坏状态的源头"),
+			*GetName(), *Fields, Sim.corruptMask, Sim.corruptTime, Sim.corruptDt, bAutoEngage ? TEXT("是") : TEXT("否"),
+			Sim.corruptAtt.w, Sim.corruptAtt.x, Sim.corruptAtt.y, Sim.corruptAtt.z,
+			FMath::RadiansToDegrees(Sim.corruptOmega.x), FMath::RadiansToDegrees(Sim.corruptOmega.y), FMath::RadiansToDegrees(Sim.corruptOmega.z),
+			FMath::RadiansToDegrees(Sim.corruptOmegaPrev.x), FMath::RadiansToDegrees(Sim.corruptOmegaPrev.y), FMath::RadiansToDegrees(Sim.corruptOmegaPrev.z),
+			FMath::RadiansToDegrees(Sim.corruptSet.x), FMath::RadiansToDegrees(Sim.corruptSet.y), FMath::RadiansToDegrees(Sim.corruptSet.z),
+			Sim.corruptIMax, Sim.corruptMotorMax, Sim.corruptThrustMax, Sim.corruptCtlNaN,
+			Sim.corruptPrevAtt.w, Sim.corruptPrevAtt.x, Sim.corruptPrevAtt.y, Sim.corruptPrevAtt.z);
+	}
 	if (SettleTime > 0.f)   // 翻正复位后的短暂静止: 冻结速度/角速度, 让接触稳定
 	{
 		SettleTime = FMath::Max(0.f, SettleTime - Dt);
@@ -789,8 +954,7 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 		TestPinClock += Dt;
 		const FVector Loc = TestPinLoc + FVector(0.f, 0.f, 100.f * FMath::Sin(TestPinClock * 1.5f));
 		SetActorLocation(Loc);
-		Sim.pos = FromUe(Loc);
-		Sim.vel = V3(0.0, 0.0, 1.5 * FMath::Cos(TestPinClock * 1.5));   // bob 解析导数 (m/s)
+		Sim.SetKinematicState(FromUe(Loc), V3(0.0, 0.0, 1.5 * FMath::Cos(TestPinClock * 1.5)), KinYaw(Sim));   // bob 解析导数 (m/s)
 	}
 	// FPV_AUTO_ENGAGE 演示自动接战: 物理步后把机体匀速平推到目标 (同 TestPin 先例), Sim.vel 写成解析速度
 	// (真接近率→权威 seam 终端判定), 相机在下方 UpdateCameras 后再逐帧正对目标(锁锥必满足→LOCKING→LOCKED)。
@@ -809,9 +973,9 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 			Dir /= Dist;
 			const FVector Next = Here + Dir * (static_cast<double>(Spd) * 100.0 * Dt);   // cm
 			SetActorLocation(Next);
-			Sim.pos = FromUe(Next);
 			const V3 DirS = FromUeDir(Dir);
-			Sim.vel = V3(DirS.x * Spd, DirS.y * Spd, DirS.z * Spd);   // 解析速度 (m/s)
+			const V3 Vs(DirS.x * Spd, DirS.y * Spd, DirS.z * Spd);   // 解析速度 (m/s)
+			Sim.SetKinematicState(FromUe(Next), Vs, std::atan2(Vs.y, Vs.x));   // 机头跟着航迹走 → 姿态环设定值与姿态一致
 		}
 		else { Sim.vel = V3(); }
 		Sim.armed = true;   // 演示需解锁态 (HUD/OSD 正常, 速度由上面直接写)

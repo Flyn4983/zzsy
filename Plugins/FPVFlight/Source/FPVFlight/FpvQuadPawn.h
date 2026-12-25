@@ -116,6 +116,9 @@ public:
 	 *  Sim.vel 写成解析速度(真接近率→终端判定)。分离 FlyTo/Aim 是为做"高空接近走廊"(Aim 在锥内必满足锁, FlyTo 抬高避开建筑)。
 	 *  插件只拿世界坐标, 不依赖游戏类。 */
 	void SetAutoEngage(bool bOn, const FVector& AimCm, float SpeedMps = 45.f, const FVector& FlyToCm = FVector::ZeroVector) { bAutoEngage = bOn; if (!AimCm.IsZero()) AutoEngageTgtCm = AimCm; if (!FlyToCm.IsZero()) AutoEngageFlyToCm = FlyToCm; AutoEngageSpeedMps = SpeedMps; }
+	// IsAutoEngage/IsTestPin/HasScriptedCourse 合起来回答一件事: 姿态·位置·速度是否被脚本直接改写过。
+	// HUD 的"协调飞行"类派生仪表 (载荷 G) 靠它决定要不要抑制 —— 那种状态下 ψ̇/θ̇ 虽然仍是积分出来的,
+	// 但它对应的不是任何一条真实飞行轨迹, 印出来的 G 是假的。
 	bool IsAutoEngage() const { return bAutoEngage; }
 	bool bAutoEngage = false;                       // 演示自动接战开关
 	FVector AutoEngageTgtCm = FVector::ZeroVector;  // 相机瞄准点 (真实靶, 世界 cm)
@@ -183,6 +186,7 @@ public:
 		CourseWeaveAmpCm = WeaveAmpCm; CourseWeaveFreqHz = WeaveFreqHz; CourseClock = 0.0;
 	}
 	bool HasScriptedCourse() const { return bScriptedCourse; }
+	bool IsTestPin() const { return bTestPin; }   // 三者合用见 IsAutoEngage 上方注释
 
 	// ---- IFpvDamageable (P4§1)
 	virtual FFpvDamageResult ApplyFpvDamage_Implementation(const FFpvDamageRequest& Request) override;
@@ -245,6 +249,11 @@ private:
 
 	double Accum = 0;            // 物理定步长累加器 (吃**未截断**真实时长, 见 Tick 的时间基注释)
 	bool bSlowTimeWarned = false;   // 单帧物理补步封顶首次咬住时告警一次 (说明该 run 已不可与时序比较)
+	bool bContactClampWarned = false;
+	bool bOmegaWarned = false;          // [OMEGA] 力矩分解预警: 每机体一次                 // 接触求解饱和已告警 (每机体一次)
+	bool bKinematicLogged = false;                    // 解析驱动态 (接触已抑制) 已留痕 (每机体一次)
+	bool bKinematicBlockedLogged = false;             // 脚本态"贴近几何体"已告警 (每机体一次)
+	bool bStateCorruptWarned = false;                   // 仿真核 NaN 自愈已告警 (每机体一次)
 	float KbThrottle = 0;
 	FVector2D MouseStick = FVector2D::ZeroVector;   // 鼠标虚拟摇杆 (x=偏航, y=俯仰), -1..1
 	double LastMouseMove = -100;
@@ -254,7 +263,11 @@ private:
 	bool bCrashReported = false;                    // 本次 crashed 已广播过 OnCrashed (复位后重新允许)
 	FVector ChasePos = FVector::ZeroVector;
 	bool bTestFlight = false; double TestTime = 0;
-	bool bFlyHold = false;                       // -FPVFlyHold: 截图悬停模式
+	bool bFlyHold = false;                          // -FPVFlyHold: 截图悬停模式
+	bool bTestCruise = false;                       // -FPVTestCruise: 带速巡航剧本 (派生仪表"真实飞行"取证)
+	bool bCruiseLifted = false;                     // -FPVTestCruise: 是否已抬到净空层 (一次)
+	bool bCruisePulled = false;                     // -FPVTestCruise: 是否已进入拉起段 (一次, 速度达标才触发)
+	double CruisePullT0 = 0;                        // -FPVTestCruise: 拉起段起点 (仿真时间 s)
 	bool bQuadDestroyed = false;                    // P4§1: 血量归零已击毁 (只广播一次 OnQuadDestroyed)
 	double LinkCutUntil = -100.0;                   // P4§1: EW 断链截止世界时刻 (s)
 	bool bTestPin = false; FVector TestPinLoc = FVector::ZeroVector;   // P4§4: 冒烟钉死悬停

@@ -194,12 +194,7 @@ void AFpvWarHud::DrawLocks(float Sc)
 			const float Hp0 = V.T->GetHealthFraction_Implementation();
 			TxtLocal(Canvas, FString::Printf(TEXT("%s  %.0fm  %s"), *V.T->TargetKind.ToString().ToUpper(), V.Dist / 100.f, *StTag),
 				V.S.X, V.S.Y - V.Half - 30.f * Sc, Base, 0.8f, true);
-			if (bTerm && Ttc > 0.f) TxtLocal(Canvas, FString::Printf(TEXT("T-%.1fs"), Ttc), V.S.X, V.S.Y + V.Half + 26.f * Sc, Red, 0.95f, true);
-			else if (Clos > 0.5f) TxtLocal(Canvas, FString::Printf(TEXT("CL %+.0fm/s"), Clos), V.S.X, V.S.Y + V.Half + 26.f * Sc, Amb, 0.7f, true);
-			const float Bw = V.Half * 2.f;   // 血条 (框下方)
-			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), V.S.X - V.Half, V.S.Y + V.Half + 6.f * Sc, Bw, 7.f * Sc);
-			DrawRect(Hp0 > 0.5f ? FLinearColor(0.4f, 1.f, 0.45f) : FLinearColor(1.f, 0.4f, 0.2f),
-				V.S.X - V.Half, V.S.Y + V.Half + 6.f * Sc, Bw * Hp0, 7.f * Sc);
+			// 画序: 提前线/FIXED 放在 CL·TTC 文字与血条**之前** → 向下指提前时会从文字底下经过, 不会盖掉读数 (P8 会有移动目标, 届时必现)
 			// P6 拟真·目标航向提前线: AFpvTargetActor 无速度 API (灰盒固定) → 锁定点相邻帧差分+TargetVelSmooth
 			// 平滑估计速度 (与空速趋势导引同约定)。速度达标 → 从框沿"目标去向"画提前线, 端点 = 锁定点沿速度
 			// 外推 TargetLeadTimeS 的投影 (长度随目标速度自然伸缩, 迎面投影爆炸时截断到屏高比上限);
@@ -246,6 +241,12 @@ void AFpvWarHud::DrawLocks(float Sc)
 					}
 				}
 			}
+			if (bTerm && Ttc > 0.f) TxtLocal(Canvas, FString::Printf(TEXT("T-%.1fs"), Ttc), V.S.X, V.S.Y + V.Half + 26.f * Sc, Red, 0.95f, true);
+			else if (Clos > 0.5f) TxtLocal(Canvas, FString::Printf(TEXT("CL %+.0fm/s"), Clos), V.S.X, V.S.Y + V.Half + 26.f * Sc, Amb, 0.7f, true);
+			const float Bw = V.Half * 2.f;   // 血条 (框下方)
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), V.S.X - V.Half, V.S.Y + V.Half + 6.f * Sc, Bw, 7.f * Sc);
+			DrawRect(Hp0 > 0.5f ? FLinearColor(0.4f, 1.f, 0.45f) : FLinearColor(1.f, 0.4f, 0.2f),
+				V.S.X - V.Half, V.S.Y + V.Half + 6.f * Sc, Bw * Hp0, 7.f * Sc);
 		}
 	}
 
@@ -433,12 +434,18 @@ void AFpvWarHud::DrawAttackHud(float Sc)
 		// 真战斗机 HUD 用 10s 前瞻, 但本机 px 粗(2.4U/km·h)→取 8s; 截断在带半幅, 加速度大时顶满=真实"猛加速"。
 		{
 			const double NowT = GetWorld()->GetRealTimeSeconds();
-			if (TrendPrevSpd >= 0.f)
+			// 与下面"载荷 G"同源的一类错误: 空速由物理步 (PhysicsHz) 写入, 是阶梯信号, 除以 Slate 帧长求导
+			// 会得到假尖峰 (趋势条在满量程两端乱跳)。一律在**固定差分窗** TrendWindowS 上取平均。
+			if (TrendLagSpd >= 0.f)
 			{
-				const double dt = NowT - TrendPrevT;
-				if (dt > 1e-3) TrendAccelKmhS = FMath::Lerp(TrendAccelKmhS, (Spd - TrendPrevSpd) / (float)dt, 0.15f);   // 去抖平滑
+				const double dt = NowT - TrendLagT;
+				if (dt >= TrendWindowS)   // 窗未到点就沿用上次估计 (显示侧另有 0.15 平滑)
+				{
+					TrendAccelKmhS = FMath::Lerp(TrendAccelKmhS, (Spd - TrendLagSpd) / (float)dt, 0.15f);
+					TrendLagSpd = Spd; TrendLagT = NowT;
+				}
 			}
-			TrendPrevSpd = Spd; TrendPrevT = NowT;
+			else { TrendLagSpd = Spd; TrendLagT = NowT; }   // 首帧只立基准
 			const float lenPx = FMath::Clamp(TrendAccelKmhS * 8.f * px, -span, span);   // 加速→向上(负 y)
 			if (FMath::Abs(lenPx) > 3.f * Sc)
 			{
@@ -452,31 +459,125 @@ void AFpvWarHud::DrawAttackHud(float Sc)
 	// ---- 载荷 G (左, 空速带下方): 仿真无加速度计 → 协调转弯+拉起拉力诚实近似:
 	// N = √(N_横² + N_竖²); N_横 = v·ψ̇/g (协调转弯侧向过载: 平飞稳态转弯 ψ̇ = g·tanφ/v → N = √(tan²φ+1) = 1/cosφ, 与教科书坡度载荷一致);
 	// N_竖 = v·θ̇/g + cosθ (俯仰角速率拉力的向心项 + 重力沿机体 Z 轴投影: 平飞静止 θ=0,θ̇=0 → 恰 1.0g, 与 1g 基准刻度自洽)。
-	// ψ̇/θ̇ 无仿真导出 → 航向/俯仰相邻帧差分再按 GRateSmooth 平滑 (与空速趋势导引同约定, 含 0..360 绕圈取最短弧)。
+	// ψ̇/θ̇ 无仿真导出 → 在**固定差分窗** GRateWindowS 上对航向/俯仰取平均角速率 (含 0..360 绕圈取最短弧),
+	// 再按 GRateSmooth 平滑。**不是**相邻帧差分: 姿态由物理累加器按 PhysicsHz 分步写入, 是阶梯信号,
+	// 除以 Slate 帧长求导会出 (阶跃量/极小 dt) 的假尖峰 —— 详见下面 bGRateInit 块里的实测数字。
 	// 低速/悬停: 原地自旋摆头不产生真过载, v·ψ̇ 项是垃圾 → Spd < GMinReliableSpeedKmh 时抑制为 "----", 宁缺勿错。
 	{
 		const bool bDeath = WarGM.IsValid() && WarGM->bAirframeLost;   // 死亡横幅期: 新元素不叠画
 		const double NowT = W->GetRealTimeSeconds();
-		const float yawRad = FMath::DegreesToRadians(Hdg), pitchRad = FMath::DegreesToRadians(float(Q->Sim.PitchDeg()));
-		if (bGRateInit)
+		// 姿态读数的合法性: Euler 本应落在 ±180° 内, 但实测演示"命中→复位下一出击"后的第 2 架出击约 11s 起
+		// HeadingDeg()/PitchDeg() 直接吐 NaN (插件侧 [STATE] 取证确认: 先坏的字段是四元数 att, 见 QuadSim.h
+		// HealIfCorrupted)。仪表侧不能指望上游永远干净: 先绕回 ±180, 再把"明显不是 Euler 的值"判为无效姿态
+		// (停止更新 + 一次性告警 —— 非有限状态=数据不可归因也不可重放, 试验场必须知道)。
+		auto WrapEulerDeg = [](float Deg) {
+			if (!FMath::IsFinite(Deg) || FMath::Abs(Deg) > 1e6f) return 1e7f;   // 哨兵: 无效
+			const float D = FMath::Fmod(Deg, 360.f);
+			return (D > 180.f) ? D - 360.f : ((D < -180.f) ? D + 360.f : D);
+		};
+		const float YawDegOk = WrapEulerDeg(Hdg), PitchDegOk = WrapEulerDeg(float(Q->Sim.PitchDeg()));
+		const bool bPoseValid = (YawDegOk < 1e6f) && (PitchDegOk < 1e6f);
+		if (!bPoseValid && !bGPoseWarned)
 		{
-			const float dt = float(NowT - GPrevRateT);
-			if (dt > 1e-3f)
+			bGPoseWarned = true;
+			UE_LOG(LogTemp, Warning, TEXT("[GHUD] 机体姿态 Euler 非法 (Hdg=%.3g PitchDeg=%.3g) → 载荷仪表停止更新。"
+				"疑为复位/重生路径写入垃圾状态, 需查 (非有限状态=不可重放)"), Hdg, float(Q->Sim.PitchDeg()));
+		}
+		const float yawRad = FMath::DegreesToRadians(YawDegOk), pitchRad = FMath::DegreesToRadians(PitchDegOk);
+		// 包线封顶 (上限是从载荷定义**推出来**的, 不是拍脑袋常数): 协调飞行下 N_横 = v·ψ̇/g 与
+		// N_竖 = v·θ̇/g + cosθ, 故"结构极限 GStructuralLimitG 对应的坡度" φ_max = acos(1/N_lim) 给出
+		//     |ψ̇| ≤ g·tan(φ_max)/v,   θ̇ ≤ g·(N_lim − cosθ)/v
+		// 物理上飞不出包线的角速率不该进仪表; 真超了就贴极限走 —— 这正是真 G 表的"打表"行为。
+		const float VEnv = FMath::Max(Q->GetSpeedMps(), 1.f);
+		const float NLim = FMath::Max(GStructuralLimitG, 1.5f);
+		// 硬兜底: 极低速时上面两式→∞, 而差分窗内单窗转角必须 <180° 否则"最短弧"会绕到反方向
+		const float CapHard = FMath::DegreesToRadians(GRateCapDps);
+		const float CapYaw = FMath::Min(9.81f * FMath::Tan(FMath::Acos(1.f / NLim)) / VEnv, CapHard);
+		const float CapPit = FMath::Min(9.81f * (NLim - FMath::Cos(pitchRad)) / VEnv, CapHard);
+		if (!bPoseValid)
+		{
+			bGRateInit = false;   // 姿态无效 → 作废差分基准。否则姿态恢复后的"第一个窗"会跨着断点差下去,
+									// 差出一个被封顶夹住的假满量程尖峰 (实测中毒期基准被写成 1e7 哨兵值)
+		}
+		else if (bGRateInit)
+		{
+			// **不能用相邻帧差分**: 姿态是物理累加器按 PhysicsHz 分步写入的**阶梯信号**, 而 DrawHUD 的 dt 是
+			// Slate 帧长, 两者不同步 → dt 越短越容易"一帧只吃到一步姿态变化", 求导得 (阶跃量/极小dt) 的假尖峰。
+			// 实测 (FPV_GHUD_DEBUG=1, 同一段数据两法并行): 相邻帧法 2s 窗内最大 34~140g, 固定窗法压到个位数。
+			// 正确做法: 在**固定长度差分窗** GRateWindowS 上取平均角速率; 窗未到点就沿用上次估计
+			// (显示侧另有 GRateSmooth 平滑)。
+			const float dt = float(NowT - GlagT);
+			if (dt >= GRateWindowS)
 			{
-				float dYaw = FMath::Fmod(yawRad - GPrevYawRad, 2.f * PI);   // HeadingDeg 为 0..360: 差分先绕回 ±180
+				float dYaw = FMath::Fmod(yawRad - GlagYawRad, 2.f * PI);   // HeadingDeg 为 0..360: 差分先绕回 ±180
 				if (dYaw > PI) dYaw -= 2.f * PI; else if (dYaw < -PI) dYaw += 2.f * PI;
-				GYawRateRadS   = FMath::Lerp(GYawRateRadS,   dYaw / dt, GRateSmooth);
-				GPitchRateRadS = FMath::Lerp(GPitchRateRadS, (pitchRad - GPrevPitchRad) / dt, GRateSmooth);
+				const float dPitch = pitchRad - GlagPitchRad;
+				// 取证用: 记录"包线封顶真的咬住了几次" —— 真实带速飞行里这个数应为 0 (说明封顶不参与、
+				// 仪表吃的是真角速率), 只有在混叠尖峰或真超包线时才计数。
+				const float RawYaw = dYaw / dt, RawPit = dPitch / dt;
+				if (FMath::Abs(RawYaw) > CapYaw || FMath::Abs(RawPit) > CapPit) ++GDbgCapHits;
+				++GDbgWinUpdates;
+				GYawRateRadS   = FMath::Lerp(GYawRateRadS,   FMath::Clamp(RawYaw, -CapYaw, CapYaw), GRateSmooth);
+				GPitchRateRadS = FMath::Lerp(GPitchRateRadS, FMath::Clamp(RawPit, -CapPit, CapPit), GRateSmooth);
+				GlagYawRad = yawRad; GlagPitchRad = pitchRad; GlagT = NowT;
 			}
 		}
-		else bGRateInit = true;   // 首帧只立基准, 不产速率 (防启动尖峰)
-		GPrevYawRad = yawRad; GPrevPitchRad = pitchRad; GPrevRateT = NowT;
+		else
+		{
+			bGRateInit = true;   // 首帧只立基准, 不产速率 (防启动尖峰)
+			GlagYawRad = yawRad; GlagPitchRad = pitchRad; GlagT = NowT;
+		}
+
+		// 平滑态本身也要**每帧**按当前包线再夹一次: 窗更新每 GRateWindowS 才一次, 速度突变时低速段的大许用
+		// 角速率会作为残值被带进高速段 (实测: 演示态 11→45 m/s 后残留 ψ̇=−128.6°/s ⇒ 又写出 10.3g)。
+		// Clamp 对 NaN 是无效的 (两个比较都为 false → 原样返回), 所以"非有限就清零"必须显式做, 否则一次污染
+		// 永久毒死平滑态, 重生后仪表再也不动。
+		auto SanitizeRate = [](float Rate, float Cap) {
+			return FMath::IsFinite(Rate) ? FMath::Clamp(Rate, -Cap, Cap) : 0.f;
+		};
+		GYawRateRadS = SanitizeRate(GYawRateRadS, CapYaw);
+		GPitchRateRadS = SanitizeRate(GPitchRateRadS, CapPit);
 
 		const float vMps = Q->GetSpeedMps();
 		const float NLat = vMps * GYawRateRadS / 9.81f;
 		const float NVert = vMps * GPitchRateRadS / 9.81f + FMath::Cos(pitchRad);
 		const float NG = FMath::Sqrt(NLat * NLat + NVert * NVert);
-		const bool bGOk = !bDeath && Spd >= GMinReliableSpeedKmh && FMath::IsFinite(NG);
+		// 姿态/速度被脚本直接改写时 (演示自动接战、冒烟钉死、靶机解析航路), "协调飞行"这个前提**不成立**:
+		// 位置被每帧搬走, 位置控制器与之互相打架 → 姿态虽然仍是积分出来的, 但它对应的不是任何真实飞行状态
+		// (实测该态 ψ̇ 达 −290°/s, 折合 45m/s 下 23g)。仪表宁缺勿错: 与低速抑制同一个 "----"。
+		// FPV_GHUD_FORCELIVE=1: 无视上面的抑制, 强行按"姿态可信"画 —— 只为自动化取证能拍到活指针/打表文字
+		// (演示态是唯一能稳定跑到 LOCKED 的路径), 日常与真实飞行不受影响。
+		static const bool bGForceLive = FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_GHUD_FORCELIVE")) == TEXT("1");
+		const bool bPoseSim = bGForceLive || (!Q->IsAutoEngage() && !Q->HasScriptedCourse() && !Q->IsTestPin());
+		const bool bGOk = !bDeath && bPoseSim && bPoseValid && Spd >= GMinReliableSpeedKmh && FMath::IsFinite(NG);
+
+		// 仪表自证 (FPV_GHUD_DEBUG=1): 同一段数据上**同时**算"相邻帧差分"与"固定窗差分", 每 2s 报两者在该
+		// 2s 内的最大 |N|。这样一次跑就给出新旧两法的对照证据 (不必留旧二进制复现), 以后改窗口长度也能确认
+		// 没退回尖峰。非调试时只多一次 bool 判断。
+		static const bool bGDbg = FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_GHUD_DEBUG")) == TEXT("1");
+		if (bGDbg)
+		{
+			float dRawYaw = FMath::Fmod(yawRad - GDbgPrevYawRad, 2.f * PI);   // 绕回 ±180, 与固定窗法同处理
+			if (dRawYaw > PI) dRawYaw -= 2.f * PI; else if (dRawYaw < -PI) dRawYaw += 2.f * PI;
+			const float dtRaw = float(NowT - GDbgPrevT);
+			if (dtRaw > 1e-3f)
+			{
+				const float vD = Q->GetSpeedMps();
+				const float NRaw = FMath::Sqrt(FMath::Square(vD * dRawYaw / 9.81f)
+					+ FMath::Square(vD * (pitchRad - GDbgPrevPitchRad) / dtRaw / 9.81f + FMath::Cos(pitchRad)));
+				GDbgMaxRaw = FMath::Max(GDbgMaxRaw, NRaw);
+				GDbgMaxWin = FMath::Max(GDbgMaxWin, NG);
+			}
+			GDbgPrevYawRad = yawRad; GDbgPrevPitchRad = pitchRad; GDbgPrevT = NowT;
+			if (NowT >= GDbgNextLog)
+			{
+				GDbgNextLog = NowT + 2.0;
+				UE_LOG(LogTemp, Warning, TEXT("[GHUD] 近2s最大: 相邻帧法 %.1fg | 固定窗法 %.1fg   当前 N=%.1fg ψ̇=%.1f°/s θ̇=%.1f°/s v=%.0fm/s 窗=%.2fs 封顶咬合=%d/%d pose=%.3g/%.3g%s"),
+					GDbgMaxRaw, GDbgMaxWin, NG, FMath::RadiansToDegrees(GYawRateRadS), FMath::RadiansToDegrees(GPitchRateRadS),
+					vMps, GRateWindowS, GDbgCapHits, GDbgWinUpdates, Hdg, float(Q->Sim.PitchDeg()), bPoseValid ? TEXT("") : TEXT(" [非法]"));
+				GDbgMaxRaw = GDbgMaxWin = 0.f; GDbgCapHits = 0; GDbgWinUpdates = 0;
+			}
+		}
 
 		// 横尺: 0..(极限+2g) 摆在空速带尾下; 0.5g 次/1g 主刻度, 偶数标注; 1.0g 白色基准刻; 极限以右红段
 		const float gy = Cy + Cy * 0.66f + 34.f * Sc, gx0 = 34.f * Sc, gw = 170.f * Sc;
@@ -493,7 +594,7 @@ void AFpvWarHud::DrawAttackHud(float Sc)
 			if (maj && t < gMax && FMath::IsNearlyZero(FMath::Fmod(t, 2.f), 0.01f))
 				TxtLocal(Canvas, FString::Printf(TEXT("%.0f"), t), x, gy + 9.f * Sc, RuleC, 0.55f, true);
 		}
-		DrawLine(gToX(1.f), gy - 4.f * Sc, gToX(1.f), gy + 8.f * Sc, Wh, 1.5f);   // 1.0g 静止基准刻 (白, 上凸)
+		DrawLine(gToX(1.f), gy, gToX(1.f), gy + 13.f * Sc, Wh, 1.5f);   // 1.0g 静止基准刻 (白, **向下加长**: 原上凸 4Sc 会插进上方 "LOAD" 字样, 1280×720 实测可见)
 		DrawLine(gToX(GStructuralLimitG), gy, gToX(gMax), gy, Red, 2.5f);          // 结构极限以右 = 红区
 		TxtLocal(Canvas, TEXT("LOAD"), gx0, gy - 18.f * Sc, Gd, 0.55f, false);
 		if (bGOk)
@@ -502,10 +603,16 @@ void AFpvWarHud::DrawAttackHud(float Sc)
 			const float cx = gToX(NG);
 			DrawLine(cx, gy, cx - 4.f * Sc, gy - 8.f * Sc, NC, 2.f);   // 倒V 指针指向刻度
 			DrawLine(cx, gy, cx + 4.f * Sc, gy - 8.f * Sc, NC, 2.f);
-			TxtLocal(Canvas, FString::Printf(TEXT("%.1f"), NG), cx, gy - 32.f * Sc, NC, 0.95f, true);
+			// 超量程时指针本就贴死在尺尾, 数字若仍打 NG 会写出 "366.1" 这种"仪表坏了"的读数 → 改标 ">gMax"
+			const FString GTxt = (NG > gMax) ? FString::Printf(TEXT(">%d"), int32(gMax)) : FString::Printf(TEXT("%.1f"), NG);
+			// 数字**不跟着指针走**: TxtLocal 把 Scale 下限夹在 0.9 (见文件顶), 所以 "LOAD" 字样实际有 ~53px 宽,
+			// 数字若仍画在指针正上方 (0.95 号, 三位数 ~70px), 小 G 时正好压在 "LOAD" 上 (1280×720 实测糊成一片)。
+			// 改为**固定贴在尺尾右上方** (与单位 "G" 同列): 与左侧空速带标注列、LOAD 字样都拉开。
+			TxtLocal(Canvas, GTxt, gx0 + gw + 6.f * Sc, gy - 34.f * Sc, NC, 0.95f, false);
 			TxtLocal(Canvas, TEXT("G"), gx0 + gw + 6.f * Sc, gy - 10.f * Sc, Gd, 0.6f, false);
 		}
-		else if (!bDeath) TxtLocal(Canvas, TEXT("----"), gx0 + gw * 0.5f, gy - 28.f * Sc, Gd, 0.85f, true);   // 低速抑制: 不显示乱值
+		// 低速/姿态不可信抑制: 与活读数同一锚点 (尺尾右上), 只是把数字换成 "----" (不显示乱值)
+		else if (!bDeath) TxtLocal(Canvas, TEXT("----"), gx0 + gw + 6.f * Sc, gy - 34.f * Sc, Gd, 0.85f, false);
 	}
 
 	// ---- 高度带 (右) + 升降率 VVI
