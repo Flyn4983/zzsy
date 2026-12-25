@@ -628,7 +628,15 @@ void AFpvQuadPawn::Tick(float DeltaSeconds)
 	// pos(t)/vel(t) 全程解析 → 与帧率无关、同种子逐位可重放; 火控经 GetActorLocation()/Sim.vel 读到与真值一致的航迹。
 	if (bScriptedCourse && !bQuadDestroyed)
 	{
-		CourseClock += Dt;
+		// 数字试验场正确性修复: 脚本航路的时钟必须用**未截断**的 DeltaSeconds。
+		// 上面的 Dt 被 clamp 到 50ms 是给 QuadSim 定步长保稳的, 但脚本航路是解析式 pos(t):
+		// 截断会让"实际推进的位移"慢于它自己上报的 Sim.vel → 同一帧里 pos 与 vel 互相矛盾。
+		// 实测 (离屏只有 6.2fps, 帧长 ~163ms): 靶机名义 22 m/s 却只推进 6.76 m/s (=22×0.05/0.163),
+		// 而曳光弹按真 DeltaSeconds 积分 → 火控按 22 m/s 给提前量、目标实际只走 6.8 m/s,
+		// 每发凭空多 5~10m 脱靶 (tools/resim_fire.py 用同一批 [FCF] 输入重放只应脱靶 0.16m)。
+		// 该 bug 曾使"引擎内 Mode0 比 Mode1 差 2.5×"的假结论成立 (裸真值速度按 22 给提前量必错,
+		// 而 Kalman 从实际 actor 位置学到的是那个被拖慢的假速度 → 反而"算对")。故试验场必须走真实时长。
+		CourseClock += double(DeltaSeconds);
 		const double t = CourseClock;
 		FVector Fwd2(CourseVelCmS.X, CourseVelCmS.Y, 0.f);
 		const float FwdLen = float(Fwd2.Size());
