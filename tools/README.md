@@ -38,7 +38,15 @@
 | `play.sh` | 手工试飞启动器 |
 
 ## 冒烟钩子 (环境变量/命令行)
-`FPV_TEST_TREECRASH=1`、`FPV_TEST_BLDGCRASH=1`、`FPV_TEST_AAA_SUICIDE=1`、`FPV_TEST_DETONATE=1 [FPV_TEST_DETONATE_DELAY=秒]`、`FPV_TEST_KILL_ALL=1`、`FPV_TEST_PARTS=1`、`-FpvTestFlight`、`-FPVFlyHold`、`-FPVNoAAA`(**火控验证禁用**: 它把保护半径设成 1e9 → 航迹恒 0)、`FPV_SHOTPROBE=1`、`FPV_BLDGPROBE=1`、`FPV_GROUNDPROBE=1`、`FPV_PROBEDROP=1`、`FPV_FIXNANITE=1`、`FPV_AUTO_ENGAGE=1`(自动接战演示; **与 `-FCTest` 互斥**)
+`FPV_TEST_TREECRASH=1`、`FPV_TEST_BLDGCRASH=1`、`FPV_TEST_AAA_SUICIDE=1`、`FPV_TEST_DETONATE=1 [FPV_TEST_DETONATE_DELAY=秒]`、`FPV_TEST_KILL_ALL=1`、`FPV_TEST_PARTS=1`、`-FpvTestFlight`、`-FPVFlyHold`、`-FPVNoAAA`(**火控验证禁用**: 它把保护半径设成 1e9 → 航迹恒 0)、`FPV_SHOTPROBE=1`、`FPV_BLDGPROBE=1`、`FPV_GROUNDPROBE=1`、`FPV_PROBEDROP=1`、`FPV_FIXNANITE=1`、`FPV_AUTO_ENGAGE=1`(自动接战演示; **与 `-FCTest` 互斥**)、`FPV_GHUD_DEBUG=1`(HUD 载荷 G 自证: 每 2s 打"相邻帧法 vs 固定窗法"在该窗内的最大 |N|, 见 ⑳)、`FPV_GHUD_FORCELIVE=1`(无视"姿态被脚本改写→抑制", 强行画活指针, 只为取证)
+`FPV_SHOTS_DIR=目录`: 指定 `capture_shots.py` 出图目录 (默认 `/tmp/opencode/shots`); 取证轮之间要留"改动前"参照帧时用它, 免被下一轮覆盖
+`-FpvTestCruise`(带速巡航剧本: 只打油门+俯仰, 姿态/角速率全由混控器产生; 解锁瞬间先抬到 z≥110m 净空层——**CityBattle 出生点 (-100,800) 正上方实测有障碍**, 从出生点起的任何物理飞行 ~5s 就翻扣, 拿不到"带速"样本, 故须在开阔图跑: `/Game/Maps/DroneFly` 或 `/Game/UavSimArena`)。剧本**按状态收口**(不是时间表): 低头到 `FPVCruiseSpd`(默认 16 m/s 水平速度)/`FPVCruisePitchMax`(25°)/掉高 25m 即收平, 达标后拉 `FPVCruisePullS`(2s)做真实持续过载。用途: 核对 `[GHUD]` 的 `封顶咬合=0/N` (真实飞行里包线封顶不该参与) 与 N≈1g
+`[STATE]`(插件级日志, 无需开关): 仿真核发现 `pos/vel/omega/att` 出现非有限值**或"有限但非物理"**(|pos|<1e7, |vel|<1e3, |ω|<`-FpvOmegaGate=` 默认 1e3 rad/s≈57300°/s)时**退回最近合法快照**并打一条含"先坏字段掩码 + 中毒现场(分轴 ω / 上一步 ω / 分轴设定值 / |iTerm| / 电机 / 推力 / 控制器非有限值个数)"的告警。`掩码` 8=att(姿态链) / 4=omega(角速率·控制器) / 2=vel(力) / 1=pos(位置写入·接触扫描)。看到它就说明该 run 从该时刻起不可归因, 但不再静默
+`[OMEGA]`(插件级日志): |ω| **第一次**越过预警档 `-FpvOmegaWarn=`(默认 3000 °/s, 0=关闭)的**当场**把那一步的力矩来源拆开记账: `电机 / 接触 / 角阻尼 / 桨洗 / 陀螺` + 电机指令 / 推力 / 角速率设定 / 机体速度 / 是否着地。它不改状态、不毁数据, 存在的理由是 `[CONTACT]`(只说夹了几次)与 `[STATE]`(只说谁先坏)都是**事后**信号 —— 看一眼就分得开"控制器飞车""接触巨矩""符号写反的负阻尼(Tdamp 与 ω 同号=正反馈)""真实翻滚(接触项大、其余近零)"。量程依据: 0.65 kg 机体偏心撞 13~40 m/s 的角冲量 `Δω≈T·Δt/I_min≈5100°/s`, 所以 3000°/s **本身可能是真事**, 只预警不清速
+: `[CONTACT]`(插件级日志): 接触求解饱和(合力上限 `-FpvContactMaxG=` 默认 3000 g / 单步角速率增量上限 `-FpvContactMaxRate=` 默认 3000 °/s·每步, 两者设 0 即退回旧"无上限"行为, 仅用于复现问题)。饱和 = 机体被推进几何体(解析改位置或高速隧穿), 穿透深到软弹簧给出无界力矩; 夹住只是**不炸成 NaN**, 该时刻起的轨迹与接触数据不可归因
+接触参数 (全部命令行可扫, 口径见 `tools/resting_contact_check.cpp`): `-FpvContactK=`(默认 8000 N/m; 上游 20000 在 0.65 kg/惯量 0.0018 的机体上属"刚体级"刚度, 平落 -8 m/s 会翻扣且结果完全取决于步长) `-FpvContactZeta=`(默认 1 = 按每个接触点的**等效质量**取临界阻尼 `C=2ζ√(K·m_eff)`; 0 = 上游固定 `C=60`, 对接触点是 ζ≈0.26 严重欠阻尼) `-FpvContactSubDt=`(默认 1/800 s: 机体**贴近**几何体时把本步再切细, 飞行/巡航零开销; 0 = 关闭) `-FpvContactSubMargin=`(默认 0.02 m: 子步触发余量; 判据只认"角点已陷入"是不行的 —— 静止接触时角点恰好贴在面上(depth≈0, 判定在 0 附近抖), 子步只偶尔生效, 粗步长的翻扣动力学照样作数) `-FpvContactSubHold=`(默认 0.3 s: 触发过就粘滞这么多仿真秒, 让落地/碰撞/静止整段跑细步长) `-FpvOmegaGate=`(状态自愈的 ω 量程, 默认 1e3 rad/s; 收紧到 1e2 rad/s 会把**真实坠地翻滚**判成"状态不可信"并清速, 等于毁掉最想测的样本, 见下条)
+`[KINEMATIC]`(插件级日志): 该机体位/速由脚本解析写入(脚本航路/钉死/自动接战) → **本 run 世界接触已抑制**, 机体不与建筑/地面相互作用。演示态而非缺陷; 要真实飞行数据必须关脚本
+`FPV_HUDSHOTS=1`: 玩家第一人称 HUD 取证出图 (capture_shots.py 新模式, 零相机干预, HUD 在玩家视图上合成; 配 `FPV_AUTO_ENGAGE=1` 按交战态首现抓 acquiring/locked 连拍(720p+1080p)/terminal/threat, 无 ENGAGE 则出低速 "----" 定点帧; 跑法同 `run_shot_round.sh` 那行, env 里加这两个变量即可)
 
 ## 火控 / 真实数字试验场 (Pass2 起)
 
@@ -57,6 +65,7 @@ g++ -O2 -std=c++17 -Wall -Wextra -Werror -I. -o /tmp/opencode/fch tools/fire_con
 | `fc_doppler_value.cpp` | **量测内容**价值台: 只位置 vs +多普勒 (σ_v=1/0.2) → 一条 σ_v≈1 m/s 测速就把现实链路 3.49→2.43 m 且让加速度增强由 −0.68 反转为 +0.39 m |
 | `ammo_ceiling.py` | (python, 零依赖) **弹速档位 → 外推误差上限**: `T=R/v_proj`、ωT、CV/CA 模型误差 rms + 仅位置量测可分辨加速度 σ_a=σ√[(XᵀX)⁻¹₂₂] 与 â 折算瞄点误差 ½σ_aT²。**动火控前先跑它** (比再跑一轮 A/B 便宜), 扫 `--win`/`--speed`/`--sigma`; 内置写实弹速档 (Vulcan 1036 / Bofors L60 881 m/s) 会直接显示"CV vs CA 这个问题有多大程度是慢弹造出来的" |
 | `quad_harness.cpp` | QuadSim 飞控台 (P2 老件, 与火控无关, 同族可复用套路) |
+| `resting_contact_check.cpp` | **接触求解数值台** (吃 `QuadSim.h`, 纯 C++): 三个落体工况 × 四组接触参数 × `dt=1/500,1/1000,1/2000`, 判据=无 NaN + 末态 \|ω\|<5°/s + 静止姿态回平 + **dt 敏感性<0.5°**。⚠️ 改接触参数/积分前必跑: 它一次就把"物理现象"与"显式积分刚性失效"分开 (UE 里复现一次 95 s, 这里 20 ms)。曾据此把 `contactK` 20000→8000 并加接触子步 (`-FpvContactK=`/`-FpvContactZeta=`/`-FpvContactSubDt=` 可扫可关)。**回归对照**: `quad_harness.cpp` 跑在 `DT=1/2000` (远细于 4.6 ms 稳定限), 是"步长无关"的参考轨道 —— 新默认参数下它 40 行输出与改前 (`git show HEAD:…QuadSim.h`) **逐行相同** (速度 138.5 km/h、坠毁判定 16.0 m/s、落地 \|ω\|=0、turtle 0.33 s), 说明失稳纯属 `PhysicsHz=200` 的步长伪影, 手感/判定零改动 |
 
 ### 引擎内靶场 (`-FCTest`)
 - 起法: `MODES="0 1 2" REPEAT=1 FPS=60 SECS=25 SPREAD=0 ./tools/fctest_ab.sh <seed> <墙钟兜底秒>`；每跑须 `EXIT=0`(按 `-FCTSeconds` 模拟时长自退)，`EXIT=124` 即该点不可信。`REPEAT=1` 自报该模式**运行间噪声底**——比它小的模式间差不能当结论。

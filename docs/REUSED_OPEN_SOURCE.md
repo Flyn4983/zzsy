@@ -13,8 +13,22 @@
 
 | 路径 | 来源仓库 | 作者 / 年份 | SPDX | 引入处 / commit | 本项目用途 | 发布时处理建议 |
 |---|---|---|---|---|---|---|
-| `Plugins/FPVFlight/` | `OwenTWebb/fpv-sim-unreal` | — | **MIT** | 早期入库 | 四旋翼物理 + FPV 护目镜 OSD（QuadSim 物理插件） | 保留上游 MIT `LICENSE` + 致谢 |
+| `Plugins/FPVFlight/` | `OwenTWebb/fpv-sim-unreal` | — | **MIT** | 早期入库 | 四旋翼物理 + FPV 护目镜 OSD（QuadSim 物理插件） | 保留上游 MIT `LICENSE` + 致谢；⚠️ `QuadSim.h` 已 fork，改动见下方专节 |
 | `Plugins/ThermalVision/` | `github.com/jlparreno/ThermalVision` | Javier Lapeña, 2026 | **MIT** | clone@`6ea3b19` (2026-09-22)，本会话 P6-FLIR 入库 | FLIR/红外瞄准模式：RDG scene-view-extension 后处理（温度场 R16F → 可分离高斯模糊 → ironbow 调色板 + 传感器噪声），`r.ThermalVision.*` cvar 控制 | 保留 `Plugins/ThermalVision/LICENSE`（含 © Javier Lapeña）+ 在发行说明致谢 |
+
+**⚠️ 我们对上游的改动（`QuadSim.h`，发布/回溯上游时注意）**：该文件**已非上游逐字节副本**（文件头注释已改为 fork 声明）。改动集中在**接触求解的数值稳健性**与**取证**，不改飞行/控制建模意图，全部可扫可关：
+
+| 改动 | 上游 | 现网默认 | 为什么必须改（证据） | 回退方式 |
+|---|---|---|---|---|
+| `contactK` 接触刚度 | 20000 N/m | **8000 N/m** | 20 kN/m 作用在 0.65 kg / `I_min≈0.0018 kg·m²` 的机体上是"刚体级"刚度：平落 −8 m/s **翻扣**（roll 末态 180°）且结果完全由步长决定（Δroll=180°），属数值伪影。8 kN/m ≈ 静态下沉 0.8 mm，观感仍是硬地面 | `-FpvContactK=20000` |
+| 法向阻尼 | 固定 `contactC=60` | 按每个接触点**等效质量**取临界值 `C_i=2ζ√(K·m_eff,i)`（含 `n·((r×n)/I×r)` 转动项） | 固定 C 对平动 ζ≈0.26、对接触点更欠阻尼 → 落地模态永不收敛 | `-FpvContactZeta=0` |
+| 接触子步长 | 无（每物理步一次积分） | `contactSubDt=1/800 s`，**机体贴近几何体（余量 0.02 m）时**细分并粘滞 0.3 s（飞行/巡航零开销），单步最多切 8 份 | 接触转动模态 `ω_n=√(K·r²/I_min)≈433 rad/s` 要求 `dt≲2/ω_n=4.6 ms`，而 `PhysicsHz=200` 恰好 5 ms ⇒ "落地即自旋"，`ω` 指数发散后 `att` 变 NaN。`tools/resting_contact_check.cpp`：200 Hz 下五个 (K,ζ) 组合**无一收敛**（末态 \|ω\| 112~4929°/s），800 Hz 全部收敛到 0 | `-FpvContactSubDt=0` |
+| 接触饱和夹持 | 无（力/力矩无界） | 合力 ≤ `-FpvContactMaxG`（3000 g）、力矩按**单步角速率增量** ≤ `-FpvContactMaxRate`（3000 °/s·每步） | 穿透深度无上界时软弹簧给出无界力矩（实测 407/428 N·m、单步 Δω=146 rad/s），是 `att→NaN` 的直接路径；夹住只是兜底，日志必须留痕 | 两项设 0 |
+| 脚本位姿抑制接触 | — | 解析驱动态（脚本每帧写 pos/vel）下接触**只记账不施力** + `[KINEMATIC]` 告警 | 演示/测试脚本把机体解析平推进建筑（hv10 实测穿透 **0.157 m** > 机体对角半长 0.167 m 量级），随后巨接触力把机体弹飞 | 见 `FpvQuadPawn.cpp` |
+| 自愈量程 `omegaGate` | —（无自愈） | `1e3 rad/s`（`-FpvOmegaGate=`）+ 预警档 `foreOmegaWarnDps=3000 °/s`（`-FpvOmegaWarn=`）当场拆力矩来源（`[OMEGA]`） | 量程定在 1e2 rad/s(=5730°/s) 时**会把真实坠地翻滚判成"状态不可信"并 `vel=0` 清速**（0.65 kg 偏心撞 13~40 m/s 的 Δω≈5100°/s），等于毁掉最想测的坠毁样本；NaN 只在 ~1e300 量级才可能。加预警档是为了"看得见但不毁数据" |
+| 状态自愈 + 取证 | — | `HealIfCorrupted()`/`SetKinematicState()`/`lastGood*` 快照/`Quat::Normalize()` 先校验范数/`contact*`+`corrupt*` 计数器 | 状态一旦出 NaN 就永久 NaN（`vel` 恒 0、姿态全 NaN 却仍在跑），试验场数据不可归因；自愈必须打印现场 | 无（纯稳健性） |
+
+> 判定台：`tools/resting_contact_check.cpp`（UE-free，20 ms 跑完三个落体工况 × 四组接触参数 × `dt=1/500,1/1000,1/2000`，判据含 **`physics_hz` 全量程步长敏感性 Δroll<0.5°**）。**任何接触参数/积分改动前后必跑**——它把"物理现象"与"显式积分刚性失效"一次分开。详细取证链见 `docs/PROJECT_STATE.md` ⑳。
 
 **接入方式（ThermalVision，零改动 port）**：直接拷 `Plugins/ThermalVision/`；`.uproject` 置 `"ThermalVision": {"Enabled": true}`；`DefaultEngine.ini` 置 `r.CustomDepth=3`（插件读 custom-stencil 作显式温度标签所需）。游戏侧仅在 `AFpvQuadPawn` 绑 `I` 键切 `r.ThermalVision.Enable`，HUD 画 "FLIR IRONBOW" 标签。5.8→5.9 **API 零漂移**（`SubscribeToPostProcessingPass(EPostProcessingPass, const FSceneView&, …)` 签名与 5.9 `SceneViewExtension.h:228` 一致）。
 
