@@ -22,6 +22,9 @@ import unreal, os, sys, time, shutil, traceback
 
 SHOTS_DIR = os.environ.get("FPV_SHOTS_DIR", "/tmp/opencode/shots")   # 可指定输出目录, 免得取证轮互相覆盖
 RES = "1920x1080"
+# 两发 HighResShot 之间的最小间隔 (s): PNG 落盘 ~2.3s, 间隔不足会让两发解析到**同一个**新文件
+# (实测 acq==lock1、lock2==term 逐字节相同)。串行化 + 已认领文件排除, 双保险。
+HUD_MIN_GAP_S = 2.5
 
 # ── 与 Source/FPVWar/FpvWarGameMode.cpp SelectDeploySet() 同步的坐标表 (cm) ──
 DEPLOY = {
@@ -384,6 +387,7 @@ class ShotPipeline:
             self.hud_driven = True
             self.hud_shot = set()
             self.hud_later = []          # [(到点墙钟, tag, res)] 锁定后连拍队列
+            self.hud_last = 0.0          # 上次真正发出 HighResShot 的墙钟 (串行化用, 见 HUD_MIN_GAP_S)
             self.tasks = [
                 (20.0, "hud_idle1", lambda: self._hud_fb("hud_idle1")),
                 (45.0, "hud_idle2", lambda: self._hud_fb("hud_idle2")),
@@ -438,30 +442,49 @@ class ShotPipeline:
     # ── FPV_HUDSHOTS: HUD 仪表取证 (零相机干预, 玩家第一人称视图直接合成 DrawHUD) ──
     def _hud_fb(self, tag):
         """兜底帧: 只在本轮一张都没抓到时才出 (定点态 "----" 抑制 / 长跑后另一目标)。"""
-        if not self.hud_shot:
-            W(f"HUD 兜底 {tag} (无态触发帧)")
-            self._shoot(tag, "1280x720")
-            self.hud_shot.add(tag)
+        if self.hud_shot:
+            return
+        if self.pendings or time.time() - self.hud_last < HUD_MIN_GAP_S:
+            self.hud_later.append((max(time.time(), self.hud_last + HUD_MIN_GAP_S), tag, "1280x720"))
+            W(f"HUD 兜底 {tag} 让路 (上一发未落盘) → 排队")
+            return
+        W(f"HUD 兜底 {tag} (无态触发帧)")
+        self._shoot(tag, "1280x720")
+        self.hud_last = time.time()
+        self.hud_shot.add(tag)
 
     def _hud_late(self):
-        """第二轮机会: 演示会炸机重生换目标, 晚期再补两帧 (3s 间隔), 抓另一个 FIXED/移动目标样本。"""
-        self._shoot("hud_late1", "1280x720")
-        self.hud_later.append((time.time() + 3.0, "hud_late2", "1280x720"))
+        """第二轮机会: 演示会炸机重生换目标, 晚期再补两帧, 抓另一个 FIXED/移动目标样本。
+        一律排进 hud_later (由 _hud_probe 按 HUD_MIN_GAP_S 冷却串行消费), 不在此处直接发弹。"""
+        base = max(time.time(), self.hud_last + HUD_MIN_GAP_S)
+        self.hud_later.append((base, "hud_late1", "1280x720"))
+        self.hud_later.append((base + HUD_MIN_GAP_S, "hud_late2", "1280x720"))
 
     def _hud_probe(self):
         """按交战态首现抓 HUD 帧; 锁定态额外 0/+3/+6s 三连拍 (1280×720 原生几何 + 1920×1080 缩放一致性)。"""
+        # **必须串行化**: 上一发 HighResShot 的 PNG 还没落盘 (或距上一发不足 HUD_MIN_GAP_S) 就再发一发,
+        # 两发会拍到同一个冻结帧 → 两张 png 逐字节相同 (实测 acq==lock1、lock2==term), 等于少两个样本。
+        # 这里不等: 态标记本轮不消费, 留到下一 tick (演示会换目标重来, 态会再次出现)。
         now = time.time()
+        if self.pendings or now - self.hud_last < HUD_MIN_GAP_S:
+            return
+        fired = False
         while self.hud_later and self.hud_later[0][0] <= now:
             _, tag, res = self.hud_later.pop(0)
             W(f"HUD 锁定连拍 {tag} ({res})")
             self._shoot(tag, res)
+            fired = True
+            break                      # 一次调用最多一发
+        if fired:
+            self.hud_last = time.time()
+            return
         bits = int(unreal.FpvShotProbe.get_engage_bits())
         plan = []
         if (bits & 1) and "acq" not in self.hud_shot:  plan.append("acq")
         if (bits & 2) and "lock" not in self.hud_shot: plan.append("lock")
         if (bits & 4) and "term" not in self.hud_shot: plan.append("term")
         if (bits & 8) and "threat" not in self.hud_shot: plan.append("threat")
-        for name in plan:
+        for name in plan[:1]:   # 一次调用只出一发 (多态同 tick 首现时, 其余标记留到下一轮, 演示会换目标重来)
             self.hud_shot.add(name)
             W(f"HUD 态触发 {name} (bits={bits}) → 抓帧")
             if name == "lock":
@@ -470,6 +493,7 @@ class ShotPipeline:
                 self.hud_later.append((time.time() + 6.0, "hud_lock3", "1280x720"))
             else:
                 self._shoot("hud_" + name, "1280x720")
+            self.hud_last = time.time()
 
     def _ground_probe(self):
         w, _pawn = self._pawn()
@@ -578,15 +602,19 @@ class ShotPipeline:
                         W("相机重申连续失败, 放弃: \n" + traceback.format_exc())
                         self.forced = None
         # HighResShot 异步落盘 → 差分拷贝
+        # 排除"已被别的 pending 认领"的 PNG: 两发挨得太近时各自 before 都不含同一份新文件,
+        # 不排除就会两发都把它认成自己那一发 → 两张图逐字节相同 (实测 acq==lock1、lock2==term)。
+        claimed = self.__dict__.setdefault("claimed", set())
         still = []
         for name, before, when in self.pendings:
             if time.time() < when:
                 still.append((name, before, when)); continue
             newest, newest_t = None, 0.0
             for p, mt in _png_snapshot(_screenshots_root()).items():
-                if p not in before and mt > newest_t:
+                if p not in before and p not in claimed and mt > newest_t:
                     newest, newest_t = p, mt
             if newest:
+                claimed.add(newest)
                 os.makedirs(SHOTS_DIR, exist_ok=True)
                 dst = os.path.join(SHOTS_DIR, name)
                 shutil.copyfile(newest, dst)
