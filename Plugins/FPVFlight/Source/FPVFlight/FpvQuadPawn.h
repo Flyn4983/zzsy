@@ -184,6 +184,12 @@ public:
 	double GroundScriptClimbM = 2.0;       // 剧本目标离地高度 (先爬这一截, 再悬停 GroundScriptHoverWaitS 后请返航)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "0.5", ClampMax = "60.0", Units = "Seconds", DisplayName = "剧本悬停时长(s)"))
 	double GroundScriptHoverWaitS = 3.0;   // 离地后悬停多久请求返航 (这段同时给"空中态阻塞位"取证时间)
+	// ↓ 剧本跑**几趟**出击。默认 1 ⇒ 结论行与既有冒烟逐字同形 (sortie=1), 老的 grep 判据不受影响。
+	// 2 = "出击→返航→装填→**再出击**→返航→装填", 专门补 UE-free 判定台**结构上碰不到**的那条路径:
+	// 台架判据⑨ 证明的是内核"装完立即吃排队的请求、不许插队"; 而"薄壳会不会在装填结束时把操作手那一下
+	// 按掉 (⇒ 必须重按才放行)"只有在真引擎里才看得见 —— 这正是 ㉔ 记下的那条"只有台架证据"的缺项。
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|GroundOps", meta = (ClampMin = "1", ClampMax = "2", DisplayName = "剧本出击趟数(仅自检)"))
+	int32 GroundOpsTestLegs = 1;
 	// ↓ 下面两个增益是 HoverAssistThrottle 那条**唯一**闭环的环增益 (剧本的爬升段与 Rtl 的下降段共用它,
 	// 全工程不留第二份下降律)。外环: 高度误差 × Kp → 期望垂速 (再按 GroundRtlDescentRate 夹);
 	// 内环: 垂速误差 × Kd → 期望垂向加速度, 再按内核常数换成油门增量。
@@ -360,6 +366,9 @@ private:
 	void TickGroundOps(float Dt);
 	/** FPV_TEST_GROUND_OPS 剧本的收数半边 (举请求在 TickGroundOps 的 ⓪ 段, 必须早于 Step) */
 	void ObserveGroundOpsScript(fpvops::EPhase To);
+	/** 剧本开**下一趟**出击: 清这一趟的账、重新举出击请求 (等价于操作手再按一次 R)。
+	 *  只在"上一趟已落账 + 补充装填已装完"时调用 ⇒ 验的正是薄壳这一侧会不会把请求吞掉。 */
+	void BeginGopsLeg(int32 Leg, double NowS);
 	/** 相位变化时打一条 [GOPS] (含进度/装置弹药/阻塞原因); 只在变化时调, 绝不每帧刷 */
 	void LogGopsPhase(double PhaseProgress, const char* Reasons);
 	/** 剧本期间的帧长统计 (min/中位/max + 帧数): 结论行靠它把"这帧太慢"与"时序真错了"分开 */
@@ -439,21 +448,30 @@ private:
 	uint32 GopsLoggedBlockMask = 0xFFFFFFFFu;   // 已打过原因的阻塞掩码 (请求被挡时同一原因只打一次)
 	double GopsSpinUpGain = 1.0;        // 出击方式的 spin-up 增益 (取自 Params 的增益表, 不在这里另抄一份)
 	double GopsSpinUpAudio = -1.0;      // ≥0: 旋翼音量 Target 的覆盖值 (spin-up 的"听觉进度"; 只碰音量)
-	double GopsLaunchReqT = -1.0;       // 请求出击的仿真时刻 (自检算"排队多久"用)
-	double GopsLaunchStartT = -1.0;     // 请求真正被消费的仿真时刻 (Grounded→PreArm); 起飞耗时从它起算
+	// ── 剧本自检的**逐趟**账 (下标 = 已飞趟数, 即"正在量的那一趟"; 只用到前 GroundOpsTestLegs 个) ──
+	// 为什么要把这些从"一组单值 + 收过一次就不再收"摊成数组: 单值只够记一趟 ⇒ "落地→装填→**再出击**"
+	// 的第二笔账没地方放 (㉔ 记的缺项)。摊开后单趟的时序与旧写法逐步等价, 两趟才量得出第二笔。
+	static constexpr int32 GopsMaxLegs = 2;
+	double GopsLegReqT[GopsMaxLegs] = { -1.0, -1.0 };        // 该趟"请求出击"的仿真时刻 (算排队多久用)
+	double GopsLegStartT[GopsMaxLegs] = { -1.0, -1.0 };      // 该趟请求被消费 (Grounded→PreArm); 起飞耗时从它起算
+	double GopsLegTakeoffT[GopsMaxLegs] = { 0.0, 0.0 };      // 该趟进 Airborne 的时刻 (离地 N s 请返航的基准)
+	double GopsLegGotS[GopsMaxLegs] = { 0.0, 0.0 };          // 该趟起飞段实测
+	double GopsLegErrS[GopsMaxLegs] = { 0.0, 0.0 };          // 该趟起飞段 实测-期望
+	bool   bGopsLegTaken[GopsMaxLegs] = { false, false };    // 该趟起飞段已收数
+	bool   bGopsLegOk[GopsMaxLegs] = { false, false };       // 该趟起飞段是否在容差内
+	bool   bGopsLegRtlAsked[GopsMaxLegs] = { false, false }; // 该趟返航请求已举过
+	int32  GopsLegMagAtReq[GopsMaxLegs] = { -1, -1 };        // 该趟举请求时的装置弹数 (核对"落账恰好 -1")
+	int32  GopsLeg = 0;                                       // 当前观测中的趟号 (0-based)
 	double GopsLaunchExpectS = 0.0;     // 期望起飞耗时 = GroundSpinUpS×增益 + GroundPreflightS (按当前旋钮算)
-	double GopsRearmT0 = -1.0;          // 进入 Rearming 的仿真时刻
+	double GopsRearmT0 = -1.0;          // **当前这段**装填的起点 (进 Rearming 时记, 完成时清回 -1, 下一段重记)
 	double GopsRearmExpectS = 0.0;      // 期望装填耗时 = GroundRearmSecPerRnd × (容量 - 进场弹数)
-	bool bGopsSortieTaken = false;      // 自检: 起飞段已收数 (一次)
-	bool bGopsRearmTaken = false;       // 自检: 装填段已收数 (一次)
+	double GopsRearmGotS = 0.0, GopsRearmErrS = 0.0;      // 最近一段装填: 实测 / 实测-期望
+	double GopsRearmWorstErrS = 0.0;    // 历段里最大的 |实测-期望| (结论行报它, 不是只报最后一段)
+	int32  GopsRearmCompletes = 0;      // 已完成的装填段数 (收尾条件: 趟数与段数都够才收尾)
+	bool   bGopsRearmOk = true;         // **所有**已完成的装填段都在容差内 (一段超差就整体不通过)
 	bool bGopsScriptDone = false;       // 自检剧本已收尾 (结论行只打一次)
 	bool bGopsTestTimeout = false;      // 自检被看门狗掐停 (结论行按"失败"打, 并附卡住的相位)
 	const char* GopsPhaseName = "GROUNDED";   // 上一个相位的名字 (指进状态机那张 static 表, 日志的"从…来"用)
-	bool bGopsRtlAsked = false;         // 自检: 返航请求已举过 (一次)
-	double GopsTakeoffT = 0.0;          // 自检: 进入 Airborne 的仿真时刻 (离地 3 s 的基准)
-	double GopsSortieGotS = 0.0, GopsSortieErrS = 0.0;    // 自检: 起飞段实测 / 实测-期望
-	double GopsRearmGotS = 0.0, GopsRearmErrS = 0.0;      // 自检: 装填段实测 / 实测-期望
-	bool bGopsSortieOk = false, bGopsRearmOk = false;     // 自检: 两段各自是否在容差内
 	FString GopsSeenBlocks;             // 本次运行**见过**的阻塞原因集合 (自检结论行里列出来)
 	bool bGopsTestScript = false;       // FPV_TEST_GROUND_OPS=1: pawn 内自动演一遍出击循环并自检
 	bool bGopsForcedByScript = false;   // 剧本 env 覆盖了 FPV_GROUND_OPS=0 (留痕推迟到"真跑起来"那一帧才打)

@@ -856,15 +856,18 @@ void AFpvQuadPawn::InitGroundOps()
 		}
 	}
 
-	// 数值旋钮的命令行覆盖: 只有这三个 (试验场"别写死"口径); 给了非正数就当没给 (状态机那侧还有一层清洗)
+	// 数值旋钮的命令行覆盖: 只有这四个 (试验场"别写死"口径); 给了非正数就当没给 (状态机那侧还有一层清洗)
 	double SpinUpS = GroundSpinUpS, RearmS = GroundRearmSecPerRnd;
 	int32 MagSize = GroundMagazineSize;
 	{ double V = 0; if (FParse::Value(FCommandLine::Get(), TEXT("FpvSpinUpS="), V) && V > 0.0) SpinUpS = V; }
 	{ double V = 0; if (FParse::Value(FCommandLine::Get(), TEXT("FpvRearmS="), V) && V > 0.0) RearmS = V; }
 	{ int32  V = 0; if (FParse::Value(FCommandLine::Get(), TEXT("FpvMagSize="), V) && V > 0) MagSize = V; }
+	// 剧本出击趟数 (只影响 FPV_TEST_GROUND_OPS 自检, 不碰任何运行期行为): 2 = 出击→返航→装填→再出击
+	{ int32  V = 0; if (FParse::Value(FCommandLine::Get(), TEXT("FpvGopsLegs="), V) && V > 0) GroundOpsTestLegs = V; }
 	GroundSpinUpS = FMath::Clamp(SpinUpS, 0.05, 10.0);
 	GroundRearmSecPerRnd = FMath::Clamp(RearmS, 0.5, 120.0);
 	GroundMagazineSize = FMath::Clamp(MagSize, 1, 64);
+	GroundOpsTestLegs = FMath::Clamp(GroundOpsTestLegs, 1, GopsMaxLegs);
 	// 开局挂发数: **-1 (默认) = 满挂**, 跟着上面刚清洗完的容量走 —— 容量可被 -FpvMagSize= 改, 在这里再抄
 	// 一个常量就会出现"容量 8、开局 4"的两边不一致。要跑**冷装填开局** (出厂 0/2 发) 把这个旋钮调下来。
 	GroundMagazineInitial = (GroundMagazineInitial < 0)
@@ -920,11 +923,18 @@ void AFpvQuadPawn::ResetGroundOps(const TCHAR* Why)
 	GopsPhaseName = GroundOps.PhaseName();
 	GopsLoggedBlockMask = 0xFFFFFFFFu;
 	GopsSpinUpAudio = -1.0;
-	GopsLaunchReqT = -1.0; GopsLaunchStartT = -1.0; GopsRearmT0 = -1.0; GopsRearmExpectS = 0.0;
-	bGopsSortieTaken = false; bGopsRearmTaken = false; bGopsScriptDone = false; bGopsTestTimeout = false;
-	bGopsRtlAsked = false; GopsTakeoffT = 0.0;
-	GopsSortieGotS = GopsSortieErrS = GopsRearmGotS = GopsRearmErrS = 0.0;
-	bGopsSortieOk = bGopsRearmOk = false;
+	for (int32 i = 0; i < GopsMaxLegs; ++i)   // 逐趟的账全部清零 (趟号也回到第 1 趟)
+	{
+		GopsLegReqT[i] = GopsLegStartT[i] = -1.0;
+		GopsLegTakeoffT[i] = GopsLegGotS[i] = GopsLegErrS[i] = 0.0;
+		bGopsLegTaken[i] = bGopsLegOk[i] = bGopsLegRtlAsked[i] = false;
+		GopsLegMagAtReq[i] = -1;
+	}
+	GopsLeg = 0;
+	GopsRearmT0 = -1.0; GopsRearmExpectS = 0.0;
+	GopsRearmGotS = GopsRearmErrS = GopsRearmWorstErrS = 0.0;
+	GopsRearmCompletes = 0; bGopsRearmOk = true;   // "所有段都合格"的初值是**真** (空集不判失败)
+	bGopsScriptDone = false; bGopsTestTimeout = false;
 	GopsTestClock = 0.0; GopsSeenBlocks.Reset();
 	GopsHandoverLeftS = 0.0; bGopsHandoverLogged = false;
 	GopsTestDtSamples.Reset();
@@ -1000,12 +1010,15 @@ void AFpvQuadPawn::TickGroundOps(float Dt)
 	}
 
 	// ⓪ 剧本举请求必须**早于本帧的 Step**: 晚一步生效就等于实测耗时里白多出一整帧 (量化余量本来就只有一帧)
-	if (bGopsTestScript && !bGopsScriptDone && !bGopsSortieTaken && GopsTestClock >= 1.0 && GopsLaunchReqT < 0.0)
+	// 只管第 1 趟; 第 2 趟起由 ObserveGroundOpsScript 在"补充装填装完"那一刻调 BeginGopsLeg 举请求。
+	if (bGopsTestScript && !bGopsScriptDone && GopsLeg == 0 && !bGopsLegTaken[0]
+		&& GopsTestClock >= 1.0 && GopsLegReqT[0] < 0.0)
 	{
 		bGopsWantsLaunch = true;   // 等价于操作手按下 R (ToggleArm 的 ground-ops 分支干的是同一件事)
-		GopsLaunchReqT = GopsTestClock;
-		UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 t=%.2f 请求出击 (期望 %.2fs 后离地: spin_up %.2f×增益%.2f + 预检%.2f)"),
-			GopsTestClock, GopsLaunchExpectS, GroundSpinUpS, GopsSpinUpGain, GroundPreflightS);
+		GopsLegReqT[0] = GopsTestClock;
+		GopsLegMagAtReq[0] = GroundOps.Magazine();
+		UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 t=%.2f 请求出击 (第 1 趟, 期望 %.2fs 后离地: spin_up %.2f×增益%.2f + 预检%.2f) 装置×%d"),
+			GopsTestClock, GopsLaunchExpectS, GroundSpinUpS, GopsSpinUpGain, GroundPreflightS, GroundOps.Magazine());
 	}
 
 	// 出击方式允许运行期换 (细节面板/蓝图: 换发射车、换手抛兵): 状态机只换增益表读数, 不参与已完成计时的换算,
@@ -1112,11 +1125,12 @@ void AFpvQuadPawn::TickGroundOps(float Dt)
 	// 为什么要单独记这一句: 脚下即装填位 + 装置未满时, 状态机会先自动装填 (StepGrounded 里装填**优先于**
 	// 出击请求), "按下出击→离地"里就混进了整整一段装填等待 (默认旋钮 6s/发 ×(4-2)=12s)。把起点定在 PreArm,
 	// 量的才是状态机该负责的"检查+spin-up"那一段; 排队多久另打一条留痕, 不藏。
-	if (bGopsTestScript && To == fpvops::EPhase::PreArm && GopsLaunchStartT < 0.0 && bGopsWantsLaunch)
+	if (bGopsTestScript && To == fpvops::EPhase::PreArm && GopsLeg < GopsMaxLegs
+		&& GopsLegStartT[GopsLeg] < 0.0 && bGopsWantsLaunch)
 	{
-		GopsLaunchStartT = GopsTestClock;
-		UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 t=%.2f 出击请求放行 (排队 %.2fs 后开始跑检查; 起飞耗时从此刻起算)"),
-			GopsTestClock, GopsLaunchStartT - GopsLaunchReqT);
+		GopsLegStartT[GopsLeg] = GopsTestClock;
+		UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 t=%.2f 出击请求放行 (第 %d 趟, 排队 %.2fs 后开始跑检查; 起飞耗时从此刻起算)"),
+			GopsTestClock, GopsLeg + 1, GopsLegStartT[GopsLeg] - GopsLegReqT[GopsLeg]);
 	}
 
 	// ③ 请求被挡时把原因打出来: 只在"原因变化"或"刚按下请求"时打一次, 不许每帧刷。
@@ -1302,13 +1316,21 @@ void AFpvQuadPawn::LogGopsVerdict(bool bPass)
 	double DMin = 0.0, DMed = 0.0, DMax = 0.0;
 	int32 Frames = 0;
 	GopsDtStats(DMin, DMed, DMax, Frames);
+	const int32 Legs = FMath::Clamp(GroundOpsTestLegs, 1, GopsMaxLegs);
+	// 第 2 趟的字段**只在真跑了两趟时追加** ⇒ 默认 (Legs=1) 结论行与既有冒烟逐字同形, 老的 grep 不受影响
+	FString Extra;
+	if (Legs > 1)
+		Extra = FString::Printf(TEXT(" 第%d趟起飞=%.2fs 偏差=%+.2fs 排队=%.2fs 历段装填最大偏差=%+.2fs(共%d段)"),
+			Legs, GopsLegGotS[Legs - 1], GopsLegErrS[Legs - 1],
+			(GopsLegStartT[Legs - 1] >= 0.0 && GopsLegReqT[Legs - 1] >= 0.0) ? GopsLegStartT[Legs - 1] - GopsLegReqT[Legs - 1] : -1.0,
+			GopsRearmWorstErrS, GopsRearmCompletes);
 	UE_LOG(LogTemp, Warning, TEXT("[GOPS] 自检 %s sortie=%d 起飞耗时=%.2fs 期望=%.2fs 装填耗时=%.2fs 期望=%.2fs "
 		"failsafe=%d 阻塞原因见过=%s dt实测min/med/max=%.4f/%.4f/%.4f 帧数=%d "
-		"解锁锁上=%d 最大离地=%.2f m 接地速度=%.1f m/s 内核crashed=%d"),
-		bPass ? TEXT("通过") : TEXT("失败"), GroundOps.SortiesFlown(), GopsSortieGotS, GopsLaunchExpectS,
+		"解锁锁上=%d 最大离地=%.2f m 接地速度=%.1f m/s 内核crashed=%d%s"),
+		bPass ? TEXT("通过") : TEXT("失败"), GroundOps.SortiesFlown(), GopsLegGotS[0], GopsLaunchExpectS,
 		GopsRearmGotS, GopsRearmExpectS, GroundOps.FailsafeCount(),
 		GopsSeenBlocks.Len() ? *GopsSeenBlocks : TEXT("无"), DMin, DMed, DMax, Frames,
-		bGopsArmLatchSeen ? 1 : 0, GopsMaxClimbM, GopsTouchdownImpact, bGopsCrashedEver ? 1 : 0);
+		bGopsArmLatchSeen ? 1 : 0, GopsMaxClimbM, GopsTouchdownImpact, bGopsCrashedEver ? 1 : 0, *Extra);
 }
 
 /**
@@ -1335,92 +1357,153 @@ void AFpvQuadPawn::ObserveGroundOpsScript(fpvops::EPhase To)
 		bGopsScriptDone = true;
 		LogGopsVerdict(false);
 		UE_LOG(LogTemp, Warning, TEXT("[GOPS] 自检失败原因=剧本超时 (%.0fs 未跑完) 剧本时钟=%.2fs 相位=%s 弹=%d/%d "
-			"起飞段已收数=%d 装填段已收数=%d 返航已请求=%d 电量=%.0f%% 接地=%d 坠机=%d 位置z=%.2fm 速度=%.2fm/s"),
+			"当前趟=%d/%d 各趟已收数=%d/%d 返航已请求=%d/%d 装填已完成段=%d 电量=%.0f%% 接地=%d 坠机=%d 位置z=%.2fm 速度=%.2fm/s"),
 			GroundOpsTestWatchdogS, t, ANSI_TO_TCHAR(GroundOps.PhaseName()), GroundOps.Magazine(), GroundMagazineSize,
-			bGopsSortieTaken ? 1 : 0, bGopsRearmTaken ? 1 : 0, bGopsRtlAsked ? 1 : 0, Sim.BatteryFrac() * 100.0,
+			GopsLeg + 1, FMath::Clamp(GroundOpsTestLegs, 1, GopsMaxLegs),
+			bGopsLegTaken[0] ? 1 : 0, bGopsLegTaken[1] ? 1 : 0,
+			bGopsLegRtlAsked[0] ? 1 : 0, bGopsLegRtlAsked[1] ? 1 : 0, GopsRearmCompletes, Sim.BatteryFrac() * 100.0,
 			(Sim.pos.z < 0.5 && fpv::Len(Sim.vel) < 0.3) ? 1 : 0, Sim.crashed ? 1 : 0, Sim.pos.z, fpv::Len(Sim.vel));
 		return;
 	}
 
-	if (!bGopsSortieTaken)
-	{
-		if (To == fpvops::EPhase::Airborne && GopsLaunchStartT >= 0.0)
-		{
-			GopsSortieGotS = t - GopsLaunchStartT;
-			GopsSortieErrS = GopsSortieGotS - GopsLaunchExpectS;
-			bGopsSortieOk = FMath::Abs(GopsSortieErrS) <= GroundOpsTestTolS;
-			bGopsSortieTaken = true;
-			GopsTakeoffT = t;
-			UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 起飞段 %s: 实测 %.3fs 期望 %.3fs (spin_up %.2f×增益%.2f + 预检%.2f) 偏差 %+.3fs 排队 %.2fs"),
-				bGopsSortieOk ? TEXT("OK") : TEXT("超差"), GopsSortieGotS, GopsLaunchExpectS,
-				GroundSpinUpS, GopsSpinUpGain, GroundPreflightS, GopsSortieErrS, GopsLaunchStartT - GopsLaunchReqT);
-		}
-		return;
-	}
+	const int32 WantLegs = FMath::Clamp(GroundOpsTestLegs, 1, GopsMaxLegs);
 
-	// 离地 GroundScriptHoverWaitS → 请求返航 (只请求一次)。**剧本到此为止**: 下降权威在 Rtl 分支那条闭环上
-	// (状态机认 bLanded, 宿主要负责把飞机开下来), 剧本不再自己写下降杆 —— 两处下降律必然对不上。
-	if (To == fpvops::EPhase::Airborne && !bGopsRtlAsked && t - GopsTakeoffT >= GroundScriptHoverWaitS)
-	{
-		bGopsRtlAsked = true;
-		bGopsRtlReq = true;
-		GopsLoggedBlockMask = 0xFFFFFFFFu;
-		UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 t=%.2f 离地 %.2fs → 请求返航 (之后由 Rtl 相的下降闭环接手, "
-			"剧本不再碰杆)"), t, t - GopsTakeoffT);
-		return;
-	}
-
+	// ── 装填段跟踪 (放在"本趟还没起飞"的早退**之前**) ────────────────────────────────────
+	// 顺序为什么要这样: 装填段可以发生在起飞**之前** (冷装填开局: 弹舱空 → 先装满才准出击), 而旧写法把
+	// "本趟未收数 ⇒ 立刻 return" 放在最前面, 于是起飞前那段装填根本没人记 (冷装填开局因此只能等看门狗
+	// 掐停 —— 本轮顺带修掉, 它不改动默认满挂开局的路径)。
 	if (To == fpvops::EPhase::Rearming)
 	{
 		bGopsRtlReq = false;       // 返航段已了结, 别让它把这趟装填又拽回 RTL
 		// 出击请求**只在"本趟已经飞过了"时才收杆**: 这一段装的若是落地后的补充弹, 收杆是对的 (否则装完弹会
 		// 自动再来一架)。但若请求还**排着队** (空弹出击被 kNoWarhead 拦住 → 先装填), 这里一清就把操作手
-		// 那一下按掉了 —— 装完弹谁也不会再按一次, 机体永远躺回 Grounded。所以只有收过数 (bGopsSortieTaken)
-		// 才清; 没收过数就留着, 装完弹 StepGrounded 会立刻吃它。
-		if (bGopsSortieTaken) bGopsWantsLaunch = false;
+		// 那一下按掉了 —— 装完弹谁也不会再按一次, 机体永远躺回 Grounded。所以只有收过数才清; 没收过数就
+		// 留着, 装完弹 StepGrounded 会立刻吃它 (台架判据⑨d/⑨e 管的就是这条)。
+		if (bGopsLegTaken[GopsLeg]) bGopsWantsLaunch = false;
 		if (GopsRearmT0 < 0.0)
 		{
 			GopsRearmT0 = t;
 			// 进场弹数只读一次 (装填期间弹药权威值不动, 但外部超充会让状态机自己缩短剩余时长, 那种工况不在本剧本内)
 			GopsRearmExpectS = GroundRearmSecPerRnd * FMath::Max(0, GroundMagazineSize - GroundOps.Magazine());
-			UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 装填段起 t=%.2f: 装置×%d → ×%d, 期望 %.2fs (%.2fs/发)"),
-				t, GroundOps.Magazine(), GroundMagazineSize, GopsRearmExpectS, GroundRearmSecPerRnd);
+			UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 装填段 %d 起 t=%.2f: 装置×%d → ×%d, 期望 %.2fs (%.2fs/发)"),
+				GopsRearmCompletes + 1, t, GroundOps.Magazine(), GroundMagazineSize, GopsRearmExpectS, GroundRearmSecPerRnd);
 		}
 		return;
 	}
-	if (GopsRearmT0 < 0.0) return;   // 还没开始装填
+	if (GopsRearmT0 < 0.0)
+	{
+		// 还没进过装填 ⇒ 这一段只可能是在量"起飞 → 离地"
+		if (!bGopsLegTaken[GopsLeg])
+		{
+			if (To == fpvops::EPhase::Airborne && GopsLegStartT[GopsLeg] >= 0.0)
+			{
+				GopsLegGotS[GopsLeg] = t - GopsLegStartT[GopsLeg];
+				GopsLegErrS[GopsLeg] = GopsLegGotS[GopsLeg] - GopsLaunchExpectS;
+				bGopsLegOk[GopsLeg] = FMath::Abs(GopsLegErrS[GopsLeg]) <= GroundOpsTestTolS;
+				bGopsLegTaken[GopsLeg] = true;
+				GopsLegTakeoffT[GopsLeg] = t;
+				UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 第 %d 趟起飞段 %s: 实测 %.3fs 期望 %.3fs (spin_up %.2f×增益%.2f + 预检%.2f) "
+					"偏差 %+.3fs 排队 %.2fs"),
+					GopsLeg + 1, bGopsLegOk[GopsLeg] ? TEXT("OK") : TEXT("超差"), GopsLegGotS[GopsLeg], GopsLaunchExpectS,
+					GroundSpinUpS, GopsSpinUpGain, GroundPreflightS, GopsLegErrS[GopsLeg],
+					GopsLegStartT[GopsLeg] - GopsLegReqT[GopsLeg]);
+			}
+			return;
+		}
+		// 离地 GroundScriptHoverWaitS → 请求返航 (每趟只请求一次)。**剧本到此为止**: 下降权威在 Rtl 分支那条
+		// 闭环上 (状态机认 bLanded, 宿主要负责把飞机开下来), 剧本不再自己写下降杆 —— 两处下降律必然对不上。
+		if (To == fpvops::EPhase::Airborne && !bGopsLegRtlAsked[GopsLeg] && t - GopsLegTakeoffT[GopsLeg] >= GroundScriptHoverWaitS)
+		{
+			bGopsLegRtlAsked[GopsLeg] = true;
+			bGopsRtlReq = true;
+			GopsLoggedBlockMask = 0xFFFFFFFFu;
+			// **落账核对**放在这里、而不是"进 Airborne 那一帧": 扣发由物理真离地驱动 (bAirborne 门 = 高出坪面
+			// GroundAirborneZGateM), 比相位切进 Airborne 晚几帧 ⇒ 在切换帧读弹数读到的还是旧值。到此刻已经
+			// 悬停了 GroundScriptHoverWaitS, 这笔账必须落定: 恰好比"举请求时"少 1 发。
+			const int32 MagNow = GroundOps.Magazine();
+			const bool bChargeOk = (GopsLegMagAtReq[GopsLeg] < 0) || (MagNow == GopsLegMagAtReq[GopsLeg] - 1);
+			bGopsLegOk[GopsLeg] = bGopsLegOk[GopsLeg] && bChargeOk;
+			UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 t=%.2f 第 %d 趟离地 %.2fs → 请求返航 (落账核对: 举请求时装置×%d → 现在 ×%d, "
+				"架次=%d %s; 之后由 Rtl 相的下降闭环接手, 剧本不再碰杆)"),
+				t, GopsLeg + 1, t - GopsLegTakeoffT[GopsLeg], GopsLegMagAtReq[GopsLeg], MagNow,
+				GroundOps.SortiesFlown(), bChargeOk ? TEXT("OK") : TEXT("异常: 这一趟没有恰好扣掉 1 发"));
+			return;
+		}
+		return;
+	}
 
-	// 装填段结束 (Rearming → 别的相位)
+	// ── 到这里 GopsRearmT0 已记过而相位不在 Rearming ⇒ 一段装填**刚刚结束** ──
 	GopsRearmGotS = t - GopsRearmT0;
 	GopsRearmErrS = GopsRearmGotS - GopsRearmExpectS;
-	bGopsRearmOk = FMath::Abs(GopsRearmErrS) <= GroundOpsTestTolS;
-	bGopsRearmTaken = true;
+	const bool bSegOk = FMath::Abs(GopsRearmErrS) <= GroundOpsTestTolS;
+	bGopsRearmOk = bGopsRearmOk && bSegOk;   // **历段取与**: 任何一段装填超差, 整轮就不通过
+	if (FMath::Abs(GopsRearmErrS) > FMath::Abs(GopsRearmWorstErrS)) GopsRearmWorstErrS = GopsRearmErrS;
+	++GopsRearmCompletes;
+	GopsRearmT0 = -1.0;                      // 让下一段装填重新记起点
+	UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 装填段 %d %s: 实测 %.3fs 期望 %.3fs 偏差 %+.3fs"),
+		GopsRearmCompletes, bSegOk ? TEXT("OK") : TEXT("超差"), GopsRearmGotS, GopsRearmExpectS, GopsRearmErrS);
+
+	const int32 Sorties = GroundOps.SortiesFlown();
+	// 还没飞够剧本要求的趟数 ⇒ 这一段的补充装填刚装完, **当场重举出击请求** (等价于操作手再按一次 R)。
+	// 这条就是 Legs=2 要验的东西: 内核侧"装完立即吃排队的请求"由台架判据⑨ 管, 而"薄壳会不会自己把这一下
+	// 吞掉 / 需不需要重按"只有真引擎看得见。Sorties==0 是冷装填开局 (请求还排着), 那时**不重举**, 免得把
+	// "排队多久"的起点改写成装填结束的时刻。
+	if (Sorties < WantLegs)
+	{
+		if (Sorties > 0) BeginGopsLeg(Sorties, t);
+		return;
+	}
+	// 收尾要**两个**条件都够: 飞够趟数 + 每趟落地后的补充装填也都装完。用 ≥ 而不是 ==, 因为冷装填开局会多出
+	// 一段"起飞前的填充装填" (默认满挂开局时两者恒等 ⇒ 与既有单趟路径同一时刻收尾)。
+	if (GopsRearmCompletes < WantLegs) return;
+
 	bGopsScriptDone = true;
 
-	// 计数核对: 1 架次 / 补上的发数 = 容量 - 起飞前已挂(初始) + 1(起飞扣掉的那一发) / 不许有低电 failsafe
-	const int32 Sorties = GroundOps.SortiesFlown();
+	// 计数核对: 架次 = 剧本趟数 / 补上的发数 = (容量 - 开局已挂) + 趟数 (每飞一趟欠一发, 每次落地补回来) /
+	// 不许有低电 failsafe。WantReloaded 与旧写法 `容量 - (开局 - 1)` 在单趟时恒等, 顺手把它推广到多趟。
 	const int32 Reloaded = GroundOps.RoundsReloaded();
-	const int32 WantReloaded = GroundMagazineSize - (GroundMagazineInitial - 1);
+	const int32 WantReloaded = GroundMagazineSize - GroundMagazineInitial + WantLegs;
 	const int32 Failsafe = GroundOps.FailsafeCount();
 	const int32 Mag = GroundOps.Magazine();
-	const bool bCountsOk = (Sorties == 1) && (Mag == GroundMagazineSize) && (Reloaded == WantReloaded) && (Failsafe == 0);
-	// "真飞"硬判据 (与耗时对不对**无关**): 内核没解锁 / 没离到最小高度 / 这一趟撞过 ⇒ 一律判失败。
+	bool bLegsOk = true;
+	for (int32 i = 0; i < WantLegs; ++i) bLegsOk = bLegsOk && bGopsLegTaken[i] && bGopsLegOk[i];
+	const bool bCountsOk = (Sorties == WantLegs) && (Mag == GroundMagazineSize) && (Reloaded == WantReloaded) && (Failsafe == 0);
+	// "真飞"硬判据 (与耗时对不对**无关**): 内核没解锁 / 没离到最小高度 / 撞过 ⇒ 一律判失败。
 	// 这三条就是"自检假通过"的反证工具: 上一版时序全对而桨从未转, 只有问物理内核才抓得住。
 	const bool bFlyOk = bGopsArmLatchSeen && (GopsMaxClimbM >= GroundOpsTestMinClimbM) && !bGopsCrashedEver;
-	const bool bPass = bGopsSortieOk && bGopsRearmOk && bCountsOk && bFlyOk;
+	const bool bPass = bLegsOk && bGopsRearmOk && bCountsOk && bFlyOk;
 
-	UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 装填段 %s: 实测 %.3fs 期望 %.3fs 偏差 %+.3fs"),
-		bGopsRearmOk ? TEXT("OK") : TEXT("超差"), GopsRearmGotS, GopsRearmExpectS, GopsRearmErrS);
 	// 结论行 (冒烟判据): 逐字格式见 LogGopsVerdict, 改那里等于改判据 (通过/失败同一个函数, 格式只有一份)
 	LogGopsVerdict(bPass);
 	if (!bPass)
-		UE_LOG(LogTemp, Warning, TEXT("[GOPS] 自检失败明细: 起飞偏差 %+.3fs / 装填偏差 %+.3fs (容差 %.2fs) "
-			"装置=%d/%d 装填发数=%d(期望%d) 架次=%d(期望1) 低电阈值=%.0f%% 电量=%.0f%% 相位=%s 无限电池=%d "
+		UE_LOG(LogTemp, Warning, TEXT("[GOPS] 自检失败明细: 各趟起飞偏差 %+.3fs/%.3fs / 历段装填最大偏差 %+.3fs (容差 %.2fs, 共 %d 段) "
+			"装置=%d/%d 装填发数=%d(期望%d) 架次=%d(期望%d) 低电阈值=%.0f%% 电量=%.0f%% 相位=%s 无限电池=%d "
 			"解锁锁上=%d 最大离地=%.2fm(要求>=%.2fm) 接地速度=%.1fm/s 内核crashed=%d"),
-			GopsSortieErrS, GopsRearmErrS, GroundOpsTestTolS, Mag, GroundMagazineSize, Reloaded, WantReloaded,
-			Sorties, GroundRtlBatteryFrac * 100.0, Sim.BatteryFrac() * 100.0,
+			GopsLegErrS[0], GopsLegErrS[WantLegs - 1], GopsRearmWorstErrS, GroundOpsTestTolS, GopsRearmCompletes,
+			Mag, GroundMagazineSize, Reloaded, WantReloaded, Sorties, WantLegs,
+			GroundRtlBatteryFrac * 100.0, Sim.BatteryFrac() * 100.0,
 			ANSI_TO_TCHAR(GroundOps.PhaseName()), Sim.P.infiniteBattery ? 1 : 0,
 			bGopsArmLatchSeen ? 1 : 0, GopsMaxClimbM, GroundOpsTestMinClimbM, GopsTouchdownImpact, bGopsCrashedEver ? 1 : 0);
+}
+
+/** 剧本开**下一趟**出击 (㉔): 清这一趟的账 + 重新举出击请求。
+ *  调用时机是"上一趟已落账、落地后的补充装填刚装完"那一帧 ⇒ 这一举就是被验对象本身:
+ *  若薄壳在这里吞了请求 (或要求操作员重按), 第二趟永远不会起飞, 结论行会停在 sortie=1 并被
+ *  `Sorties == WantLegs` 判失败; 台架判据⑨ 只能证明内核会吃排队的请求, 证不了这一侧。 */
+void AFpvQuadPawn::BeginGopsLeg(int32 Leg, double NowS)
+{
+	if (Leg <= 0 || Leg >= GopsMaxLegs) return;
+	GopsLeg = Leg;
+	GopsLegReqT[Leg] = NowS;
+	GopsLegStartT[Leg] = -1.0;
+	GopsLegTakeoffT[Leg] = 0.0;
+	GopsLegGotS[Leg] = GopsLegErrS[Leg] = 0.0;
+	bGopsLegTaken[Leg] = bGopsLegOk[Leg] = bGopsLegRtlAsked[Leg] = false;
+	GopsLegMagAtReq[Leg] = GroundOps.Magazine();
+	bGopsWantsLaunch = true;   // 与第 1 趟同一个入口: 等价于操作手再按一次 R
+	UE_LOG(LogTemp, Warning, TEXT("[GOPS] 剧本 t=%.2f 开第 %d 趟: 重新举出击请求 (装置×%d, 已飞架次=%d) —— "
+		"这一举若被吞掉, 结论行会停在 sortie=%d 并判失败"),
+		NowS, Leg + 1, GroundOps.Magazine(), GroundOps.SortiesFlown(), Leg);
 }
 
 // ------------------------------------------------------------------------------------------------ 飞行

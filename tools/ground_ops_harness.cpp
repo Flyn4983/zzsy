@@ -31,7 +31,13 @@
 //
 // ⚠️ 变异测试纪律 (本轮两条新判据各自的牙齿, 改内核时请照做一次再回滚):
 //   · 把扣发/计架次挪回"切 Airborne 那一步" ⇒ 判据⑦a 立刻 FAIL (magazine 2→1, 架次 0→1);
-//   · 把逐发到账改回"FinishRearm 一次性到账" ⇒ 判据⑧a 立刻 FAIL (到账次数 0, 只在末尾 +3)。
+//   · 把逐发到账改回"FinishRearm 一次性到账" ⇒ 判据⑧a 立刻 FAIL (到账次数 0, 只在末尾 +3);
+//   · 让 Rearming 遇到按住的请求就 FinishRearm + Grounded 优先看请求 (即"出击插装填的队") ⇒ ⑨a/⑨d/⑨e
+//     三条同时候红 (实测 出击3/装填0/弹1, 第三笔落在 t=31.6 而非 38.6)。
+//   ⚠️ **等价变异体 (记下来免得下次误判成覆盖漏洞)**: 把完成行改成 `if (magazine_>=size && !bArmRequest)
+//     FinishRearm()` 时 ⑨ 全绿 —— 因为上面那条"被外部超充"的早退行会在**下一步**补上 FinishRearm, 与原型
+//     只差一帧, 落在容差内。⇒ "装完必须重按一次才放行"这个真实失效模式**不在内核里**, 它是薄壳侧的,
+//     台架结构上够不到 ⇒ 由引擎剧本 GroundOpsTestLegs=2 覆盖 (变异"BeginGopsLeg 不举请求"实测判失败)。
 //
 // 跑: g++ -O2 -std=c++17 -Wall -Wextra -Werror -IPlugins/FPVFlight/Source/FPVFlight
 //     -o /tmp/opencode/goh tools/ground_ops_harness.cpp && /tmp/opencode/goh
@@ -250,6 +256,87 @@ static EndState RunCampB(double dt)
 	return Finish(g, sink, n);
 }
 
+
+// ── campaign C (判据 ⑨, ㉔): **两趟连续出击, 中间夹一次装填** ────────────────────────────
+// 为什么单独立一条: campaign A 全程 `bAtRearmStation=false` (从不装填)、B 全程不上天 (从不出击),
+// 所以"落地 → 进装弹位 → **装填还没完**出击请求就到了"这条耦合路径此前**没有任何判据覆盖**。
+// UE 侧薄壳的出击请求是**排队**的 (请求时刻记在 GopsLaunchReqT, 不松手), 因此内核必须做到:
+//   · 不许让出击插装填的队 (空弹出击一定被 kNoWarhead 挡死, 排队比卡死贴地勤流程);
+//   · 装填完成的那一步之后**立即**消费排队请求, 不需要操作员重按一次。
+// 事件表 (相邻事件最小间隔 0.4 s ≫ 最粗步长 20 ms):
+//   0.5   SetMagazine(4); 按住 arm 到 7.9  ⇒ ~2.1 落账  (出击 1, 弹 3)
+//   8.0   请求返航; 11.0 接地脉冲 (0.6 s) ⇒ 回 Grounded (此刻**不在**装弹位)
+//   13.0  第二次按住 arm                 ⇒ ~14.6 落账 (出击 2, 弹 2)
+//   21.0  请求返航; 24.0 接地脉冲
+//   25.0  **进装弹位** (弹 2 / 容量 4 ⇒ 2 发 = 12 s ⇒ ~37.0 装完)
+//   30.0  **装填未完就按住 arm**          ⇒ 内核必须待在 Rearming, 且出击数仍为 2
+//   ~37.0 装完 → Grounded → 下一步消费排队请求 → PreArm ⇒ ~38.6 落账 (出击 3, 弹 3)
+//   46.0  请求返航; 49.0 接地脉冲         ⇒ 末态 Grounded
+// 两处**故意收紧**的窗口 (第一版没收紧, 跑出来是 出击 4 / 装填 3, 内核没错, 是剧本没说清):
+//   · 装弹位只在 [25, 38) 存在 ⇒ 第 3 趟落地后不再补给, 否则 49 s 会再起第二次装填;
+//   · 出击请求在 46.0 松手 ⇒ **按住不放会在每次装填完成后自动再放一架** (排队语义的副作用,
+//     与内核注释"一直按着 arm 就每步重开检查"同源), 不松手就数不到"恰好 3 笔"。
+struct TwoLegLog
+{
+	int    nCharge;                    // 落账次数 (期望 3)
+	double tCharge[4];                 // 每次落账的剧本时刻
+	double tLeaveRearm;                // 离开 Rearming 的时刻 (期望 ≈ 25.0 + 2*rearmSecPerRnd)
+	bool   bRearmHeld;                 // [30.0, 离开 Rearming) 期间相位是否恒为 Rearming
+	int    sortiesAtQueue;             // 离开 Rearming 前一步的出击数 (期望 2)
+};
+
+static EndState RunCampC(double dt, TwoLegLog* out)
+{
+	if (out) { out->nCharge = 0; for (int i = 0; i < 4; ++i) out->tCharge[i] = -1.0;
+		out->tLeaveRearm = -1.0; out->bRearmHeld = true; out->sortiesAtQueue = 0; }
+	const double kArm1 = 0.5, kRtl1 = 8.0, kLand1 = 11.0;
+	const double kArm2 = 13.0, kRtl2 = 21.0, kLand2 = 24.0;
+	const double kStation = 25.0, kStationEnd = 38.0, kArmHold = 30.0, kRtl3 = 46.0, kLand3 = 49.0;
+	GroundOps g;
+	Sink sink;
+	bool bFilled = false;
+	int sortiesPrev = 0;
+	const int n = static_cast<int>(60.0 / dt);
+	for (int k = 0; k < n; ++k)
+	{
+		const double t = (k + 1) * dt;
+		if (!bFilled && t >= kArm1) { g.SetMagazine(4); bFilled = true; }   // 库存侧装满, 每步只触发一次
+		const bool bPulse = (t >= kLand1 && t < kLand1 + 0.6)
+			|| (t >= kLand2 && t < kLand2 + 0.6)
+			|| (t >= kLand3 && t < kLand3 + 0.6);
+		Inputs in;
+		in.bOnPad = true;
+		in.bCrashed = false;
+		in.bArmRequest = (t >= kArm1 && t < kRtl1 - 0.1)
+			|| (t >= kArm2 && t < kRtl2 - 0.1)
+			|| (t >= kArmHold && t < kRtl3);                // 30.0 起按住 = 排队; 46.0 松手, 免得再放第 4 架
+		in.bRtlRequest = (t >= kRtl1 && t < kLand1)
+			|| (t >= kRtl2 && t < kLand2)
+			|| (t >= kRtl3 && t < kLand3);
+		in.bLanded = bPulse;
+		in.bAtRearmStation = (t >= kStation) && (t < kStationEnd);
+		in.batteryFrac = 0.9;
+		in.magazine = g.Magazine();
+		const bool bWasRearm = (g.Phase() == EPhase::Rearming);
+		g.Step(dt, in);
+		Feed(sink, g);
+		// ── 观测 (只读, 不参与判定之外的任何状态) ──
+		if (g.SortiesFlown() != sortiesPrev)
+		{
+			if (out && out->nCharge < 4) out->tCharge[out->nCharge] = t;
+			++out->nCharge;
+			sortiesPrev = g.SortiesFlown();
+		}
+		if (bWasRearm && g.Phase() != EPhase::Rearming)
+		{
+			if (out && out->tLeaveRearm < 0.0) { out->tLeaveRearm = t; out->sortiesAtQueue = g.SortiesFlown(); }
+		}
+		// 窗口右端留 1 s 余量: 37.0 那一步本身就是"离开 Rearming", 拿它当越界会把浮点边界当成失败
+		if (out && t >= kArmHold && t < kStation + 11.0 && g.Phase() != EPhase::Rearming) out->bRearmHeld = false;
+	}
+	return Finish(g, sink, n);
+}
+
 static EndState RunCampaign(int which, double dt) { return which == 0 ? RunCampA(dt) : RunCampB(dt); }
 
 static void ReplayTable(int which, const char* name, int wantSorties, int wantReloaded, int wantFailsafe)
@@ -293,6 +380,53 @@ static void ReplayTable(int which, const char* name, int wantSorties, int wantRe
 static const uint64_t kPreAHash[3] = { 0xb7eec3a2b4061e1aull, 0xf90c2edecdb651c4ull, 0xa21d8f878f5768f4ull };
 static const uint64_t kPreBHash[3] = { 0xf27d88e013b229c9ull, 0x7ab1c4cfe033ae14ull, 0x43e9ff788eab2289ull };
 static const int kPreBSorties = 0, kPreBReloaded = 6, kPreBFailsafe = 0, kPreBMagazine = 4;
+
+
+// 判据 ⑨: 两趟连续出击 + 中间夹装填 + 装填未完时的排队请求 (㉔ 新增; 详见 RunCampC 的事件表)
+static void CheckTwoLeg()
+{
+	std::printf("\n判据 ⑨: 两趟连续出击中间夹一次装填 (落地→进装弹位→装填未完就按住出击请求)\n");
+	const double kd[3] = { 1.0 / 50.0, 1.0 / 200.0, 1.0 / 1000.0 };
+	const char* kn[3] = { "1/50", "1/200", "1/1000" };
+	const Params p;                       // 期望值全部从 Params 推, 不写"看起来像答案"的常数
+	const double expectLaunch = p.preflightS + p.spinUpS;
+	const double expectLeave = 25.0 + 2.0 * p.rearmSecPerRnd;   // 弹 2/容量 4 ⇒ 正好 2 发
+	bool cntOk = true, detOk = true, ordOk = true, queueOk = true, drainOk = true;
+	for (int i = 0; i < 3; ++i)
+	{
+		TwoLegLog L; TwoLegLog L2;
+		const EndState e = RunCampC(kd[i], &L);
+		const EndState e2 = RunCampC(kd[i], &L2);
+		const double tol = 0.02 + 3.0 * kd[i];
+		detOk = detOk && (e.hash == e2.hash);
+		cntOk = cntOk && (e.sorties == 3 && e.reloaded == 2 && e.failsafe == 0 && e.magazine == 3
+			&& e.phase == EPhase::Grounded);
+		// 落账必须**夹在两次接地之间**, 第三笔必须排在装填完成之后
+		const bool o = (L.nCharge == 3)
+			&& L.tCharge[0] > 0.5 && L.tCharge[0] < 11.0
+			&& L.tCharge[1] > 11.6 && L.tCharge[1] < 24.0
+			&& L.tCharge[2] > L.tLeaveRearm;
+		ordOk = ordOk && o;
+		queueOk = queueOk && L.bRearmHeld && (L.sortiesAtQueue == 2);
+		// 装填完成后**立即**消费排队请求 (一次 pre-arm + spin-up, 不需要重按), 且装填时长本身对上 Params
+		const bool d = (L.tLeaveRearm > 0.0)
+			&& std::fabs(L.tLeaveRearm - expectLeave) <= tol
+			&& std::fabs(L.tCharge[2] - L.tLeaveRearm - expectLaunch) <= tol;
+		drainOk = drainOk && d;
+		char det[224];
+		std::snprintf(det, sizeof(det),
+			"%s: 出击 %d 装填 %d 弹 %d; 落账 t=%.2f/%.2f/%.2f; 离开 Rearming t=%.2f (期望 %.2f±%.2f); "
+			"排队→落账间隔 %.2f s (期望 %.2f±%.2f)",
+			kn[i], e.sorties, e.reloaded, e.magazine, L.tCharge[0], L.tCharge[1], L.tCharge[2],
+			L.tLeaveRearm, expectLeave, tol, L.tCharge[2] - L.tLeaveRearm, expectLaunch, tol);
+		Row(o && d && L.bRearmHeld && L.sortiesAtQueue == 2, kn[i], det);
+	}
+	Row(cntOk, "⑨a 三种 dt 末态一致: 出击 3 / 装填 2 / 弹 3 / 失保 0 / 末相 Grounded", "");
+	Row(detOk, "⑨b 同一 dt 两跑逐位相同 (两趟+装填这条路径仍确定)", "");
+	Row(ordOk, "⑨c 落账夹在两次接地之间, 第三笔排在装填完成之后", "");
+	Row(queueOk, "⑨d 装填未完时按住出击请求 ⇒ 相位恒为 Rearming 且出击数仍为 2 (不许插队)", "");
+	Row(drainOk, "⑨e 装填时长按 Params 对上, 装完**立即**消费排队请求 (不需重按)", "");
+}
 
 static void CheckBackwardCompat()
 {
@@ -1020,6 +1154,7 @@ int main()
 	std::printf("== FPV 出击循环判定台 (Plugins/FPVFlight/Source/FPVFlight/FpvGroundOps.h, 纯 C++) ==\n");
 	std::printf("判据: ①位级重放+dt 无关 ②pre-arm 逐条阻塞 ③时序 ④低电 failsafe 不重复计数 ⑤Recovery 终态 ⑥无 NaN/无负进度\n");
 	std::printf("      ⑦真离地才记账 (bAirborne) ⑧装填逐发到账+可中止 (bAbortRearm) + 对拍⑦d/⑧d 默认输入与改动前一致\n");
+	std::printf("      ⑨两趟连续出击中间夹装填 (排队不许插队 / 装完立即消费请求) —— ⑦⑧的耦合路径\n");
 	gCampA = BuildCampA(0xC0FFEE1234567ull, Params());
 	ReplayTable(0, "campaign A: 出击循环 (6 趟 arm→离地→返航→落地; 第 3 趟低电; 期望 出击6/装填0/失保1)", 6, 0, 1);
 	ReplayTable(1, "campaign B: 地面再装填 (4 次装填, 其中 1 次中途离开装弹位; 期望 0/6/0)", 0, 6, 0);
@@ -1028,6 +1163,7 @@ int main()
 	CheckFailsafe();
 	CheckAirborneGate();
 	CheckRearmPerRound();
+	CheckTwoLeg();
 	CheckBackwardCompat();
 	CheckRecovery();
 	CheckRobust();
