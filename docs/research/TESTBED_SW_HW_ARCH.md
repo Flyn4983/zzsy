@@ -319,3 +319,149 @@ A 组 2000 局 × 10 min ≈ **~5 GB**，C 组人因数据 × 被试数 ≈ **<1
 2. **⟨L21b⟩** 有没有现成"可标定会适应空中蓝方 + 对手谱 + 合格评定"（新颖性关键）；SCENIC/esmini/pyoscx 能否承载城市无人机场景；有没有现成样本量计算器。
 3. **⟨L21c⟩** CRSF/ExpressLRS→UE 的现成路径与许可证；接管时延测过的先例（复验"公开空白"声明）；席位与时戳硬件的**可查价格量级**；可用真实数据集清单（含 FPV 图传退化分布是否真的没有）。
 4. **⟨L21d⟩** UE5 确定性与 Low Level Replay 的真实可用性（决定 R1 措辞）；UE EULA 对"科研交付物含 UE 可执行程序"的条款级限制；GPL 传染；中文圈同构公开实现。
+
+---
+
+# 11. 架构修订㊽：发现 `sim_env/uavsim` ⇒ 改为**双运行时**（语言松绑，目的不松绑）
+
+> 触发：用户质疑"这和写实游戏有本质区别吗"，并指令"**不一定非要 C++**，一切可用手段/资源都可以集成"，
+> 点名 JSBSim 与 `/home/shy/桌面/sim_env/`。**实测结果改变了架构结论**，本节按实测证据修订 §0–§4，
+> 原 §0 不变式的**目的保留、形式放宽**（见 11.3）。深度清点进行中 ⟨L21f⟩。
+
+## 11.1 新事实（全为实测，给路径/行号；未核实处明写）
+
+`/home/shy/桌面/sim_env/`（git 工程，README 自称"**uavsim — 无人装备智能化作战训练模拟器**"）：
+
+| 维度 | 实测值 | 证据 |
+|---|---|---|
+| 规模/成熟度 | **806 commits**（末次 2026-12-18）；~3500 个 `.py`；README 自报 **147 测试文件 / 1188 测试项**、容器化 + 监控 + 四手册 | `git log --oneline \| wc -l`；`README.md` |
+| 计算栈 | **numpy 2 + NVIDIA Warp ≥1.17 + Newton ≥1.6（GPU）**；`jax`/`zenoh` **声明但未集成**（自陈"全代码无 import，真实环境也未装"） | `uavsim/pyproject.toml`（含该注释）、`environment.yml` |
+| 内核形态 | "**服务端权威 + 渲染与仿真解耦 + 张量化 SoA（batch=N 超实时与 batch=1 实时共用内核）**" | `uavsim/README.md` 三条原则 |
+| **信道退化已有** | `simcore/link_degradation.py`：`LinkState{distance_m, jammed, jam_power}` → `LinkMetrics{latency_ms, jitter_ms, packet_loss, snow}`，自陈"纯函数、确定性、零随机" | 同文件 22–38 行 |
+| **JSBSim 已有接口** | `simcore/adapters/jsbsim_aero.py` 存在；`pyproject.toml` 有 extra `fdm = ["jsbsim"]`（注"Linux 从源码/conda 构建，非 pip 直装"）；另有 `multirotor_fdm.py`/`gpu_fdm.py`/`spacecraft.py`/`hydrodynamics.py` | 目录与 `pyproject.toml` |
+| **UE5 桥已存在** | `tools/ue5_client/UavSimClient/Source/UavSimClient/`：`SimBridgeSubsystem.cpp`、`SimBridgeTestCommandlet.cpp`、`SimEntityActor.cpp`、`LocalFlyPawn.cpp` | 实测 `ls` |
+| 遥控器 DAL | `devices/rc.py`：走 **MAVLink `MANUAL_CONTROL`/`RC_CHANNELS_OVERRIDE` → `SemanticAction`**（`pymavlink` 懒加载）；另有 `gamepad.py`、`dal.py::ControlMapper`（死区/限幅/纯函数）、`vr.py` | `devices/rc.py` 1–24 行 |
+| 事件与退化契约 | `schema/`：`world_state.py`、`events.py`、`commands.py`(SemanticAction)、**`frame_degradation.py`（自陈客户端"与服务端 `macroblock_mask` 逐位一致"）** | `ls schema/`、其 17 行 |
+| 其它相关 | `batch/`(超实时批量/毁伤建表/可微标定)、`analytics/`(指标与数据湖)、`director/`+`instructor/`(事件注入、时间控制/回放、实时评分、复盘导出)、`ai/`+`rl/`(BC 混合策略 0–100m、PPO 负面结论存档)、`experiments/`(**必含 seed/commit/完整配置**)、`comms/`(自陈含"确定性回放")、`bridge/`(PX4 SITL/MAVLink/JSBSim) | `uavsim/README.md` 目录表 |
+| 毁伤能力 | **已有** `simcore/damage/pk.py`、`fragment_field*.py`、`fragment_spectra.py`（自陈 K-B 1984 / Gurney-Mott / STANAG 4569 双金标准回归） | 目录 + README M5 条 |
+| **本机可跑性存疑** | 本机实测：`jax` ✓，**`warp`/`newton`/`torch`/`jsbsim`/`pyarrow` 全部未安装** | `importlib.util.find_spec` 逐项 |
+
+**许可现状（自陈）**：`THIRD_PARTY_NOTICES.md` 已登记 `vendor/`（不进 git）内含 `FPV-ONLINE`(无许可证)、
+`KwadSim`(GPL-3.0)、`Betaflight` 三个 `.c`(GPL-3.0)、`osd-fonts`(NOASSERTION)；并记录用户 2026-11-14 指令
+"本机第三方资产均为**样机验证**用途…版权协议后置、发布前清点"。⟨L21f 回填上游 LICENSE 全表⟩
+
+## 11.2 关键发现：**退化被算出来了，但注错了地方**（这条最值钱）
+
+`simcore/link_degradation.py` 头部原文：指标"供 **Godot 前端 `client/godot/link_degradation.gd` 渲染退化叠加层
+（雪花/撕裂/卡顿）**"，且设计原则明写"**不往 WorldState 塞字段**"。⇒ 按 §0 I2 的判据，
+**这是"渲染平滑了信息"的教科书样本**：`packet_loss`/`latency_ms` 只是**给画面用的数值**，
+操作员所见的**状态估计本身没有被退化**，因此在这套实现上测出的任何"人因结论"都不成立。
+
+但同一仓库里有**另一条更对路的路**：`schema/frame_degradation.py` 把退化写进**数据契约**、并要求客户端
+"与服务端 `macroblock_mask` **逐位一致**"——这是**服务端权威地决定操作员能看到哪些编码块**，
+即**信息层退化**的正确形态。**M1 因此不是从零建，而是"把注入口从叠加层迁到契约层 + 加控制链分离"**。
+
+> **答辩价值**：这不是丢人事，这是**我们方法论能识别别人看不见的缺陷**的现场证据。
+> 申报书"可信性"节可以直接写："退化模型的**注入层次**是决定结论有效性的前置条件；
+> 本环境据此将退化统一定义在**操作员可见状态**上（画面退化仅为表现层副产物）。"
+
+## 11.3 不变式修订（I1 松绑：目的不松绑）
+
+| | 旧 I1（§0） | 修订后 I1′ |
+|---|---|---|
+| 表述 | 仿真内核必须**纯 C++、零 UE 依赖** | **判据相关状态必须能在"无渲染、无 GUI、无编辑器"条件下复算**，且同 manifest 可重放 |
+| 语言 | 事实上限死 C++ | **不限**（Python/Warp/Newton/C++/JSBSim 皆可） |
+| 保留的三条硬约束 | — | ①headless 可跑；②固定 `dt` + 整数 tick + 每模块独立种子；③**内核不发判据、不发对方真值** |
+
+**为什么可以松绑**：`uavsim` 已证明"解耦 + headless + seed/commit 实验记录"用 Python/GPU 也成立，
+而 §0 的 I1 之所以写成 C++，真实动因是"跑不出 UE 之外"——**动因是解耦，不是 C++**。
+**松绑的代价必须同时登记**（不登记＝埋雷）：
+1. **GPU 非确定性**：Warp/Newton/CUDA 归约与原子操作可致跨运行差异 ⇒ 处置：`trace` 记录**输入与配置哈希**，
+   每 N tick 落**状态校验和**；**审计口径固定为 CPU 后端重算抽样**（抽样比例先定 5% (自)，出偏差即登记缺陷）；
+   对外承诺仍按 R1 保守口径"**同机同版本同后端**位级重放"。
+2. **依赖可得性**：本机 `warp/newton/torch/jsbsim` 均未装 ⇒ 在申报书承诺任何吞吐/规模数字之前，
+   **必须先把 `uavsim` 在本机跑通并复现其压测报告**（否则 T2/T3 出口判据是空承诺）。
+3. **许可混用**：Newton(Apache-2.0)、Warp(NVIDIA 专有许可 ⟨L21f 核实⟩)、JSBSim(⚠️ ⟨L21f 核实上游 LICENSE 版本⟩)、
+   Betaflight/KwadSim(GPL-3.0，仅可借鉴)、FPV-ONLINE(无许可证，禁搬)——
+   **申报交付物一律走"宽松件 + `REUSED_OPEN_SOURCE.md` 登记"**，"样机验证用途"的姿态**不能带进申报**。
+
+## 11.4 双运行时分工（四组试验各跑在哪一边）
+
+```
+                    ┌──────────── 契约单一真源 ────────────┐
+                    │  uavsim/schema：WorldState(SoA)·事件·  │
+                    │  SemanticAction·frame_degradation      │
+                    │  + 统一 trace 格式（M5：manifest/      │
+                    │    trace.parquet/events/defects）      │
+                    └───────┬───────────────────┬────────────┘
+                            │                   │
+   ┌──────────── 执行体 A ──┴───────┐   ┌───────┴──── 执行体 B ────────┐
+   │ uavsim（Python/Warp/Newton，GPU）│   │ FPVWar（UE5 C++，渲染高保真） │
+   │ 超实时 batch=N、headless、无渲染 │   │ 第一视角图传、城市资产、热像  │
+   │ 已具：AI/RL、毁伤 Pk、退化数值、 │   │ 已具：QuadSim 飞控、出击循环、 │
+   │      实验记录、压测、容器化      │   │      火控台架、8 个测试钩子    │
+   └──────────────┬────────────────┘   └───────────┬───────────────┘
+                  │                                │
+          A 组 蓝方标定 ≥2000 局            C 组 人在环 n=24 / n=12
+          B 组 难度标定批跑（键鼠档）        D 组 红蓝双席位（表现层）
+          （要的是吞吐与统计量，             （要的是真实观感与真实操纵品质，
+            不需要画面）                      不需要超实时）
+```
+
+| 组 | 跑在哪 | 为什么（不是偏好，是判据） |
+|---|---|---|
+| **A** 蓝方标定（≥2000 局自动博弈） | **`uavsim`** | 唯一要求是**吞吐 + 可重复 + 统计量**，画面完全无用；`uavsim` 有 batch=N 超实时与 `ai/`+`rl/`，UE5 跑 2000 局是数量级浪费。**风险**：吞吐数字须本机复现（11.3-2） |
+| **B** 难度标定（8 人 ×20–22 实例） | **两边都行，默认 `uavsim`** | 人跑实例只需"看得清 + 杆量真"；B 组是唯一不依赖 M3 硬件的组 ⇒ 用哪套能最快跑通就用哪套（救中期） |
+| **C** 人因主试（接管 n=24、1 控 N n=12） | **UE5（不可替换）** | 接管时延的**外效度**来自"真实 FPV 观感 + 真实操纵品质"；GPU 简化模型下测出的 P95 不可外推。这恰是 UE5 那份投入的唯一正确用途 |
+| **D** 双席位验证 | **UE5 表现 + `uavsim` 裁判**（或 UE5 单机多进程） | 裁判必须与被测侧进程隔离（M4）；`uavsim` 的"服务端权威"天然是裁判侧 |
+
+**桥的现状与工作量**：`tools/ue5_client/UavSimClient/`（含 `SimBridgeSubsystem` + `SimBridgeTestCommandlet`）
+说明**两边已接过口** ⟨L21f：核实桥的完整度、协议版本与是否仍在维护⟩。
+若桥可用，则本项目**不需要**在 UE5 里重写 M1/M2/M4/M6，只需把 M1 的**注入点**、M3 的**席位与硬件时戳**、
+M5 的 **trace/manifest** 在两执行体上**统一到同一 schema**。
+
+## 11.5 JSBSim 的定位（用户点名，给结论不含糊）
+
+**用**：①**固定翼/靶机与中大型无人机的 FDM**（多旋翼不是 JSBSim 强项）；②**交叉校验参照**——
+把 `QuadSim.h` / `multirotor_fdm.py` 的结果与 JSBSim 对照，写成"三源核对"（自研内核／JSBSim／真机日志），
+这比自陈"我们很保真"强得多；③**可信度锚**：申报书写"飞行动力学以开源社区长期校验的 FDM 作为交叉校核源"。
+**不用**：**不拿它替掉 acro 速率控制内核**。低减速小型多旋翼的气动由**旋翼拉力 + 机体阻力**主导，
+JSBSim 的翼面气动表在这里既无数据可填、也不是误差主源；**误差主源在电机/桨/电调延迟与姿态环延迟**，
+那部分只能靠**真机日志锚定**（数据集候选 ⟨L21c⟩），JSBSim 帮不上。
+**接入方式**：沿用 `simcore/adapters/jsbsim_aero.py` 的**进程桥**形态（外部进程隔离，内核不被其依赖污染），
+许可证与打包方式 ⟨L21f 核实上游 LICENSE 版本 + PyPI/conda-forge 可得性⟩。
+
+## 11.6 申报叙事因此反转（重要）
+
+原叙事：**"新建一套仿真试验环境"** → 200 万听着"要造很大东西"，且正面撞《面向分队级的智能无人作战试验训练系统设计》。
+新叙事：**"在已有两型高保真仿真内核基础上做'鉴定化改造'，补齐使其结论可被审计与反驳的条件"** —— 三点好处：
+1. **可信**：806 commits、1188 测试项、压测验收、容器化、`experiments/` 必附 seed+commit —— 这些是可核查的既有基础，
+   比"我们打算建"强一个量级；
+2. **省**：M1 从"从零建信道模型"降为"**迁移注入口 + 分离控制链**"；M2/M6 有现成 `ai/`+`batch/`+`analytics/` 可接；
+   200 万因此主要花在**硬件时戳链路、被试组织、规程与验证**上（与"硬件不是瓶颈、被试才是"判断一致）；
+3. **差异化更硬**：撞车论文做的是**试训平台**；我们做的是"**让任意仿真内核的结论可被鉴定**"的**方法与条件**——
+   而 11.2 那条"退化注错了层次"的发现，正是"平台做得出来但过不了鉴定"的**具体病例**，可直接写进立项依据。
+
+**同时必须诚实标注不能声称的部分**（README 自己承认）：T3 tick 目标仍 GAP 77×、T4 用**合成**专家、
+CI runner 注销（checks run locally）、红外/真手柄/视频硬编码/云渲染/PX4 注入**未排期**——
+这些**一律进"缺陷登记表 / 后续扩展"**，不得在申报书里当已有能力。
+
+## 11.7 新增风险（接 §9）
+
+| # | 风险 | 先手 |
+|---|---|---|
+| R6 | `uavsim` 在本机跑不起来（依赖未装）⇒ 所有吞吐承诺为空 | 第一周先做"**能否复现其压测报告**"验证，跑不通就退回 UE5 单执行体，并同步下调 A 组规模 |
+| R7 | GPU 非确定性吃掉"位级重放"承诺 | 校验和 + CPU 抽样重算（5% (自)）+ 保守承诺口径（R1） |
+| R8 | 两仓 schema 漂移（UE5 与 uavsim 各写一份字段） | **`uavsim/schema` 定为唯一真源**，UE5 侧代码生成或手工镜像 + **CI 断言字段一致**（沿用其既有门禁做法） |
+| R9 | "样机验证、版权后置"姿态渗入申报交付物 | 交付物只用宽松许可件并全量登记 `REUSED_OPEN_SOURCE.md`；`vendor/` 内 GPL/无许可证件**一律不进交付链** |
+| R10 | 既有毁伤/破片能力与本期"到达点精度"语义边界并存，如何披露 | **决策项交用户**：口径 A 不提（保持㊺ §0.6 边界）；口径 B 写"具备扩展能力，本期主动收窄"——B 更有底气但引入敏感性，需用户拍板 |
+| R11 | `uavsim` README 自称"训练模拟器"，与文体红线（禁"系统建设"）冲突 | 申报书通篇称"**仿真试验内核／试验条件**"，"训练模拟器"字样**不得出现在申报文本** |
+
+## 11.8 ⟨L21f/L21a–e⟩ 回填待办（回来逐条替换）
+
+1. `uavsim` 能否本机跑通 + 压测报告可否复现（决定 A 组规模与 R6）；
+2. 确定性回放机制真相（记录-重放 vs 固定种子）与**是否已有位级一致测试**（决定 R1/R7 措辞）；
+3. `schema/world_state.py` 是否整包下发客户端（**若整包＝评估隔离失败**，M4 需先做"可见性裁剪"）；
+4. `frame_degradation.py` 的 `macroblock_mask` 路径完整度（决定 M1 改造量）；
+5. Warp/Newton/JSBSim 上游 LICENSE 与打包；`ai/`+`rl/`+`batch/`+`analytics/` 与 M2/M6 的逐条对表；
+6. 游戏 vs 试验的权威锚（L21e）；开源同构件阴性结论（L21a/L21b/L21d）；人因空白复验与硬件量级（L21c）。
