@@ -22,3 +22,9 @@ third_party/**/
 # Python 字节码
 __pycache__/
 .slim/deepwork/
+
+# 试验床产物与虚拟环境
+runs/
+.venv*/
+testbed/**/__pycache__/
+tests/__pycache__/
