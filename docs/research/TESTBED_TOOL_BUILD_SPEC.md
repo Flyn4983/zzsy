@@ -335,3 +335,44 @@ budget:                      # 对账用（缺项 ⇒ 该维度不校，但 summ
 **写域限制**：只许新建 `testbed/s0/**`、`tests/test_s0_doe*.py`、`docs/research/doe/*.doe.yaml`
 与 `plans/**`，另可改 `tools/check_testbed.sh`（加 ⑦ 步）；**不得改 `testbed/x/`、`testbed/telemetry/`、
 `testbed/modules/`、注册表 YAML 与既有测试**——发现契约缺口写进报告，由收口方改。
+
+### 8.6 ㉖ 收口裁决（对 §8.1–§8.5 的改判；S0 首轮报告的 7 条缺口逐条给结论）
+
+> 与 §7 同一纪律：原文保留，改判叠加在此。**注册表是参数契约的唯一真源**，SPEC 与注册表冲突时改 SPEC。
+
+| # | 缺口 | 裁决 | 影响 |
+|---|---|---|---|
+| ① | `sys.clock.dt_s` 值域下界写字面 `0.004166666667`（**向上**截断）> `1/240` ⇒ 240 Hz 档连精确配对值都进不了值域 | **已修注册表**：下界改 `0.004166` 留余量；note 写明"精确性由 `R-TIME-02` 保证，不靠值域末位"。`default` 仍是 `1/120` 的截断字面，**故意不改**（改了旧档 `params_hash` 漂移，违反"旧 run 必须能被新代码解释"），由 `R-TIME-02` 相对容差 1e-6 放行 | S0 那条"钉契约缺口"的测试 `test_contract_gap_dt_s_range_excludes_exact_1_over_240` **翻面成正向钉子**：三档 `1/f` 全须进值域 |
+| ② | `batch_class` 枚举：SPEC 写 `main\|health_check\|mutation\|pilot`，注册表是 `[main, probe, mutation]` | **以注册表为准**。`probe` 的定义本就含体检批（注册表注③），`pilot`/预试**归入 `probe`**（同为"不进结论"档）；不再新增枚举值——枚举每多一个值就多一条"哪批进结论"的模糊地带 | §8.1 样例与 S0 的 `R-DOE-08` 档名同步为 `[main, probe, mutation]` |
+| ③ | `strength_per_batch` 同名两义：doe 字段是**档号**，注册表 `m6_harness.strength_per_batch` 是 **bool 约束**（"一档=一 batch"） | **doe.yaml 字段改名 `strength_level`**（`int`，档序号，与 `m2_blue.strength_g` 的 `G<level>` 对应）；注册表 bool 不动（它是排产约束，不是档号）。`R-DOE-05` 语义升级为：**一批内 `m2_blue.strength_g` 恰好一个水平，且须等于 `G{strength_level}`**，两者不一致 ⇒ 拒 | 消掉"字段名撞车"这类最坏缺陷（看起来填对了，实际填的是另一个东西） |
+| ④ | 无"批次级钉**非默认值**"通道 ⇒ "8 席"只能用单水平因子 `n_seats=[8]` 表达 | **新增 `pins: {<全限定参数 id>: <值>}`**（doe.yaml 顶层）。规则：须在注册表内、`assessment_only` 为 false、值在值域内、**不得与 `factors[]` 重叠**（重叠即拒：同一参数既当因子又钉死是语义矛盾）；pins 覆盖 registry default 并**计入 `cell_id` 与 `pinned_by_doe`**。新增规则号 **`R-DOE-10`**（pins 合法性），每条要有拒绝用例 | "批次常量"与"试验因子"从此分开：前者不该进格间比较，后者必须进 |
+| ⑤ | `R-DOE-08` 无数值口径（"该档上限/功效所需"未定），且功效依赖 `intended_delta_ms`（§7.11 归规则文件，编译期读不到） | **承认这是代理闸**并让它可证伪：常量改名可在 doe.yaml 覆盖（`budget.reps_floor_main` / `budget.reps_cap_probe`），summary 的"代理闸"段必须标 `(自)` 并写明"规则文件落地后改读 `intended_delta_ms`+`power_target` 真算"。**禁止**把代理闸写成方法论结论 | 编译期先有闸、事后不装成统计闸 |
+| ⑥ | 字节估算式 §8 未定义 | **定为口径**：`records_per_run = trace_sample_hz × run_duration_s × entity_count`，`bytes ≈ records_per_run × trace_bytes_per_record`（默认 **286 B**，实测）。**须同时声明**：286 B 是 telemetry **封套记录**实测值，信息层记录（m1 单条）与之不同量级，T1 期用真 run 的 `checksums.json` 替换——两句话一起说，与 ARCH §18.5 同一口径 | 防止"1.44 GiB"被当成已证数字 |
+| ⑦ | `R-DOE-06` 恒不触发（真注册表 v0.4.0 **0/66** 参数声明 `requires_measured_by`）+ 元素形式两义（§8.1 样例里 `display_120hz` 既非 id 也非注册表项） | 元素形式**定为全限定参数 id**：`requires_measured_by: [sys.meas.optical_trigger, sys.meas.sync_check_daily]`，`measurement_set` 同形式；被要求项须 `assessment_only` 为 false（判据真值不能当测量件，否则 A3 隔离漏气），越界 ⇒ 拒。挂载由收口方在 **registry v0.5.0** 做（本轮不做：v0.4.0 正被三条泳道读取，版本抬走会让它们的 `SUPPORTED_REGISTRY_VERSIONS` 断言半途翻红）| S0 那条"如实钉缺口"的测试保留（挂上时会红，提醒复核），另加一条"元素形式不合规即拒"的钉子 |
+
+| ⑧ | `gauge_rr_max` 与 `kappa_min` 缺 `note`（㉖ `L26` 核实后新增） | 注册表 **v0.5.0** 同批补：`gauge_rr_max` 的 note 必须写死口径 **`u_meas / 判据余量`** 并明写"**不得挂 AIAG %GRR**（分母＝公差或过程变差，另一统计量）；guard band 谱系（ISO 14253-1 / JCGM 106 / TUR≥4:1）本轮未核 ⇒ 出处仍 `(自)`"；`kappa_min` 的 note 挂 L&K(1977) p.165 **无编号表** + 原作者"clearly arbitrary"免责句 + "0.75 由预试验实测 κ 反验" | **不在实现里各自发明**：m4 只管消费数值，口径与出处归注册表 note（单一真源） |
+| ⑨ | 事件名此前散在四处 ⇒ 并行造模块会各自发明同义名，而校验器放行 | 真源收编为 **ARCH §18.6**，机检 `tools/check_event_names.py`；详见 §7.13 | 模块方只需守"先改表再写代码" |
+
+**一句总则（从①抽出，全仓适用）**：值域末位是浮点陷阱的高发地——**值域不许用来表达"必须精确等于某表达式"**，精确性归等式闸（`R-TIME-02` 那一类），值域只表达"量级合理范围"。写值域字面量时，边界一律往**外**侧留余量。
+
+### 7.13 ㉖ 事件名真源表与机检（新增接口约束，所有模块适用）
+
+**裁决**：事件名的唯一真源是 **ARCH §18.6**，不再是"散在 §18.2/§18.5/M4 卡/§22 的各处"。
+配套机检 `tools/check_event_names.py`（纯标准库，`--json` 可给 CI）。
+
+**为什么要立这条**：`telemetry.check_event_name()` 是**非封闭枚举**——只校形状、不校名单。
+所以两个模块各写一个同义名（`SeatDisconnected` / `seat_dropped`）**不会报错**，
+只在事后统计时表现为"同一类事件被切成两类"，而这种切法最容易被当噪声放过。
+本闸把这类分裂从"事后发现"挪到"退出码非 0"。
+
+**模块方要守的三条**：
+1. **新增事件名必须先改 §18.6 再写代码**；表里只有名字、没有"唯一发出方 + 载荷必需键"的行不接受。
+2. 新写事件一律 **PascalCase**（§7.7 已裁决）；`snake_case` 只作读入兼容，且**按文件限定豁免**
+   （`SNAKE_EXEMPT` 里每条带 `file`，跨文件复用即违规；台账空转本身也违规——同 `DECLARED_NOT_CONSUMED` 的防腐烂规矩）。
+3. 发射点识别用 **AST**（`obj.event("Name", ...)`），**文档字符串与注释里举的例子不算发射点**。
+
+**检查器自己也被反向对照钉住**（`tests/test_tools_check_event_names.py`，11 例）：编造事件名、
+表与代码登记单向缺失、表外 PascalCase 发射、snake_case 发射、豁免空转、载荷空、
+prose 误报、以及 **rc=2（读不到真源）与 rc=0（无漂移）必须可区分**——
+把"读不到真源"算成"没有漂移"是最危险的一类假绿。这条是被自己的测试当场抓出来的：
+原实现 `die()` 只 `return 2`，调用方继续跑，真源缺失会变成 traceback。

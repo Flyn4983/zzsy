@@ -68,18 +68,30 @@ TIMING_CONTRACTS = ("TC_ASYNC", "TC_LOCKSTEP")
 INPUT_LAG_PLACEHOLDER = {"applicable": False, "reason": "TC_LOCKSTEP"}
 
 # ---------------------------------------------------------------------------
-# 事件名（SPEC §4: 沿用 ARCH 集合, 不硬编码封闭枚举; 须非空且为合法标识符风格）
-# ARCH §18.2 机检事件 + §18.5 裁剪留痕事件。
+# 事件名（SPEC §4: 沿用 ARCH 集合; 校验仍是非封闭枚举, 但名单由机检收口）
+# 真源 = ARCH **§18.6 事件名真源表**（㉖ 收编了原先散在 §18.2/§18.5/M4 卡/§22 的名字）。
+# 本元组必须与那张表**逐名一致**：`tools/check_event_names.py` 双向比对, 不一致退出码 1。
+# 为什么这里要留一份名单而校验又不封闭: 校验器只拦"形状非法", 拦不住"两个模块各造一个同义名";
+# 名单 + 发射点扫描才拦得住后者（校验仍不封闭是为了读入兼容历史数据, 不代表新写可以自造）。
 # ---------------------------------------------------------------------------
 ARCH_EVENTS = (
-    "InputTimeout",        # §18.2 席位超 lockstep_timeout_ms
-    "SeatDisconnected",    # §18.2 席位掉线
-    "StationStall",        # §18.2 S2 呈现层卡死
-    "StationCrash",        # §18.2 S2 呈现层崩溃
-    "KernelAbort",         # §18.2 S1 内核崩溃
-    "ViewCulled",          # §18.5 可见实体超限裁剪留痕
+    # --- §18.2 席位超时 / 掉线 / 崩溃 ---
+    "InputTimeout",             # 席位超 lockstep_timeout_ms 未交输入
+    "SeatDisconnected",         # 席位掉线（C/D 组人因 run 整场作废补跑）
+    "StationStall",             # S2 呈现层卡死（内核不停）
+    "StationCrash",             # S2 呈现层崩溃
+    "KernelAbort",              # S1 内核崩溃
+    # --- §18.5 可见性裁剪留痕 ---
+    "ViewCulled",               # 可见实体超限被裁剪（有偏操作, 必须留痕）
+    # --- §22 盲法自检 ---
+    "BlindingBroken",           # 操作员可见文本出现档位/因子标签
+    # --- M4 卡: 内核只发的中性事件（判据在内核之外） ---
+    "ActorCrossedZone",         # 越过划定区域
+    "VideoLinkDown",            # 图传链路中断
+    "TakeoverAttempted",        # 接管尝试
+    "ReachedPoint",             # 到达指定点（dist 供"到达点精度"解释器用）
+    "BlueCountermeasureFired",  # 蓝方对抗措施发射
 )
-# 另沿用 ARCH §15.1 的中性事件示例: VideoLinkDown / TakeoverAttempted / ReachedPoint。
 
 # 校验规则: 非空; PascalCase（沿用 ARCH 既有名）或 snake_case（自定义名）;
 # 拒绝空格/连字符/非 ASCII/纯下划线等混写。

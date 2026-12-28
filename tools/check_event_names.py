@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""事件名契约机检（㉖ 新增）。
+
+要灭的缺陷类别
+--------------
+`telemetry/schema.py::check_event_name()` 是**非封闭枚举**：只校形状（PascalCase/snake_case），
+不校名单。因此两个模块各自发明 `SeatDisconnected` / `seat_dropped` **不会报错**，只在事后
+统计时表现为"同一类事件被切成两类"，而这种切法最容易被当成噪声手工放过。
+本脚本把这类分裂变成退出码非 0。
+
+真源
+----
+`docs/research/TESTBED_SW_HW_ARCH.md` **§18.6 事件名真源表**（唯一）。
+散在 §18.2 / §18.5 / M4 卡 / §22 的事件名，由 §18.6 收编为一张表；
+本脚本另做"反编造"检查：表里每个事件名必须在 §18.6 **之外**的 ARCH 正文里也出现，
+否则＝表在编造事件（与"声称挂了 requires_measured_by 实则 0/66"同一类事故，教训复用）。
+
+退出码
+------
+0 干净（"已声明但尚无发出方"只作信息列出，不致失败）
+1 发现漂移（任一 A–E 检查失败）
+2 脚本无法解析（ARCH 缺 §18.6 / schema.py 缺 ARCH_EVENTS / 待扫路径不存在）
+"""
+
+import argparse
+import ast
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+ARCH = ROOT / "docs" / "research" / "TESTBED_SW_HW_ARCH.md"
+SCHEMA = ROOT / "testbed" / "telemetry" / "schema.py"
+SCAN_DIRS = ("testbed", "tests")
+
+# ARCH §18.6 标题定位（用关键字，避免行号脆弱）
+TABLE_HEADING_KEYS = ("18.6", "事件名真源表")
+
+# PascalCase（新写事件的唯一风格, SPEC §7.7 已裁决）
+PASCAL_RE = re.compile(r"^[A-Z][A-Za-z0-9]*$")
+# 发射点识别: 用 **AST**（`obj.event("Name", ...)` 的 Call 节点), 不用文本匹配。
+# 原因不是洁癖: 文本匹配会把**文档字符串或注释里举的例子**当成真发射点——实测就把本仓
+# 测试文件的 docstring 判成了发出 `X`, 一个天天误报的闸门会让人学会无视它, 那比没有更坏。
+# Markdown 表里的反引号事件名
+CELL_EVENT_RE = re.compile(r"^\s*`([A-Za-z_][A-Za-z0-9_]*)`\s*$")
+
+# snake_case 豁免台账：事件名 -> {"file": 唯一生效文件, "reason": 为什么允许}。
+# 两条规矩:
+#   (a) **按文件限定**——否则任何模块都能复用被豁免的名字把新写的 snake_case 洗白;
+#   (b) 规则同 `DECLARED_NOT_CONSUMED`: 声明的文件存在却没人用它 ⇒ 台账腐烂, 违规。
+#       （声明的文件不在本次扫描范围内时无从判断, 跳过——这是为 fixture 树留的口子。）
+SNAKE_EXEMPT = {
+    "custom_operator_fidget": {
+        "file": "tests/test_telemetry_runlog.py",
+        "reason": "SPEC §7.7 读入兼容用例（历史 snake_case 数据须仍可解释）",
+    },
+}
+
+
+class SetupError(Exception):
+    """脚本自身无法执行（真源缺失/表结构坏了）。**必须与"发现漂移"分开**:
+    把"读不到真源"算成"没有漂移"是最危险的一类假绿。"""
+
+
+def die(msg: str):
+    print(f"[事件名机检] 无法执行: {msg}")
+    raise SetupError(msg)
+
+
+def _path_matches(rel_path: str, declared: str) -> bool:
+    """豁免只对声明文件生效; 用后缀匹配兼容"以子目录为扫描根"时相对路径变短的情况。"""
+    return rel_path == declared or rel_path.endswith("/" + declared)
+
+
+def load_arch_table(arch_path: Path = ARCH):
+    """解析 ARCH §18.6 表格 -> (rows, table_span, whole_text)。rows 为 dict 列表。"""
+    if not arch_path.exists():
+        die(f"ARCH 不存在: {arch_path}")
+    lines = arch_path.read_text(encoding="utf-8").split("\n")
+    head = None
+    for i, ln in enumerate(lines):
+        if ln.startswith("#") and all(k in ln for k in TABLE_HEADING_KEYS):
+            head = i
+            break
+    if head is None:
+        die(f"ARCH 未找到 §18.6 事件名真源表（关键字 {TABLE_HEADING_KEYS}）")
+
+    rows, i = [], head
+    # 往下找表头行（含 "事件名"）
+    while i < len(lines) and i < head + 30:
+        if lines[i].lstrip().startswith("|") and "事件名" in lines[i]:
+            break
+        i += 1
+    else:
+        die("§18.6 内未找到含「事件名」的表头行")
+
+    header = [c.strip() for c in lines[i].strip().strip("|").split("|")]
+    i += 2  # 跳过分隔行
+    while i < len(lines) and lines[i].lstrip().startswith("|"):
+        cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
+        if len(cells) != len(header):
+            die(f"§18.6 第 {i + 1} 行列数 {len(cells)} 与表头 {len(header)} 不符")
+        rows.append(dict(zip(header, cells)))
+        i += 1
+    if not rows:
+        die("§18.6 事件表为空")
+    return rows, (head, i), lines
+
+
+def load_code_events(schema_path: Path = SCHEMA):
+    """从 schema.py 里用 ast 取 ARCH_EVENTS 元组（不 import, 避免任何副作用）。"""
+    if not schema_path.exists():
+        die(f"schema 不存在: {schema_path}")
+    tree = ast.parse(schema_path.read_text(encoding="utf-8"), filename=str(schema_path))
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for t in node.targets:
+                if isinstance(t, ast.Name) and t.id == "ARCH_EVENTS":
+                    val = ast.literal_eval(node.value)
+                    return tuple(val)
+    die("schema.py 未找到 ARCH_EVENTS 赋值")
+
+
+def _emits_in_file(py: Path):
+    """从一个 .py 里取所有事件发射点 (lineno, name)。只认 AST 里的调用。"""
+    tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
+    out = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        f = node.func
+        if not (isinstance(f, ast.Attribute) and f.attr == "event") or not node.args:
+            continue
+        first = node.args[0]
+        if isinstance(first, ast.Constant) and isinstance(first.value, str):
+            out.append((node.lineno, first.value))
+    return out
+
+
+def scan_emits(scan_dirs: tuple = SCAN_DIRS, root: Path = ROOT):
+    """扫指定目录下所有发射点, 返回 (hits, scanned_paths)。
+
+    hits = [(rel_path, lineno, name)]; rel_path **统一相对仓库根**, 这样豁免台账里
+    写的 `tests/xxx.py` 不会因为扫描根不同而失效(曾经的真实 bug: 相对 base 算出
+    `test_telemetry_runlog.py`, 豁免判定随即落空)。
+    """
+    hits, scanned = [], set()
+    for d in scan_dirs:
+        base = Path(d)
+        if not base.is_absolute():
+            base = root / base
+        if not base.is_dir():
+            die(f"待扫目录不存在: {base}")
+        for py in sorted(base.rglob("*.py")):
+            if "__pycache__" in py.parts:
+                continue
+            try:
+                rel = str(py.relative_to(ROOT))
+            except ValueError:
+                rel = str(py.relative_to(base))
+            scanned.add(rel)
+            for lineno, name in _emits_in_file(py):
+                hits.append((rel, lineno, name))
+    return hits, scanned
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="事件名契约机检")
+    ap.add_argument("--json", action="store_true", help="机器可读输出")
+    # 下面三个参数只为反向对照用例存在（tests 用 tmp_path 现造一棵小树喂它）;
+    # 不带参数跑的就是仓内真路径。
+    ap.add_argument("--arch", type=Path, default=ARCH, help="ARCH 路径（真源表所在）")
+    ap.add_argument("--schema", type=Path, default=SCHEMA, help="telemetry/schema.py 路径")
+    ap.add_argument("--scan", action="append", default=None, help="待扫目录, 可重复")
+    args = ap.parse_args()
+
+    try:
+        rows, span, arch_lines = load_arch_table(args.arch)
+    except SetupError:
+        return 2
+    arch_outside = "\n".join(arch_lines[: span[0]] + arch_lines[span[1] :])
+    code_events = load_code_events(args.schema)
+    scan_dirs = tuple(args.scan) if args.scan else SCAN_DIRS
+    # 反向对照时扫描根取 ARCH 所在目录; 常规运行仍用 ROOT
+    scan_root = ROOT if args.scan is None else args.arch.resolve().parent
+    emits, scanned_paths = scan_emits(scan_dirs, scan_root)
+
+    table_names = [r["事件名"].strip("`").strip() for r in rows]
+    problems, notes = [], []
+
+    # A. 表内唯一性
+    dup = {n for n in table_names if table_names.count(n) > 1}
+    if dup:
+        problems.append(f"[A] §18.6 事件名重复: {sorted(dup)}")
+
+    # B. 载荷必需键不许空（只有名字的事件在数据里无法被查询）
+    for r in rows:
+        name = r["事件名"].strip("`").strip()
+        if not r.get("载荷必需键", "").strip() or r.get("载荷必需键", "").strip() in ("-", "—"):
+            problems.append(f"[B] §18.6 `{name}` 未声明载荷必需键")
+
+    # C. 反编造：表里每个事件名须在 §18.6 之外的 ARCH 正文出现
+    for name in table_names:
+        if name not in arch_outside:
+            problems.append(f"[C] §18.6 声明 `{name}`, 但 ARCH 正文无出处（疑似编造）")
+
+    # D. 代码登记集 ⇄ 表（两个方向都要, 单向检查会漏一半）
+    missing_in_code = sorted(set(table_names) - set(code_events))
+    missing_in_table = sorted(set(code_events) - set(table_names))
+    if missing_in_code:
+        problems.append(f"[D] ARCH 已声明但 schema.ARCH_EVENTS 未登记: {missing_in_code}")
+    if missing_in_table:
+        problems.append(f"[D] schema.ARCH_EVENTS 登记但 §18.6 表无此名: {missing_in_table}")
+
+    # E. 发射点名单 + 风格
+    emitted_names = sorted({n for _, _, n in emits})
+    used_exempt = set()
+    for path, lineno, name in emits:
+        if name in table_names:
+            if not PASCAL_RE.match(name):
+                problems.append(f"[E] 表内事件名 `{name}` 形状非 PascalCase（§18.6 写错了）")
+            continue
+        ex = SNAKE_EXEMPT.get(name)
+        if ex is not None and _path_matches(path, ex["file"]):
+            used_exempt.add(name)
+            continue
+        where = f"{path}:{lineno}"
+        if ex is not None:
+            problems.append(
+                f"[E] {where} 发出 `{name}`: 该豁免只对 {ex['file']} 生效, 不得跨文件复用"
+            )
+            continue
+        if not PASCAL_RE.match(name):
+            problems.append(
+                f"[E] {where} 发出 `{name}`: 非 PascalCase, 且不在豁免台账"
+                f"（SPEC §7.7: 新写事件一律 PascalCase）"
+            )
+        else:
+            problems.append(
+                f"[E] {where} 发出 `{name}`: 不在 §18.6 真源表"
+                f"（规矩 1: 先改表再写代码）"
+            )
+
+    # F. 豁免台账不得空转（仅在"声明文件确实存在"时判定, 见上面 (b) 的口子）
+    stale = sorted(
+        name
+        for name, ex in SNAKE_EXEMPT.items()
+        if name not in used_exempt
+        and any(_path_matches(p, ex["file"]) for p in scanned_paths)
+    )
+    if stale:
+        problems.append(f"[F] snake_case 豁免条目空转（台账腐烂）: {stale}")
+
+    # 信息项：已声明但尚无发出方（S1/m6/m4 未建时属正常欠账，不致失败）
+    pending = [
+        (n, next((r["唯一发出方"] for r in rows if r["事件名"].strip("`").strip() == n), "?"))
+        for n in table_names
+        if n not in emitted_names
+    ]
+
+    if args.json:
+        print(json.dumps(
+            {
+                "table": table_names,
+                "code_registered": list(code_events),
+                "emitted": emitted_names,
+                "pending_emit": [{"event": n, "owner": o} for n, o in pending],
+                # 豁免掉的 snake_case 名单也须外传, 否则调用方会把它当"表外事件"误报
+                "exempt_used": sorted(used_exempt),
+                "problems": problems,
+                "rc": 1 if problems else 0,
+            },
+            ensure_ascii=False,
+            indent=2,
+        ))
+        return 1 if problems else 0
+
+    print(f"=== 事件名契约机检（真源: ARCH §18.6） ===")
+    print(f"  §18.6 表内事件名        : {len(table_names)}")
+    print(f"  schema.ARCH_EVENTS 登记 : {len(code_events)}")
+    print(f"  扫描发射点              : {len(emits)} 处 / 去重后 {len(emitted_names)} 个名字")
+    print(f"  snake_case 豁免          : {len(SNAKE_EXEMPT)} 条（已用 {len(used_exempt)}）")
+    if pending:
+        print("  已声明尚无发出方（欠账清单，不致失败）:")
+        for n, o in pending:
+            print(f"      {n:26s} 待 {o}")
+    if problems:
+        print(f"  ** 发现 {len(problems)} 项漂移 **")
+        for p in problems:
+            print(f"    - {p}")
+        return 1
+    print("  结论: 名单/形状/出处/台账 全部一致")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
