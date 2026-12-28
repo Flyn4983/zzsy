@@ -239,7 +239,10 @@
 | 争点 | 我 §F 初稿 | L21a 取证 | **合并结论（写申报用这句）** |
 |---|---|---|---|
 | **JSBSim 能否飞多旋翼** | "`aircraft/` 61 机型未检索到多旋翼样例" | JSBSim 原生固定翼向；直升机有 `<rotor>` 部件；**四旋翼无官方成品配型**，现役路线是 **PX4 官方 JSBSIM 插件** `make px4_sitl jsbsim_quadrotor_x / jsbsim_hexarotor_x`（docs.px4.io Supported Vehicles 明列 Plane/Quadrotor/Hexarotor）`[一手]`，旋翼气动由 PX4 侧简化模型 + JSBSim 通用部件拼装 | **JSBSim 本身不带多旋翼配型；能飞起来靠 PX4 简化模型，"精度到可飞、不到可标定对抗包线"** ⇒ ㊽ "不替 `QuadSim.h` acro 速率环内核、只作固定翼/靶机 + 三源交叉校验"的裁定**不变且更硬**（我方初稿的"未检索到"表述过弱，已按此收紧） |
-| **LGPL 到底怎么链** | "动态链接或进程隔离" | 引 FSF 官方 FAQ 原文（`gnu.org/licenses/gpl-faq.html#LGPLStaticVsDynamic`）：**静态链入=须随附目标文件(object)供用户重链接（合规成本高，黄）**；动态链接=绿偏黄；**独立子进程 + socket/共享内存=最干净，主程序不被传染（绿）**，且 PX4 官方 JSBSim 插件即此形态 | **JSBSim 一律子进程化**（官方姿势 + 许可最干净 + UE EULA 不打架），**不再考虑任何形式的链接**；此结论同时适用于其它 LGPL 件（`sacred` 等按需复核） |
+| **LGPL 到底怎么链** | "动态链接或进程隔离" | 引 FSF 官方 FAQ 原文（`gnu.org/licenses/gpl-faq.html#LGPLStaticVsDynamic`）：**静态链入=须随附目标文件(object)供用户重链接（合规成本高，黄）**；动态链接=绿偏黄；**独立子进程 + socket/共享内存=最干净，主程序不被传染（绿）**，且 PX4 官方 JSBSim 插件即此形态 | **默认子进程化**（许可最干净、崩溃不带走内核，`uavsim/bridge/jsbsim_proc.py` 同行同结论）；
+  ⚠ **㊳ 更正（L21d §D1）：本条原写"一律子进程化、不考虑任何链接"是绝对句**——Epic 官方 UE 插件其实是**进程内动态链**
+  （`ModuleType.External` + `libJSBSim.so`/`JSBSim.dll`），该形态**合法**（UE EULA §5(a) "merely dynamically linking a shared library" + FSF FAQ 动态档），
+  故改为"**默认子进程；进程内动态链为合法但不采用**"。**不采用的三条理由**（含其官方包装层 `LICENSE.txt`=MIT、**通篇无 LGPL 义务说明**，接入即背走合规缺口；`simDtime=120/DeltaTime` 注释自承 "Pseudo fixed rate" 即**不保证定步长**，而我方 §13.7 的 `tick≥60 Hz` 是判据地基；崩溃连带内核）详见 **`TESTBED_SW_HW_ARCH.md` §21.3**；此结论同时适用于其它 LGPL 件（`sacred` 等按需复核） |
 | **JSBSim 定性版本** | LGPL-2.1 | `COPYING` 与 FSF 官方 `lgpl-2.1.txt` 逐词一致，模板语含"or (at your option) any later version" ⇒ **LGPL-2.1-or-later**；conda-forge 同标 | 登记为 **LGPL-2.1-or-later**（比"2.1"更准，影响"能否按更新版义务履行"的判断）；PyPI `jsbsim` **1.3.3**（2026-10-16 上传），运行依赖仅 `numpy>=1.20` |
 | **M1 信道/穿透的数据来源（新）** | 未涉及 | **`NVlabs/sionna-rt`（Apache-2.0，Mitsuba3 GPU 射线追踪：城市建筑网格 + 材料穿透 + 天线方向图 → 时延-角度功率谱）**；`ns-3` `ThreeGpp*UMi/UMa` 传播与 LOS/NLOS/O2I 状态机（Table 7.4.1-1 / 7.4.2-1，**但 ns-3 为 GPLv2**）；`nvlabs/sionna` Apache-2.0 | **许可干净者优先用 Sionna-RT 生成"建筑级 NLOS/穿透"参数表**；**ns-3 只离线跑数出表、不链接不嵌入**（GPLv2 传染边界）；`p_los`/`insertion_db` 由**常量**改为"**模型参数 + 由离线表插值**"，这正是自审 B6 要求的改法 |
 
@@ -268,3 +271,12 @@
 > **元纪律（比清单更重要）**：`THIRD_PARTY_NOTICES.md` 是**他们为自己的发布**做的清点，
 > 其 §4 标题自陈「**不得据本文件视为已解决**」⇒ **它的结论不能当我方的合规结论**，
 > 搬每一件前独立取一次上游 LICENSE 原文（`api.github.com/repos/<x>/license` + base64 解码）。
+
+
+**㊳ 另立两条（L21d §D2，闭源商用件）**：
+
+| 件 | 许可 | 动作 |
+|---|---|---|
+| **PteroSim**（`PteroLabsAI`） | **专有 EULA**，Last updated **2026-11**；Free/Edu 档**仅限非商业学术/研究**；**禁止逆向、修改、分发** | ❌ **不作基座、不进交付物、不逆向**；GitHub 仓为**二进制发布**（仅 LICENSE/README/THIRD_PARTY_NOTICES 43 KB/图片）⇒ **只可作为"试验属性缺失"的对照样本引用**（判语见 `TESTBED_SW_HW_ARCH.md` §21.2） |
+| `PteroSimScripts` | **Apache-2.0** | ✅ 脚本写法可借鉴（不复制机型资产） |
+| `PteroSimAircrafts` | **无 LICENSE 文件** | ❌ 不碰（视同保留所有权利） |

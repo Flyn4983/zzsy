@@ -888,13 +888,22 @@ L1 模块默认(module_registry.public.yaml 里的 default)
 | GPU 非确定性**主动规避**：留 CPU、**不用 `atomic_add`**、归约顺序固定 | `adapters/module_damage_gpu.py:11`、`tests/test_fragment_cone_gpu.py:5,97`(ADR-0011(E))；全仓唯一 `wp.atomic_add` 在 `batch/calib_warp.py:91` | 方法学可直接引用；**但也说明其位级性是靠"绕开并行不确定性"换来的** |
 | **seed 的自我限定**：「模型本身确定性，故 seed 仅作可复现记录位，**不伪称随机性**」 | `batch/calibration.py:10-11` | ⚠⚠ **统计隐患，见下** |
 
-> **由"seed 不产生随机性"推出的一条硬约束（此前所有文档都没写，必须补）**：
-> 内核确定 ⇒ **同 seed ＝ 同一局**，"跑 2000 局"**不能**靠换 seed 获得 2000 个独立观测，
-> 否则是**伪重复（pseudo-replication）**，`n=ln(1−C)/ln(R)` 的独立性前提直接被抽掉、置信度虚高。
-> **故 A 组的 2000 局必须由 S0 在想定层抽样产生**（每局一份 `scenario_sample_id`，进 manifest），
-> 且**方差来源须在报告里逐项列明**（想定抽样、初始状态、蓝方策略随机流），
-> **禁止**写"以 N 个随机种子重复 N 次"当作样本量。
-> 这条同时解释为什么 `m6_harness` 需要 `reps_per_cell` 与想定抽样种子**分开登记**。
+> **⚠ 本条我先写重了，现按源码更正（更正比原判断更重要，故留痕）**：
+> 我据 `batch/calibration.py:10-11`「seed 仅作可复现记录位，不伪称随机性」**推出"同 seed＝同一局、
+> 换种子不构成独立观测"的一般结论——这条推广是错的**，源头只适用于**解析毁伤标定模型**（构模即确定性）。
+> 反证在源码里：`uavsim/util/rng.py:1-18` 自建 **SFC64 + `SeedSequence.split(n)` 派生 n 条相互独立子流**，
+> 注释原文「用于批量模式 batch=N 中每条场景用各自 RNG，互不污染」，且有 `state_dict()/set_state_dict()`
+> 供逐 tick 精确回放。⇒ **seed 确实驱动真实随机流，"跨 30 个随机种子重复"作为重复轴是合法的**，
+> 题卡 §"10 场景×5 档×30 种子"与"跨种子 BT 秩相关 ≥0.8"**可以保留**。
+> **保留下来的真约束（比原句窄，但依然必须做）**：
+> ① **逐模块声明"该模块的方差是否由 seed 驱动"**——解析/查表路径（如毁伤标定、`aero_table` 查表）
+>    换 seed **不**产生分布差异，其"重复"只能靠想定抽样或初始状态变化；
+> ② 报告的**方差来源清单**必须逐项列（想定抽样 / 初始位姿 / 蓝方策略随机流 / 传感器噪声流），
+>    并给出**每条流的分叉方式**（`split` 的派生深度）；
+> ③ `m6_harness` 的 `reps_per_cell` 与**想定抽样种子**分开登记（一个管随机流、一个管场景实例），
+>    否则"重复 30 次"到底是 30 个场景还是 1 个场景 ×30 次噪声，事后无从分辨。
+> **教训**：阴性/否定性论断**必须自己回源码看一遍原文适用范围**，不能拿别人（或我自己）的一句
+> 限定语外推成一般规律——这与"确定性重放已达位级"是同一类错误。
 
 **对外口径（钉死）**：
 - **`uavsim` 侧**：可写"**同机同后端同版本下位级一致，且上游已有位级一致断言测试**"`[一手]`；**不得**写"跨平台位级"。
@@ -972,8 +981,9 @@ GPU 能力是**运行前探测 + 函数体内惰性导入**（`blast_overpressur
 | **L21a** | ✅ 已回 | 宽松许可件见 §19.1；**"城市 NLOS＋退化到信息层＋人在环接管可测延＋可标定蓝方＋位级重放"五合一＝未检索到**（阴性结论可写申报书） |
 | **L21b** | ✅ 已回 | "**可标定会适应空中蓝方＋对手谱＋合格评定**"三合一**未检索到**；SCENIC(BSD-3)/esmini(**MPL-2.0**, 962★) 语义层可借但**道路专有**（OpenDRIVE 车道/RoadManager/lane 定位/`laneChange` 全是路），**空中字段=无** ⇒ 自建最小 `AirScenic` 词汇；样本量计算器见 §19.4；**撞车头号 鸿钧 HongJun**（Apache-2.0，UE+AirSim 无人机作战台，**蓝方为脚本、无③④⑤⑥**，清华猛狮/南航在用，2024-06 停更） |
 | **L21c** | ✅ 已回 | §19.2 / §19.5 / §19.8；硬件预算**最小 8–12 万 / 理想 30–45 万**；"FPV 接管时延空白"声明**复验成立但须细化措辞**（须限定"以图传丢包/延迟/GNSS 退化为自变量、接管时延 P95＋越权接管率为因变量"） |
-| **L21d** | ⏳ **在跑** | UE 确定性与 Low Level Replay / UE EULA 条款 / GPL 传染 / 中文圈同构 / JSBSim `UnrealEngine/` 插件形态 / PteroSim 五判据 ⇒ **回填前 R1 措辞维持现状** |
-| **L21f** | ⚠ **残件** | §0/§A/§B 已到（且 §A4/A5 是本轮最值钱的两段），**§C FDM/桥/许可 与 B-M9/M10 未到**（见 §19.0） |
+| **L21d** | ✅ **已回**（364 行） | **Low Level Replay：Epic 文档站＋官方论坛检索无公开机制**⇒ **UE 侧禁写位级绝对句，从"保守假设"升级为"核实结论"**；JSBSim 官方 UE 插件＝**进程内动态链**（详见 **§21.3**），**进程桥无官方先例＝创新点＋风险项**；**PteroSim 闭源专有 EULA、试验属性接近为零**（§21.2）；中文圈 GitHub 公开面"蓝军 仿真"**total=0**（§21.4，须声明 Gitee 半盲区） |
+| **L21e** | ✅ 已回（290 行） | "凭什么不是游戏"的**成文依据三层骨架**与**引用地雷**，见 **§21.1/§21.5** |
+| **L21f** | ✅ 已回（**完整版 580 行**） | §0/§A/§B 已到（且 §A4/A5 是本轮最值钱的两段），**§C FDM/桥/许可 与 B-M9/M10 未到**（见 §19.0） |
 
 ---
 
@@ -1042,6 +1052,126 @@ c172p 等 beta 机型 headless 下**引擎不自转、推力恒 0**（`:301`）�
 
 | # | 事项 | 处置 |
 |---|---|---|
-| **V1** | `batch/ai_opponent.py` 的**批内下标写死 `0`**（`:56`，常量硬编码 `:39-41`）⇒ **同批 2048 个环境跑的是同一个对手配置** ⇒ A 组"蓝方强度"在批量维度上**根本没有变化**，任何"强度→战果"曲线都会失真 | **A 组开工前必修**；修完补一条不变量测试："同批不同 index 的旋钮值必须等于 S0 下发的因子格" |
+| ~~V1~~ **已撤回** | 转述称"`ai_opponent.py:56` 批内下标写死 `0` ⇒ 同批 2048 环境跑同一对手配置"。**我逐行验过：该文件 208 行，全文仅两处 `[0]`（`:142` 四元数分量、`:198` 向量分量），不存在此写法**；跨 batch 同命令是**上游明示的设计意图**（`:44-45`「command 按 entity_id 下发（跨 batch 广播）」、`:169`「故各 batch 的逃离方向相同……即可」）⇒ **不是缺陷，不立整改项** | **撤回**。真问题见下一行（口径窄得多） |
+| **V1′** | `KinematicUgv` 的强度旋钮 `max_speed/accel_k/max_rate/steer_k` 是**构造期标量**（`:49-60`），**跨 batch 不独立** ⇒ **强度档不能当 batch 内因子**：一个 batch 内所有副本同强度 | **不是 bug，是 S0 排产的约束**：**"一个强度档 = 一个 batch"**（档间并行而非混批），并补一条不变量测试："同 batch 内所有副本的旋钮值必须相等"（把隐含语义变显式）；A 组的"强度→战果"曲线由**跨 batch** 而非批内差异产生 |
 | **V2** | `ADR-0011:57`「不得建立平行状态」与 `ADR-0012:43`「WorldState 之外的旁路包」**互相打架** | **我方契约显式裁决**：**裁判只读 `WorldState`**；信息层/表现态走版本化旁路包并**标注"非权威、不参与判分"**（写入 `schema/` 契约注释 + CI 断言裁判代码不引用旁路包） |
 | **V3** | 蓝方合格证书需要"强度单调"证据，而它现有 RL 全线**饱和**（`kill_rate=1.00`） | 证书判据改用**行为统计刻度**（§19.4 BT/优势度），**不以击杀率为主指标**；击杀率饱和即视为**证书反例** |
+
+## 20.6 两处**我方自己的错**（㊳ 复核撤回，留作纪律）
+
+| 错 | 我写了什么 | 实情（已回源码） | 后果 |
+|---|---|---|---|
+| **过度外推** | "内核确定 ⇒ 同 seed＝同一局 ⇒ 跑 2000 局不能换 seed，否则伪重复" | 源限定语只针对**解析毁伤标定模型**；`util/rng.py:1-18` 明有 `SeedSequence.split(n)` **独立子流**，seed 驱动真实随机流 | 若发出去，会**误删题卡里合法的"×30 种子"重复设计**，把样本量自己砍掉。已在 §19.3 就地更正 |
+| **对依赖方不实指控** | "`ai_opponent.py:56` 批内下标写死 0 ⇒ A 组蓝方强度在批量维度上根本没变化" | 该文件 208 行，仅 `:142`/`:198` 两处 `[0]`（四元数、向量分量），**无此写法**；跨 batch 广播是 `:44-45`/`:169` 的**明示意图** | 若写进"依托条件/风险分析"，评审一查即失分；且与我们"效度未证"的诚实叙事自相矛盾。已改为 V1′（口径从"缺陷"降为"排产约束"） |
+
+> **纪律（第三次撞上同一类错）**：本轮三次同类失误——①"重放已达位级"（与自家家底表矛盾）②"seed 不产生方差"（限定语外推）③"下标写死 0"（转述未验）。
+> 共同点：**都是否定性/断言性句子，且都没回原文看适用范围**。
+> ⇒ 新增硬规矩：**凡否定句（"未实现/不产生/没有/写死/不存在"）与量化断言，入档前必须自己打开文件看行号原文**；
+> 转述结论一律标 `⟨转述待验⟩`，验过才去掉——本节两条即"验过就撤回"的样板。
+
+---
+
+# 21. ㊳ "凭什么不是游戏"的成文依据（L21e）＋ L21d 四条线索销账
+
+> 本节是**答辩弹药库**。用户此前否掉"写实＝贡献"的定调（写实是入场券），本节回答**另一半**：
+> **别人用什么成文标准要求"能当证据"**，以及**我们逐条满足哪几条**。全部逐字核对，等级照抄。
+
+## 21.1 三层论证骨架（可直接进"可信性/研究基础"节）
+
+**第一层：制度上被认证的从来不是"逼真度"，而是"针对特定用途的合格性"。** `[一手]`
+- **DoDI 5000.61（2009-12-09）§4.b**：模型仿真"**shall be accredited for an intended use**"；
+  术语表 accreditation = "official certification … **acceptable for use for a specific purpose**"；
+  validation = "accurate representation of the real world **from the perspective of the intended uses**"。
+- **FDA 终稿指南（2023-11-17）**：credibility = "**the trust, established through the collection of evidence,
+  in the predictive capability of a computational model for a context of use**"；并明确**禁止**
+  "Is the device safe and effective?" 这类宽泛问题；要求 decision consequence、UQ、post-study adequacy assessment，
+  最终交付《可信度评估报告》。
+- **NISTIR 7655**："The intended use should **drive the determination of scope** of the model."
+> ⇒ 我方句式：**"本试验床不为'通用逼真'申请认可，只为'城市居民地边缘班组 FPV 察打出击的条件化评估'这一特定用途交付合格性证据。"**
+> 这一句同时把"画面不如商业游戏"从**弱点**改写成**按用途裁剪**（§11.4 按需分配保真度）。
+
+**第二层：最锋利的一刀来自兵棋界自己**（MORS WG2《Validity and Utility of Wargaming》2017，全文已抽，含 Perla 分论 p.57–62）`[一手]`
+- "the opposite of a 'valid and useful wargame' … is '**a wargame that appears valid and deceives the decision maker**
+  into making poor decisions based on the game'." ⇒ **危险的不是不像，是"看着像"**；这正是我方"失真登记"要防的东西。
+- "Ensure the event is a wargame **with the possibility that Blue can lose**" / "Do not guarantee victory to Blue."
+  ⇒ **⚠ 术语换算（务必）**：兵棋里的 Blue＝**他们自己**；**我方 蓝＝对方**，故写申报书时须译作
+  "**必须保留红方（我方）可能失败的设置**"，**照抄"Blue 可能输"会造成红蓝倒置**（低级但致命）。
+- Perla：主观性"**tends to be swept under the rug** … by emphasizing the mathematical rigor of the calculations
+  themselves rather than **the assumptions that lay behind them**" ⇒ 与"画面很真所以结论可信"是**同一种话术**。
+- 另有 "adjudication based on reality and not **wishful thinking**"、"**empowered Independent Peer Review Board**"；
+  并把"在**不指望单次实验能精确复现**的领域工作"列为科学不端风险因子之一
+  ⇒ 我方的**重放三级（§13.6）**正是对这一风险的工程消解（可以这么接）。
+
+**第三层：从"能玩"到"能当证据"之间有成文门槛（三例）。**
+- **14 CFR Part 60**（GovInfo 官方 XML 逐字核到章节标题）`[一手(标题层)]`：§60.13 **objective data requirements**、
+  §60.15 initial qualification、§60.19 continuing qualification、§60.20 **Logging FSTD discrepancies**、
+  §60.27 **Automatic loss of qualification**。⇒ 我方"缺陷登记表 + 失配留痕 + 超阈值即撤证"有**法条同构**，
+  比自造制度硬得多。⚠ **条款正文未取到**（XML 只给标题），**只引标题、不引正文**。
+- **JHU APL 36(2) 2022** `[一手]`：自建 **Coliseum**（⚠ **不是**开源 AirSim 分支 **Colosseum**，两回事）；
+  "first in a modeling and simulation environment and then flying those algorithms on subscale"；
+  VR 给飞行员的"**information intended to match the information given to the AI agent**"
+  ⇒ **这句几乎是我方"评估隔离/同一信息视图"的官方版**，值得引；对手分 rudimentary/scripted/RL 档；
+  "**test the arena … establish a baseline**"。DARPA PM："…differences compared to simulation-based results,
+  **which is to be expected when transitioning from virtual to live**" `[一手*]` ⇒ 虚实差异是**预期内**，不是失败。
+- **AlphaStar 官方博客** `[一手]`："under **professionally approved conditions**"、
+  "**The interface and restrictions were approved by a professional player**"、"**All game replays are available**"
+  ⇒ 连最写实的游戏 AI 也得靠"**人批准协议 + 公开录像可复核**"才成立；而 TLO 的公平判据只是 "**it feels very fair**"
+  ——**手感层公平 vs 协议层可复算**，这一组对照是答辩现场最好用的一张牌。
+
+## 21.2 PteroSim 判语（闭源商用标杆，五条试验属性逐条缺失）`[一手]`
+
+> **可直接写进申报书的判语**：*PteroSim 是**闭源商用**（2026-11 版 EULA：Free/Edu 档**仅限非商业学术/研究用途**、
+> **禁止逆向、修改、分发**）的 UE5 + JSBSim 无人机**仿真平台**，其**平台能力**（全机型 FDM、PX4/ArduPilot SITL、
+> gRPC 编程接口、向量化锁步批跑、无头/Docker、传感器噪声与限速、共享内存图像通道）**明显强于我方**，
+> 而**试验属性接近为零**。*
+
+| 试验属性 | PteroSim 实情（逐字依据见栏） |
+|---|---|
+| ①人在环接管可测时延 | **缺**（文档 8 页 + API 全文 75,924 字符中 `joystick/keyboard/FPV/cockpit` **命中 0**） |
+| ②退化进**信息层** | 只到**量测噪声层**（white noise/bias/random walk/quantization、`update_hz`、GPS accuracy 通告）；**无遮挡/多径/星历/干扰/欺骗**；原文 "**always reports a 3D fix, 12 visible satellites, and HDOP and VDOP of 1**" |
+| ③批量落盘 + 统计裁决 | **前半有且比我们成熟**（`StepMode(num_envs, seeds=range(num_envs), steps)`、`step_once()` 锁步、无头/Docker），**后半无**（`csv` 命中 0、无判据） |
+| ④判据与评估隔离 | **无**（单一 gRPC `localhost:10010`，直接返回 `gps()/imu()` **真值**，无角色/权限划分） |
+| ⑤可复现 | 有"**固定种子**"（原文 "*A fixed simulation seed reproduces them; a seed of zero creates a new run*"），**无"重放"**（`replay` 命中 0） |
+
+⇒ **差异化句式**：**"平台能力不与商用件争，争的是它没有、也没有成文要求的那五件事。"**
+（另：`PteroSimScripts` **Apache-2.0** 可借脚本写法；**`PteroSimAircrafts` 无 LICENSE 文件** ⇒ 机型不碰；
+其无头旗标 `-nullrhi`/`-RenderOffScreen`/`-unattended` + `PTEROSIM_ACCEPT_EULA=Y`（否则 exit 1）可当我方 Linux CI 参照。）
+
+## 21.3 JSBSim↔UE 连接形态：**官方路线是进程内直链，我方"进程桥"无官方先例**`[一手]`
+
+| 事实 | 依据 | 影响 |
+|---|---|---|
+| Epic 放在 JSBSim 仓 `UnrealEngine/` 的是 `ModuleType.External` 第三方模块：Win `JSBSim.lib` + `RuntimeDependencies(JSBSim.dll)`、Unix `libJSBSim.so` | `JSBSim.Build.cs` 原文 | **进程内动态链**，**不是桥**；全程无 socket/共享内存 |
+| `UJSBSimMovementComponent::TickComponent` 以 `simDtime=120/DeltaTime` 折算循环次数后 `Exec->Run()`，注释自承 "**Pseudo fixed rate, dev/user needs to set game to a fixed rate too**" | 同上 | **官方也不保证定步长** ⇒ 我方 §13.7 的 `tick≥60 Hz` **必须自己实现并自证**，不能引官方背书 |
+| 地面接触靠 `UEGroundCallback` + `GetWorld()->LineTraceSingleByObjectType` | 同上 | 单点射线，不是一般接触模型 |
+| 版本：uproject `EngineAssociation:5.5`、README "UE 5.5 or higher"；提交史 2026-08-26 "UE plugin update: **UE5.8**"；Linux/macOS Supported，Android WIP | 提交史 | 我方 UE 5.9 环境**不在其宣称范围** ⇒ 接入前 PoC |
+| **多机**：`Exec` 为组件成员（非 static）故结构上可多架，但存在 `cout` static 重定向、GeoReferencing 单例等**进程级状态** | 源码 | **零官方承诺** ⇒ 列 PoC，**阴性表述** |
+| **LGPL 义务说明＝零**：其 `COPYING`＝LGPL-2.1，但 Epic 写的包装层 `LICENSE.txt`＝**MIT**；README 检索 LGPL/GNU 仅命中无关 1 行 | 逐字 | **义务全落我方**：须自附 LGPL 文本、保证 `.so/.dll` **可独立替换**（对齐 UE EULA §5(a) "merely dynamically linking a shared library"）；**静态并入＝同时踩两层** |
+
+⇒ **裁定收紧（更正 §F.1 的绝对句）**：**"一律子进程化"改为"默认子进程，进程内动态链为**合法但不用**的备选"**——
+合法性有据（EULA §5(a) + FSF FAQ 动态链接档），**不用它的理由有三**：①上游连义务说明都没写，接入即背走合规缺口；
+②定步长不保证（§13.7 是我们判据的地基）；③崩溃会带走内核（`uavsim/bridge/jsbsim_proc.py` 的"真子进程隔离"是同行同结论）。
+**同时新立一条申报口径**：**"UE↔内核的进程桥在现有生态中无官方先例"** ⇒ 既是**创新点**，也是**风险项**（两条都要写，只写前者会显得吹）。
+
+## 21.4 中文圈公开面：基本不在 GitHub（写"国内外进展"用）`[一手-API]`
+
+- `q="蓝军 仿真"` → **total = 0**；`q="无人机 集群 仿真"` → total **23**，头部均为 ★≤4 小件。
+- ⚠ **盲区必须先声明**：Gitee 未认证检索返回**空数组**（疑需 token）⇒ **半盲区**；GitHub 未认证搜索 10 次/分钟，
+  当日"试验鉴定""UE5 无人机"两次查询**因限流未完成**。⇒ 句式只能写
+  "**在 GitHub 公开面未检索到同构实现；Gitee 侧未能覆盖，故不作'国内无同类'的判断**"。
+
+## 21.5 四条引用地雷（照抄会错，已在正文就地规避）
+
+| 常见写法 | 实情 | 我方口径 |
+|---|---|---|
+| Campbell's law **1976** | Crossref 正式记录 *Evaluation and Program Planning* **2(1):67–90, 1979**，DOI `10.1016/0149-7189(79)90048-x` | 按 **1979** 引，括注"常引作 1976" |
+| "When a measure becomes a target, it ceases to be a good measure." 记在 Goodhart 名下 | 该英文句是 **Strathern 1997**（*European Review* 5:305–321）的**重述**；Goodhart 可核出处为 1984 书章 pp.91–121，DOI `10.1007/978-1-349-17295-5_4`；其"常被引的原句"**只见于二手转引** `[待核]` | **要么引 Strathern，要么只谈思想不写金句** |
+| AlphaStar DOI `…1721-z` | 正确为 **`10.1038/s41586-019-1724-z`** | 我方 `TESTBED_ARENA_FRAME.md:29` **已正确**，复核通过 |
+| 基准污染引"Bowman & Press" | 权威文献是 **Sainz et al., Findings of EMNLP 2023** | 按后者引 |
+| 把 APL 的 **Coliseum** 与开源 AirSim 分支 **Colosseum** 混用 | 两个不同东西 | 我方现有 `Colosseum` 提及均指 AirSim 分支，**正确**；引 APL 时须写 **Coliseum** |
+
+## 21.6 四条调研线**全部销账**（L21a–L21f）
+
+`docs/research/lanes/` 七件（含 `L22` 自审）：`L21a` 141 / `L21b` 226 / `L21c` 273 / **`L21d` 364** / **`L21e` 290** / **`L21f` 580** / `L22` 295。
+**唯一仍开放的 UE 位级问题，答案就是"没有"**：Epic 文档站与官方论坛**未检索到 Low Level Replay 的任何公开文档/API**
+⇒ **UE 侧禁写位级绝对句**这条**从此是核实结论，不是保守假设**（F 清单 18 条，全文不写任何具体 cvar 名）。

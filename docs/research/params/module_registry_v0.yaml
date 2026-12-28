@@ -6,10 +6,11 @@
 # ㊲ 待办(自审): 按 A3 把本文件物理拆为 public / assessment 两份, 后者仅 S3 的 OS 用户可读。
 schema_version: 0
 registry_date: "2026-12-28"
-registry_version: "0.2.0"
+registry_version: "0.3.0"
 changelog:                        # ㊲ 自审 D2: 旧 run 必须能被新 registry 解释
   - {version: "0.1.0", date: "2026-12-28", change: "初版 8 模块 41 参数", supersedes: null}
   - {version: "0.2.0", date: "2026-12-28", change: "补 C 组三参数(sequence_id/task_profile/protocol_version)、A 组 reps_per_cell/batch_class、disk_quota_gb、min_tick_rate_human_factors_hz、host_topology; replay_mode 增 statistical", supersedes: "0.1.0"}
+  - {version: "0.3.0", date: "2026-12-28", change: "㊳ 复核: 增 rep_variance_source(重复的方差来源须声明)/scenario_sample_seed(与 reps 分开)/strength_per_batch(V1′ 强度档=批级); 撤回 V1『下标写死0』不实指控", supersedes: "0.2.0"}
 # 迁移纪律: manifest 必带 registry_version; 读到高于自身的版本 ⇒ S0 拒绝启动并提示升级(不猜测语义)
 
 kinds:                       # 参数八类(种类定死)
@@ -113,6 +114,9 @@ modules:
       - {id: max_parallel_runs, kind: resource, type: int, unit: "", default: 4, range: [1, 64], source: "(自)", enters_manifest: false}
       - {id: power_target,    kind: adjudication, type: float, unit: "", default: 0.8, range: [0.7, 0.95], source: "(自)", enters_manifest: true, sensitivity: high}
       - {id: reps_per_cell,   kind: structural, type: int, unit: "", default: 30, range: [1, 1000], source: "(自)", enters_manifest: true, sensitivity: high, note: "㊲ E-A组: 因子格内重复数; A 组『≥2000 局』须能由 场景×强度档×reps 机读还原, 否则规模无法验收"}
+      - {id: rep_variance_source, kind: structural, type: enum, unit: "", default: rng_streams_and_scenario, values: [rng_streams_and_scenario, rng_streams_only, scenario_only], source: "(自)", enters_manifest: true, sensitivity: high, note: "㊳ 复核结论: 随机流由 util/rng.py 的 SeedSequence.split(n) 派生独立子流(故换种子构成独立抽样); 但解析/查表路径(毁伤标定, aero_table)换 seed 不产生分布差异. 必须声明本次重复的方差到底来自哪里"}
+      - {id: scenario_sample_seed, kind: stochastic, type: int, unit: "", default: 0, range: [0, 2147483647], source: "(自)", enters_manifest: true, sensitivity: high, note: "㊳ 与 reps_per_cell 分开登记: 一个管随机流分叉, 一个管场景实例抽样; 否则事后无从分辨『重复30次』是30个场景还是1个场景×30次噪声"}
+      - {id: strength_per_batch, kind: structural, type: bool, unit: "", default: true, source: "(自)", enters_manifest: true, note: "㊳ V1′: 上游 KinematicUgv 强度旋钮为构造期标量, 跨 batch 不独立 ⇒ 一个强度档=一个 batch(档间并行, 不混批); 非缺陷, 是 S0 排产约束"}
       - {id: batch_class,     kind: structural, type: enum, unit: "", default: main, values: [main, probe, mutation], source: "(自)", enters_manifest: true, sensitivity: high, note: "㊲ 批类别: 主批(进结论)/体检批(exploit 搜索, 须报体检集规模)/变异批(裁判灵敏度标定, 不进结论)"}
       - {id: disk_quota_gb,   kind: resource, type: float, unit: GB, default: 200, range: [10, 20000], source: "(自)", enters_manifest: false, note: "㊲ A5/D5: S0 启动前预检余量; 不足即拒绝启动, 不等跑到一半 abort_run 烧算力"}
 
