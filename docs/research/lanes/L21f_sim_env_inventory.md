@@ -330,3 +330,251 @@ RL 线的诚实负面结论（**申报书可直接引用为方法学，不可当
 **B 组判定**：难度标定 = ① **已有** 声明式字段 + 一张 HEURISTIC 旋钮表 + 单调性门禁（可直接升级为
 "经验证表"）；② **缺失** 因子设计/信度/功效全部要新写；③ `analytics/` 只有相关性一个统计件
 （`scoring_corr.py`，T4 用），且其 0.93 的对手是**合成专家**而非人工评分。
+
+### B-M9 · 规模化、运维、试点与验收（自评 90%，**人因部分是空的**）
+
+| 件 | 实情 | 证据 |
+| --- | --- | --- |
+| 容器/运维 | `deploy/`：`Dockerfile`、`docker-compose.yml`、`entrypoint.sh`、`run.sh`、`selftest.sh`、`gpu/`、`monitoring/monitor.py`；另有 `m9_container_test.log`、`m9_fulltest.log`、`m9_venv_stress.log` 三个自测日志**直接落在仓库里** | 目录列举 |
+| 手册 | `docs/manual/`：`dev.md`、`instructor.md`、`ops.md`、`user.md`（4 份，与自评一致） | 目录列举 |
+| 验收测试三件套 | `uavsim/tests/test_environment_acceptance.py`、`test_perf_acceptance.py`、`test_scale_acceptance.py`（+ `docs/test/perf_acceptance.md`、`docs/INITIAL_ACCEPTANCE_REPORT.html`） | `git ls-files \| grep -i acceptance` |
+| 试点（**M9-4**） | `docs/trial/README.md:7`「目标：至少 **2 轮** 试点训练，含教官与学员**双盲反馈**」；`:31-34`「🟡 试点交付物已备（2026-11-14）……**真人执行仍待排期**；☐ 第 1 轮未执行；☐ 第 2 轮未执行」 | 原文 |
+| 人因量表（可借） | `docs/trial/feedback_form.md:11`「所有评分采用 **1–5 李克特**」，教官/学员**两张表**，维度含「训练价值：本想定是否**区分高低手**」；另有 `pilot_runbook.md`、`internal_walkthrough_checklist.md`、采集脚本 `tools/trial_collect.py`（只有 `aggregate/evaluate/summarize`，**无 κ/信度**） | 原文 + grep |
+| 归档约定 | `docs/trial/README.md:26-27`：每轮反馈表归档为 `docs/trial/round-N-<date>.md`（**当前 0 个**），结论回填验收与里程碑审计 | 核实 |
+| CI | `uavsim/README.md:65`「CI 离线（runner 注销），checks run locally」→ **没有任何自动化门禁在跑**，549 个测试文件是否全绿**未知** | 自陈 |
+
+### B-M10 · 流畅性套件（自评 45%）
+
+自陈：「LOD/插值/流加载/键盘多载具/写实资产在；**VR 重投影/显存下探缺**」
+（`milestone_audit.md:27`）。基线：`docs/test/lod_rebuild_baseline.json`、
+`ws_k1_baseline.json`、`ws_reassembly_baseline.json`、`ws_thread_baseline.json`。
+→ 对我们影响小（表现层归 C 组 UE5），但 `ws_reassembly_baseline.json` 是它定位
+「客户端大消息重组」时延根因的证据，**我们做 UE5 客户端时要提前避开**（见 §E2）。
+
+### B 档 · 可复用 / 需改造 / 必须新写（B 组场景难度标定）
+
+| 档 | 件 | 路径 | 说明 |
+| --- | --- | --- | --- |
+| 可复用 | 难度字段全集（气象/地形/ROE/EW/协同/兵力/目标/阈值/场景预设） | `director/scenario_schema.py:24-288` | 因子矩阵的"因子"直接从这张表选，声明式 + 带范围校验 |
+| 可复用 | 旋钮表范式 + 单调性门禁 | `instructor/personalize.py` + `config/personalize_tables.yaml` | 现表自称 `confidence: HEURISTIC` → 我们的课题就是把它标定掉 |
+| 可复用 | 批量执行 + 聚合 | `batch/runner.py`、`simcore/simulator.py:357-361` | 难度点 × 种子 的网格扫 |
+| 可复用 | Pk 建表/曲线范式 | `batch/frag_table.py`、`batch/aar.py`、`analytics/aar_sweep.py` | 5 维投放参数网格（`aar_pk_grid`） |
+| 可复用 | 人因量表 + 双盲流程 + 采集脚本 | `docs/trial/`（4 件）+ `tools/trial_collect.py` | 1–5 李克特，改维度即可用于我方 |
+| 需改造 | 判据 | `bridge.py:385-397`（硬编码 120/90/60→A/B/C/D）；`director/engine.py:1061 rubric_scores()` | 换成我方契约；`route_deviation` 现固定 "N/A"（schema 无路线数据） |
+| 需改造 | `Force.skill` | schema 注释含"与反应"，实现只到 `sensor_quality`（`engine.py:715,773,842`） | 补反应时延消费，或改挂 `cue_factor` |
+| 需改造 | `ai/opponent.py` 常量 + batch 下标 0 | `ai/opponent.py:39-41,56` | 参数外置化；批量走 `batch/ai_opponent.py` |
+| 需改造 | 信息退化层 | 只有呈现层（`frame_degradation`）+ 指令阻断（`_is_jammed`） | 新增"操作员可见状态降级"契约，走 ADR-0012 extra-packet |
+| **必须新写** | 因子设计/DOE（析因或拉丁方）、显著性、置信区间、bootstrap | **未检索到** | 全仓阴性 |
+| **必须新写** | 评分者信度（Cohen/Krippendorff κ）、Kendall's W、Bradley–Terry、Gauge R&R、样本量/功效 | **未检索到** | 申报书里这类指标**不能声称已有** |
+| **必须新写** | 难度→成绩的实证标定曲线（现仅 HEURISTIC 表 + 单调性） | 同上 | 我方核心增量 |
+
+---
+
+## C. FDM / 桥接 / 资产与许可（任务 C，含两张清单）
+
+### C1 FDM 分工与 JSBSim 集成方式（**三条不同路线，别混为一谈**）
+
+| 路线 | 文件 | 集成方式 | 定位 | 关键原文 |
+| --- | --- | --- | --- | --- |
+| 多旋翼（FPV 自爆机）**权威内核** | `simcore/adapters/multirotor_fdm.py`（958 行） | 纯 numpy，无外部 FDM | 我们主仓 `FPVWar` 的对标基准 | `:1`「多旋翼（FPV 自爆无人机）飞行动力：推力矢量 6-DOF（numpy 参考实现）」；`:6`「总推力 `T = throttle · rotor_thrust_N`，方向沿**机体 -z**……故可悬停、定点、动力下降与俯冲」；`:12`「本文件是平台无关 numpy 参考实现；工作站 GPU 版须以本文件为金标准做回归」 |
+| 固定翼**批量超实时** | `simcore/adapters/gpu_fdm.py`（270 行）+ `aero_table.py` | **JSBSim 离线造表 → 运行时查表** | ADR-0004 的"不丢权威又要吞吐"折中 | `:4-5`「JSBSim 离线生成『气动系数表/配平点库』（golden data）→ 本类运行时查表积分，拿到 GPU 超实时且不丢 JSBSim 权威」 |
+| 固定翼**高保真气动** | `simcore/adapters/jsbsim_aero.py`（642 行） | **进程内 pyjsbsim**：`:82,115,215 import jsbsim`；`:634 register_force_model(AIRCRAFT, JSBSimAeroForceModel)`；默认机型 `c172x`（`:57`） | 力模型插槽，"加介质=注册 ForceModel，内核零改" | `:8-9`「**JSBSim 仅作气动计算器**……每帧从 WorldState 取世界系速度/姿态」；`:18-20`「重力自算……JSBSim 把重力放在 EOM 里」；`:23-25`「**惰性导入 jsbsim**……未装 JSBSim 的环境（CI/部署机）导入本文件/构建器不报错」 |
+| 固定翼**实时在环隔离** | `bridge/jsbsim_proc.py`（136 行） | **真子进程** `multiprocessing.Process` + Pipe | 崩溃隔离，只服务实时 FPV | `:3-9`「真子进程隔离……JSBSim 在独立进程跑，崩溃/内存不污染主仿真进程……与主进程内嵌 `aircraft_mode="jsbsim"` **逐位 parity**」；`:13-14`「诚实边界：进程桥每帧多一次 Pipe 往返 + ndarray 序列化（微秒级）……追求极致吞吐的批量路径仍用 GpuFdm」 |
+
+它自曝的 JSBSim 工程坑（**对我们做固定翼交叉校验有直接价值**）：
+`jsbsim_aero.py:10-17` 详述 z 下/z 上符号陷阱「这正是『零空速坠落飞机反而上升』的固定翼垂直符号怪异」；
+`:181-186`「c172x headless 在无人配平时：俯仰存在强抬头偏置（cruise 下 elevator=0 仍有 ~+4164 lb·ft 抬头矩）……
+**pyjsbsim 的 `fdm.do_trim` 对 c172x 不可用**」→ 自建三轴增稳 SAS；`:301`「JSBSim 的 c172p 等 beta 机型在
+headless 下引擎不自转、推力恒 0」→ 合成推力。`adapter` 目录共 27 件（含 `ir_sensor.py`、`rotor_aero.py`、
+`autopilot.py`、`waypoint_autopilot.py`、`penetration.py`、`hydrodynamics.py`、`surface_vessel.py`、
+`ground_vehicle.py`、`control_mixer.py`、`composite_damage.py`、`respawn.py`）。
+MAVLink：`bridge/mavlink.py`（104）UDP `udpin` 服务端握手收发，**只做协议适配**，映射交
+`devices/rc.py::ControlMapper`；`bridge/px4_sitl.py`（17）是 `NotImplementedError("M6")` 桩。
+**结论（与主仓 `FPVWar` 的关系）**：JSBSim 应定位为**固定翼 + 交叉校验**，不替代多旋翼 acro 内核
+（与我们 `git log a4f3e99` 的判断一致，且现在有了源码级依据）。
+
+### C2 与客户端的桥：Godot 是现役，UE5 是**已编译但未成品**的骨架
+
+| 事实 | 证据 |
+| --- | --- |
+| 现役服务端 = Godot bridge | `client/godot/bridge.py` **4076 行**；可命令行起服务：`tools/ue5_client/README.md:11`「`python -m uavsim.client.godot.bridge --scenario content/scenarios/train_basic_flight.yaml --port 8765`」 |
+| 协议引擎无关（**已实测**，非自陈口号） | `tools/ue5_client/README.md:14-16`：第三方客户端接入真实 bridge，实测输出 `UE5_PROBE_OK {"frames":6,"sides":{"blue":1,"red":1},"control_sent":true}`，「**结论：帧协议是引擎无关的，UE5 C++ 可直接消费同一 schema**」；脚本 `tools/ue5_client/ue5_thin_client_probe.py`（4904 B） |
+| UE5 侧规模 | `tools/ue5_client/UavSimClient/Source/` 共 **1435 行** C++/头（`SimFrameRenderer` 388、`SimEntityActor` 255、`SimBridgeSubsystem` 188、`LocalFlyPawn` 158、`SimBridgeTestCommandlet` 65、`SimFrameTypes.h` 34…） |
+| UE5 版本与编译状态 | `README.md:20-23`「本机 UE **5.9** 已装在 `/home/shy/UnrealEngine`，C++ 骨架**已编译**（`Binaries/Linux/libUnrealEditor-UavSimClient.so` + UHT 生成代码）并跑通 PIE，证据 `docs/gen_assets/ue_*.png`（四张真实 PIE 截图）……当前状态=基座可用、关卡视觉（**白平板**）按 UE-a/b 重做」 |
+| 连接层实现 | `SimBridgeSubsystem.cpp:8-15` 用 `FTSTicker` 每帧泵；`:35 Connect(Url, Side, AoiRadius)`（**AOI 半径从客户端传入**，与 §B-M4 的 opt-in 一致） |
+| 验收门禁极浅 | `SimBridgeTestCommandlet.cpp:62-64`：`Frames >= 3 ? PASS : FAIL`，返回码 `0/1` → **只有"能收帧"级断言**，没有位级/字段完整性校验 |
+| ⚠ UE5 镜像字段是**子集** | `SimFrameTypes.h:6`「与 `bridge.py:39-42` sim_frame 同一 schema（引擎无关消费侧镜像）」；实体只有 `Id/Type/Side/Position/Rotation/Health/Throttle`（`:12-21`，`:17`「quat=[w,x,y,z] → UE FQuat(x,y,z,w)」），帧只有 `Time/DeltaTime/Entities/PlayerIndex/PlayerSide` → **不含** 服务端已有的 `battery`/`jam`（`bridge.py:3191-3197`）、`link_degradation`（`:1422-1465`）、`assessment` 等 payload，我方要扩 |
+| 主仓侧现状 | 主仓 `fpv-development` 已把结论落进 git log（`a4f3e99`：「发现 sim_env/uavsim(806 commits/GPU SoA/JSBSim 接口/UE5 桥已存在)改双运行时架构……JSBSim 定位为固定翼+交叉校验不替 acro 内核」）；主仓自有 `Plugins/FPVFlight`、`Plugins/ThermalVision`、`third_party/fpv-sim-unreal`、`third_party/dynamiclens`（本次未展开） |
+
+### C3 资产与许可：**清单一（许可登记事实）**
+
+许可台账 `THIRD_PARTY_NOTICES.md`（138 行，2026-11-14 建立）；**资产实际落点在
+`uavsim/client/godot/assets/`**（11 个 `LICENSE_NOTE.md` 全在此目录下，如
+`assets/audio/`、`assets/mil_cc0/`、`assets/max7456/`、`assets/drones/`、`assets/procedural_cc0/kaykit/`），
+`THIRD_PARTY_NOTICES.md` 里的 `assets/…` 是相对该目录写的（我第一次按仓库根去找，**找不到**）。
+`vendor/` 共 **2.25 GB**：`vendor/fpv_reference` 355 MB、`vendor/wt_reference` 1.9 GB（登记为"仅参考、不分发"）。
+
+| 上游/资产 | 许可（原文） | 台账处置 |
+| --- | --- | --- |
+| Kenney "Impact Sounds"（`assets/audio/*.ogg`） | **CC0-1.0** | 已接入（`:33`） |
+| KayKit City Builder Bits（`procedural_cc0/kaykit/`） | 包内 `LICENSE.txt`；台账记 **CC0** | 已接入（`:34`） |
+| `assets/max7456/` 真 MAX7456 字形 | **CC0-1.0**（取 `osd-fonts` 的 `iconsets/cc0.mcm` 子集，`make_cc0.py` 从零绘制） | 2026-11-14 用户授权引入；**未使用** GPL-3.0 的 Betaflight 字形集（`:36`） |
+| `FPVSim` / `UnityFPVDroneSimulator` | **MIT** | 算法/输入映射参考；保留归属声明（`:44`） |
+| `DagorEngine`（Gaijin） | **BSD-3-Clause** | 仅设计文档与组织方式参考，源码未并入（`:45`） |
+| `KwadSim` | **GPL-3.0** | 模型/字体/数据**仅本机参考**，未并入；若采用代码片段须评估合规或独立重写（`:46`） |
+| `Betaflight` `pid.c`/`rc.c`/`osd.c` | **GPL-3.0** | 仅本机阅读；rates 公式已 **clean-room 独立实现**（§5 有声明） |
+| `FPV-ONLINE` | **仓库无 license 声明** | 「授权未确认 → 不随发行版分发；发布前须确认或移除」（`:48`） |
+| `osd-fonts` 整体 | **NOASSERTION**（子文件 `cc0.mcm`/`kenney.mcm`/`ukraine.mcm` 明确 CC0-1.0） | 不分发、不进代码树；仅 cc0 子集例外（`:49`） |
+| `FreeAssetsByKenneyNLandQuaternius` | 各子包自带许可，**逐子包未核实** | 「1.4GB / 59 glTF，**不随发行版分发**」（`:50`） |
+| `assets/drones/` GodotDrone 网格 | 上游仓库整体 **GPLv3** | §4.1 判定「**上游许可链未核实 + 派生定性未决**」；`:77`「『像 CC0』是**形态推测，不是许可链证据**」 |
+| 标 `cc0-1.0 (assumed)` 的条目 | 无上游许可原文 | 台账列明：`terrain_satellite.png`「来源待确认」、`mil_cc0/aviation/*`「仓库 LICENSE 待核验」、`mil_cc0/vehicles/*`「作者/许可待考证」；`:104`「**目录名 `mil_cc0` 只是命名暗示，不构成许可证据**」 |
+
+### C3 · **清单二（我方搬运动作分级）**
+
+| 档 | 可搬什么 | 前置动作 |
+| --- | --- | --- |
+| **可直接搬**（宽松许可 + 自有代码） | ① `uavsim/schema/`（SoA 契约）、`simcore/` 内核与适配器、`batch/`、`director/`、`analytics/`、`instructor/`、`comms/replay*`、`ai/`、`rl/` 全部 **Python 自有代码**（`pyproject` 依赖均宽松或可剔除）；② CC0 音频/KayKit/max7456 BMFont（CC0 子集）；③ 67 个想定/装备谱 YAML（`uavsim/content/`，含 `blizzard`/`night`/`sandstorm`/`gps-denied`/`two_city_war`/`real_denver_flight`）；④ 文档范式（ADR、milestone_audit、perf_scale、trial 量表） | 搬运时**附 `pyproject` 依赖清单 + 出处 commit**；Python 代码本身无第三方 GPL 片段（未见相关 import） |
+| **仅可借鉴**（不得并入） | `KwadSim`(GPL-3.0)、`Betaflight`(GPL-3.0)、`FPV-ONLINE`(无 license)、`osd-fonts` 整体(NOASSERTION)、`FreeAssetsByKenneyNLandQuaternius`(1.4GB 子包未核实)、`vendor/` 全部 2.25GB | 只读设计文档；若要复现算法走 clean-room（他们已示范，`THIRD_PARTY_NOTICES.md:112` 有独立实现声明 + `:137`「禁止在授权确认前引入 FPV-ONLINE 或 osd-fonts 的 NOASSERTION / GPL-3.0 部分」） |
+| **需法务/回溯才能搬** | `assets/drones/` 网格、所有 `cc0-1.0 (assumed)` 项、`mil_cc0/*` 32 个 glb | 逐目录回溯上游 LICENSE 原文；台账 §4 已明确「**不得据本文件视为已解决**」（`:52`） |
+| ⚠ 重要限定 | 该台账是**他们为自己发布**做的清点，其结论**不可直接当作我们的合规结论**；我方搬运需独立复核一遍（尤其 `assumed` 项） | — |
+
+---
+
+## D. 与"游戏"的距离：它能撑住"可信度"叙事吗（任务 D）
+
+### D1 它自己的定位：**内核领先游戏、包装不如游戏**（这是它最好听也最难证的一句话）
+
+`docs/ROADMAP-NEXT.md:289-297`（2026-10-28 立 K 线，对标某商业「FPV 自杀式无人机打击」游戏）原文：
+> 「**关键结论（调研 + 代码核实）**：uavsim 的**仿真内核已领先**该游戏……
+> ② 敌方 AI（`behavior.py` FSM）、气象、传感器退化、资产广度、服务端权威架构均**优于**该游戏。
+> → 真缺口集中在**游戏层包装**（摧毁视觉反馈 / 街机手感 / 竞技对战 / 挂载 UI / 手工关卡），非内核。」
+
+同一份 `R13_realistic_physics_blueprint.md:8` 又写：「用户重申：**当前阶段目标 = 与《战争雷霆》(WT) /
+FPV 两款游戏对齐**」→ **它自己的"真实感基线"是两款游戏，而不是任何经验证的训练系统**。
+申报书若引用它的"拟真度"，必须同时写清这条基线性质，否则被追问"和什么对齐"时失守。
+
+### D2 「像 ≠ 可信」的**六条自证材料**（可直接进我方"研究基础/风险"章节）
+
+| # | 自陈事实 | 出处 | 对可信度叙事的含义 |
+| --- | --- | --- | --- |
+| 1 | 视觉真实感天花板**受数据限制**：「真实感来自**官方测绘纹理数据**，非程序化、非 AI。这是本项目真实感的天花板标杆。」 | `docs/REALISM_BENCHMARK_ANALYSIS.md:17` | "画面像"取决于我们没有的测绘数据，不取决于仿真内核 |
+| 2 | 明确拒绝虚报观感：「不把"demo 观感通过"虚报成"主地形已混合"」 | `docs/VISUAL_FIDELITY_GAP_ANALYSIS.md:372`（另见 `:401`、`:452` 多片均标「独立 demo，**不接主场景**」） | 观感类结论**只在 demo 层**，不能写进系统能力 |
+| 3 | 传感器管线整块缺：「**退化链/红外物理/编码/云渲染整块缺**」（M4 自评 35%） | `uavsim/docs/reviews/milestone_audit.md:22` | 它的"传感器看起来被干扰"是**着色器近似**，不是红外/电子学物理 |
+| 4 | 退化不碰状态：「不往 WorldState 塞字段」；真影响只有 `comms_jammed` 阻断指令 | `simcore/link_degradation.py:14`；`bridge.py:2737,2815,2827,2931` | **操作员信息层未被建模** → "训练迁移"缺物理依据（见 §B-M4） |
+| 5 | 性能不凑数：「**性能 GAP（如实标注，不凑数）**：T1 PASS；T2 ≈15.5k vs ≥1e5；T3 144.8ms vs <0.05ms@2048；T4 0.93 vs **合成**专家（非人工标签）；T5 19.3ms 为**代理值**」 | `milestone_audit.md:38` | 唯一可放心引用的态度；引用时必须**连带 GAP 一起引** |
+| 6 | 许可不猜：「『像 CC0』是**形态推测，不是许可链证据**」；§4 标题「**不得据本文件视为已解决**」 | `THIRD_PARTY_NOTICES.md:77`、`:52` | 它连许可都不替自己下结论 → 我方更不该替它下"已合规"结论 |
+
+### D3 迁移有效性的证据状态：**接近零**（诚实结论）
+
+- 人因层面：`docs/trial/README.md:31-34` 试点「真人执行仍待排期；☐ 第 1 轮未执行；☐ 第 2 轮未执行」，
+  归档目录 `docs/trial/` 下**没有任何** `round-N-<date>.md`（实测仅 4 个模板/清单文件）。
+- 评分效度：T4 相关性 0.93 的对照物是**合成专家**（`milestone_audit.md:66`「T4 需人工评分样本
+  （现对合成专家）」）→ 属**方法一致性**，不是**准则效度**。
+- 蓝方效度：`rl/` 全线 `kill_rate=1.00`（饱和）+ PPO 判死（`ROADMAP-NEXT.md:15`）→
+  **没有任何一条"随难度单调变化的对手强度"曲线**可用于教学分级。
+- 结论：**它是一套"工程可信、效度未证"的试验床**。我们的申报书应当把"效度证明"
+  （真人试点 + 信度/效度统计 + 难度实证标定）写成**本项目的增量贡献**，而不是把它当已有成果。
+
+---
+
+## E. 四条判断题（任务 E）
+
+### E1 性能数字的**原始出处已定位**（此前存疑项现已补齐）
+
+| 数字 | 原始产物 / 文档 | 核实状态 |
+| --- | --- | --- |
+| T1 2048 并发 PASS | `perf_scale_baseline.json`（逐 batch 段 `batch/steps_per_s/tick_ms`）+ `docs/test/perf_scale.md:26` | 有 JSON，**运行环境为 `RTX A6000（47 GiB）` + `/home/shy/newton/newton_torch_env/bin/python`**（`perf_scale.md:5`），非本机 |
+| T2 峰值 534.9k env-steps/s | 仅见于 `milestone_audit.md:60`（R2.4 后）；`perf_scale.md:27` 的 JSON 口径仍是 **15,504** | ⚠ **534.9k 的 JSON 产物未定位**；`perf_scale_baseline.json` 里没有 534.9（我在 `docs/` `*.json` 全搜过）→ 引用须标"审计文档口径，待复测" |
+| T3 3.81 ms@2048（目标 0.05，GAP 77×） | `milestone_audit.md:61`；同条记录「CUDA graph 实测证伪（solve 仅占 tick 6%）」 | ⚠ 同上，原始产物未定位；`docs/perf/` 只有 `batch_vectorization_plan.md` |
+| 组件占比（FDM 2.1% / 物理 97.9% @batch=1024） | `perf_scale_baseline.json` 末段 `"fdm_pct": 2.13, "physics_pct": 97.87` + `fdm_steps_per_s: 738208.87` | ✅ 有原始数值 |
+| T4 0.93（vs **合成**专家） | `docs/test/perf_scale.md:29`；配套 `scoring_corr_baseline.json`（文档 `:4` 列名，本次未打开） | 口径清楚（非人工） |
+| T5 19.3 ms 代理 / p50 6.8 / p95 34.0 | `docs/test/perf_scale.md:30` + `fpv_latency_baseline.json`、`fpv_latency_client_baseline.json`（仓库根，文档 `:4` 列名） | 口径清楚（代理值 + 尾部 GAP） |
+| 客户端瓶颈定位 | `milestone_audit.md:66`「根因=**Godot 客户端大消息重组调度（引擎行为，双客户端对照铁证）**」+ `docs/test/ws_reassembly_baseline.json` | 对我们 UE5 客户端有直接指导意义 |
+
+### E2 UE5 桥**完整度判定**：能收帧、能飞、**不能验收**
+
+已达成：接口语义与 bridge schema 对齐（`SimFrameTypes.h:6` 自陈「与 `bridge.py:39-42` sim_frame 同一 schema
+（引擎无关消费侧镜像）」）、`FTSTicker` 泵 + `Connect(Url, Side, AoiRadius)`、已编译（UE 5.9，
+`libUnrealEditor-UavSimClient.so`）+ PIE 截图（`docs/gen_assets/ue_*.png`）、离线探针
+`ue5_thin_client_probe.py` 实测 `UE5_PROBE_OK`。
+未达成：**1435 行骨架级代码**；门禁仅 `Frames >= 3 ? PASS : FAIL`（`SimBridgeTestCommandlet.cpp:62-64`）；
+关卡「白平板」；帧结构缺 `battery/jam/link/assessment` payload；无退化 shader 契约
+（`schema/frame_degradation.py` 的 `to_render_params()` 在 UE 侧**无对应实现**）。
+→ **判定：可作为 C 组起点，但不要把它当"已有 UE5 客户端"**；我方工作量按"新写表现层 +
+扩帧契约 + 建位级对拍门禁"估。
+
+### E3 可声称 / 不可声称（申报书用，逐条挂源）
+
+| ✅ 可声称（有代码或实测产物） | ❌ 不可声称（缺件 / 桩 / 只有文档） |
+| --- | --- |
+| 单一 SoA 契约 + 双模共用内核（`schema/world_state.py`、`simulator.py:6,154,313,357-361`） | "已有可交付 UE5 客户端"（骨架 1435 行，门禁 `Frames≥3`） |
+| 位级确定性回归（`tests/test_batch.py:70,100,115`、`test_10v10_benchmark.py:61-70`） | "2048 环境 <0.05ms/tick"（自陈 GAP **77×**） |
+| 2048 并发无 OOM + 逐 batch 吞吐 JSON（`perf_scale_baseline.json`） | "10⁵ env-steps/s 已达成"（审计判 PASS 但**原始产物未定位**，另一文档仍 GAP 6.4×） |
+| 记录/摘要/篡改三态校验（`comms/replay.py`） | "支持真遥控器/真飞控在环"（`bridge/px4_sitl.py:17` 是桩；`devices/vr.py` 多桩） |
+| 标定实验 seed+commit 落盘 + 文献锚点回归（`batch/calibration.py` + `experiments/*.json`） | "毁伤模型经靶试标定"（自陈靶试真值未到位，`calib_warp.py:20-21`） |
+| 可微标定管线（Warp `wp.Tape`，非 jax，`batch/calib_warp.py:1-20`） | "基于 JAX 的可微仿真"（**全仓无 `import jax`**，`pyproject:21` 自陈未集成） |
+| 批量机动对手（规避感知 Pk，纯 numpy，`batch/ai_opponent.py`） | "RL 训练出可标定强度蓝方"（PPO 判死；BC/混合 `kill_rate=1.00` 饱和） |
+| 难度字段 DSL + 外置旋钮表 + 单调性门禁（`scenario_schema.py`、`personalize_tables.yaml`） | "难度已实证标定"（表自标 `confidence: HEURISTIC`） |
+| 4 维/5 维 Pk 建表与战法优选（`frag_table.py`、`aar_sweep.py`、`wargame.py`） | "有评分者信度/功效分析"（κ / Kendall's W / Bradley–Terry / 样本量 / Gauge R&R / DOE **均未检索到**） |
+| 容器化 + 监控 + 压测件（`deploy/`、`tests/stress/`） | "已完成真人试点"（第 1/2 轮均「未执行」，`docs/trial/README.md:34-35`） |
+| 4 份手册 + 验收测试三件套（`docs/manual/`、`tests/test_{environment,perf,scale}_acceptance.py`） | "CI 门禁持续运行"（`uavsim/README.md:65`「CI 离线（runner 注销），checks run locally」） |
+| 许可台账 + clean-room 声明（`THIRD_PARTY_NOTICES.md`） | "第三方资产已合规清点完毕"（§4「**不得据本文件视为已解决**」） |
+
+### E4 十二篇 ADR 清单与精读要点（重点 5 篇为逐行读过）
+
+全量（`uavsim/docs/adr/`，`head -1` 取标题）：0000 模板｜0001 采用 GPU 中心双模内核｜
+0002 物理后端选型：Newton 为主引擎 + 自研破片射线场｜0003 车辆-地面力学三层分级（Heightfield/SCM/iMPM）｜
+0004 动力学引擎分层：JSBSim + Newton + **Isaac 不采用**｜0005 想定脚本与行为模型格式｜
+0006 通用模拟架构（Spec 数据契约 + 插件框架 + 实例化链路）｜0007 通用数字化试验场（装备=数据定义 +
+按介质统一力模型 + 注册表装配）｜0009 MediumIntegrator 批量端口（`compute_batch`）｜
+0010 生成式资产源选型卡｜0011 双轨集成边界契约｜0012 会话中途 checkpoint = WorldState 之外的旁路 extra-packet。
+
+| ADR | 行 | 原文要点 | 对我们的约束/利好 |
+| --- | --- | --- | --- |
+| 0001（32 行） | `:25` | 「毁伤建表与实时判定必须是**同一模型的两个运行模式**，否则"用超实时算出来的最优投放窗口"无法用于实时讲评」 | 直接支撑"标定与实盘同源"的方法学叙述 |
+| | `:30` | 负面：「架构约束更严（**禁止 Python 层逐对象循环、禁止每步 host-device 同步**）」 | 我方新增批量逻辑要守这条，否则掉回 15k 吞吐 |
+| 0005（58 行） | `:12,19` | 「想定必须是一种"**数据**"，而不是散落在各处的 Python 逻辑」；「**禁止**为单个想定写硬编码 Python 控制逻辑」 | B 组难度因子必须走 YAML，不走代码 |
+| | `:23` | 「**确定性是硬约束**：导演引擎所有随机（探测概率、火力偏差、行为抖动）必须经 `numpy.random.Generator(seed)` 注入」 | 我方随机化的**唯一合法入口**，写进我方验收条款 |
+| 0008（59 行） | `:21-28` | 四级复用阶梯 L1（本仓已有，禁止平行实现）→ L2 → L3（自研"无轮子"清单：实时 Pk/破片 kernel、Kingery-Bulmash/Gurney-Mott、服务端权威多人调度、CCIP/CCRP 讲评、确定性回放、气象三链路耦合）→ **L4 禁止项** | 可整体移植为我方研发管理规范；也提示我方统计件应走 L2（scipy/statsmodels），**别自研** |
+| | `:39` | 可追溯性：每次"缝合"必须记来源（仓库路径或上游） | 与 A4 的 seed+commit 落盘同构 |
+| 0011（58 行） | `:45` | 「世界状态 SoA schema = **单一真源**，由 simcore 定义并版本化；Godot 帧映射与批量写入器共同 import 同一 schema 模块（**禁止各自定义**）」 | ✅ **我们"以 `uavsim/schema` 为契约唯一真源"的分工，在对方 ADR 里有明文对应** |
+| | `:57` | 需监控：SoA 版本漂移；batch=N 与 batch=1 数值一致性（R12.4 门禁）；「**试验场高精度细化层必须回写同一 SoA、不得建立平行状态**」 | ⚠ 与 ADR-0012 有张力，见下 |
+| 0012（85 行） | `:43` | 「**L4 禁止**：未给 WorldState 加 `checkpoint_id` 等字段；未平行实现第二个回放/随机源」 | 旁路包的合法先例，但**不得**变成第二真源 |
+
+**我方必须显式裁决的一处张力**：ADR-0011 `:57` 要求"细化层回写同一 SoA、不得建立平行状态"，
+而 ADR-0012 允许"WorldState 之外的旁路 extra-packet"。B 组的"操作员信息降级层"、C 组的 UE5 表现状态
+都落在这条缝上。建议写进契约的立场：**权威状态唯一在 `schema.WorldState`（裁判只读它）；
+呈现/信息层与 checkpoint 走版本化旁路包（依 0012 先例），并在包内显式标注"非权威、不参与判分"**；
+UE5 侧只以"消费侧镜像"身份存在（`SimFrameTypes.h:6` 已示范这一措辞），从而不触碰 ADR-0008 L4
+「禁止复制-修改式平行实现」。
+
+---
+
+## 未能核实清单
+
+1. **T2 峰值 534.9k env-steps/s 与 T3 3.81 ms@2048 的原始 JSON 产物未定位**（仅
+   `milestone_audit.md:60-61` 文档口径；`perf_scale_baseline.json` 内无 534.9 / 3.81）。
+2. `environment.yml`（`newton-physics>=1.6` + jax + zenoh）与 `pyproject.toml`
+   （`newton>=1.6`，jax/zenoh 降为 experimental）**哪份是部署权威**，未能核实。
+3. **JSBSim 的实际安装方式**：`pyproject.toml:27` 称「Linux 从源码/conda 构建，非 pip 直装」，
+   `jsbsim_aero.py:28` 称「pip install jsbsim」，两句矛盾，未实测何者可行。
+4. **本机未安装任何依赖、未运行任何测试** → `uavsim/tests` 549 个测试文件是否全绿**未知**
+   （且 `uavsim/README.md:65` 自陈 CI runner 已注销，无外部门禁背书）。
+5. `docs/test/perf_scale.md:4` 列出的 `scoring_corr_baseline.json`、
+   `fpv_latency_client_baseline.json`、`fpv_latency_baseline.json` 未逐一打开核对内容。
+6. `milestone_audit.md:15-27` 的各里程碑完成度百分比为**该仓自评**，我方未验证。
+7. `experiments/rl_imitation_7605e88.md`（被 `README.md:60`、`milestone_audit.md:55`、
+   `ROADMAP-NEXT.md:15/332/377/409` 引用）**不存在于当前工作树与 git 索引**；是否曾入库需查 git 历史，**未查**。
+8. UE5 PIE 证据 `docs/gen_assets/ue_*.png`（README 称"四张真实截图"）未逐张查看内容。
+9. `deploy/m9_container_test.log`、`m9_fulltest.log`、`m9_venv_stress.log` 未读，
+   「2 h × 10 客户端压测 PASS」仅有自陈，未见聚合结论。
+10. `tests/test_10v10_benchmark.py` 只读到断言逻辑（`:61-70`），其实际实体规模与运行结果未测。
+11. 主仓 `fpv-development` 侧的 `third_party/fpv-sim-unreal`、`Plugins/FPVFlight`、
+    `Plugins/ThermalVision` 与 uavsim 的**既有集成度**本次未盘（不在只读范围内展开）。
+12. 所有标 `cc0-1.0 (assumed)` 的资产上游许可原文**未回溯**（台账自身也标为未决，
+    `THIRD_PARTY_NOTICES.md:59`）；`assets/drones/` 的 GPL 派生定性未决。
+13. `analytics/lake.py` 在装好 duckdb 后能否真正建表/查询（未运行）。
+14. 除 `config/personalize_tables.yaml` 外是否还散落其它难度阈值（如
+    `instructor/competitive.py`、`range_builder.py` 内嵌常量），未逐一核对。
+15. `docs/` 共 80+ 篇研究文档，本次仅按 §D 需要的 6 篇 + perf/test/trial 相关精读，
+    其余（3DGS、城市生成、GUI、资产策略等）**未盘**，可能仍有可复用结论。

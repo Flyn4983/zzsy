@@ -245,3 +245,26 @@
 
 **取证口径**：`api.github.com/repos/...` 与 `/contents/<path>`（base64 解码后逐字读），2026-12-28 当日；星数/日期均当日值。
 **已知限制**：`raw.githubusercontent.com` 本机连续超时（60 s / 90 s 各一次），故原文一律走 `/contents/` 端点取回，未影响逐字核对。
+
+## §G ㊳ `sim_env/uavsim` 自带第三方资产：**禁搬清单**（L21f §C3，逐条挂源）
+
+**资产真身在 `uavsim/client/godot/assets/`**（11 个 `LICENSE_NOTE.md` 全在此）；
+`THIRD_PARTY_NOTICES.md` 里的 `assets/…` 路径是**相对该目录**写的（按仓库根去找会**找不到**）。
+`vendor/` 共 **2.25 GB**（`fpv_reference` 355 MB + `wt_reference` 1.9 GB，登记为"仅参考、不分发"）。
+
+| 资产 | 许可（原文） | 我方动作 |
+|---|---|---|
+| `KwadSim` | **GPL-3.0** | **仅本机参考，不并入**；模型/字体/数据均不搬 |
+| `Betaflight` `pid.c`/`rc.c`/`osd.c` | **GPL-3.0** | 仅阅读；上游 rates 公式已 clean-room 独立实现，**我方同样只借公式不借码** |
+| `FPV-ONLINE` | **仓库无 license 声明** | **不搬**（授权未确认＝视同保留所有权利） |
+| `osd-fonts` 整体 | **NOASSERTION** | 不分发、不进树；**唯一例外**：`iconsets/cc0.mcm` 子集（上游明确 CC0-1.0） |
+| `FreeAssetsByKenneyNLandQuaternius` | 各子包自带许可，**逐子包未核实**（1.4 GB / 59 glTF） | **不搬**，直到逐子包取证 |
+| `assets/drones/` GodotDrone 网格 | 上游仓库整体 **GPLv3**，"派生定性未决" | **不搬**；其台账原文：『"像 CC0" 是**形态推测，不是许可链证据**』 |
+| 标 `cc0-1.0 (assumed)` 的一切条目（`terrain_satellite.png`、`mil_cc0/aviation/*`、`mil_cc0/vehicles/*` 等 32 个 glb） | **无上游许可原文** | **不搬**；"assumed" 不是许可 |
+| Kenney *Impact Sounds*、KayKit City Builder Bits、`max7456` 的 `cc0.mcm` 子集 | **CC0-1.0** | ✅ **可搬**（保留归属声明） |
+| `FPVSim` / `UnityFPVDroneSimulator` | **MIT** | ✅ 算法/输入映射参考，保留归属 |
+| `DagorEngine`(Gaijin) | **BSD-3-Clause** | ✅ 仅设计文档与组织方式参考，源码未并入 |
+
+> **元纪律（比清单更重要）**：`THIRD_PARTY_NOTICES.md` 是**他们为自己的发布**做的清点，
+> 其 §4 标题自陈「**不得据本文件视为已解决**」⇒ **它的结论不能当我方的合规结论**，
+> 搬每一件前独立取一次上游 LICENSE 原文（`api.github.com/repos/<x>/license` + base64 解码）。
