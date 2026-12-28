@@ -258,3 +258,80 @@ public/assessment 是否相交、以及"仅改 presentation 参数 ⇒ `trace`/`
 | `m1_channel` 内 `now_ms`/`now_us` 并存 | 记录层用 µs、内部相对量用 ms，正确但读码费劲 | 保留（相对量带单位后缀），在模块 docstring 里写明两套口径的边界 |
 | parquet 回读级 verify | 账本级 | 装 `pyarrow` 后补，并明确"缺依赖不降级" |
 | `input_lag.json` 字段完备性 | 写入器只保证 `applicable`/状态位 | S2 席位层落地时加钉子：须含 `samples`/`p50_ms`/`p95_ms`/`max_ms`/`tick_rate_hz`/`dt_s`/`method`（**本表是本轮新定名**，实现若另取名词须升 `spec_version`） |
+
+## 8. S0 前处理／DoE 编译器（v1.1 新增，建造泳道按此实现）
+
+> 职责边界：S0 **只产计划，不跑仿真**。跑是 S1/席位层的事。S0 的全部价值在于
+> "把没定的东西在编译期就拒掉"——运行期才发现因子格自相矛盾，浪费的是机时与被试。
+
+### 8.1 输入
+
+`doe.yaml`（一个 batch 一份）：
+
+```yaml
+doe_version: "1"
+batch_id: BA001              # B<组别字母><序号>（§1）
+batch_class: main            # main | health_check(体检) | mutation(变异) | pilot
+timing_contract: TC_ASYNC    # 逐 batch 声明；TC_LOCKSTEP 只许 N≤4
+strength_per_batch: 3        # ㉔: 一档 = 一个 batch（多档必须拆多个 batch_id）
+reps_per_cell: 30
+scenario_sample_seed: 77001  # 与 reps_per_cell 分开(§20.6)
+rep_variance_source: rng_streams_and_scenario
+measurement_set: [display_120hz, optical_trigger, sync_check_daily]   # 本批真的有的测量件
+factors:                     # 因子表（全因子笛卡尔积）
+  - {param: m1_channel.video_loss_rate, levels: [0.0, 0.2, 0.4]}
+  - {param: m3_station.n_seats,         levels: [1, 4]}
+budget:                      # 对账用（缺项 ⇒ 该维度不校，但 summary 里标 unknown）
+  disk_quota_gb: 400
+  entity_count: 20
+  trace_sample_hz: 10
+  run_duration_s: 300
+  trace_bytes_per_record: 286   # 实测值；填了就算预计体积
+```
+
+### 8.2 产物（`plans/`，全部**无墙钟**、可反推）
+
+| 文件 | 内容 |
+|---|---|
+| `plans/<batch_id>.plan.jsonl` | 每行一个 run 计划：`run_id batch_id cell_id rep run_index cell{} pinned_by_doe{} non_conclusive_factor[] seed_ctx{}` |
+| `plans/<batch_id>.summary.json` | `doe_hash plan_hash 格数 试次数 因子表 钉住参数数 预计字节 拒项列表` |
+
+- `cell_id` = 对 `sorted(cell.items())` 的 canonical JSON 取 sha256[:8]（与 §1 一致，**含钉住参数**，
+  否则两个"钉法不同"的格会撞同一个 id）。
+- `run_index`：本 batch 内顺序分配（0 起），`seed_ctx = {"master_seed": M, "run_index": run_index}`
+  ——**保持 telemetry/m1 现有形状不变**（不新增字段，避免第二波改造已收口模块）；
+  `run_index ↔ (cell_id, rep)` 的反查靠 plan 文件本身，故 plan 文件必须入库并出哈希。
+
+### 8.3 编译期必须拒掉的（每条一个规则号 + 一条钉子测试）
+
+| 规则号 | 拒什么 | 为什么 |
+|---|---|---|
+| `R-DOE-01` | 因子参数不在 registry | 判据 3：先登记再上代码 |
+| `R-DOE-02` | 因子参数 `assessment_only: true` | 判据/真值/种子不得当因子（A3 隔离） |
+| `R-DOE-03` | level 越界 / 枚举外 | fail-fast，不 clamp |
+| `R-DOE-04` | `tick_rate_hz` 与 `dt_s` **只列其一**为因子 | 二者是同一事实（R-TIME-02），单改一个 ⇒ 每个格都自相矛盾；须成对列出或都不列 |
+| `R-DOE-05` | 一个 batch 内 `strength_per_batch` 取多值 | 一档=一 batch，混档 ⇒ 强度与批次混淆 |
+| `R-DOE-06` | 判据参数 `requires_measured_by[]` 有项不在 `measurement_set` | §22 双闸：缺测量件仍留判据 ⇒ 不许启动（`AssemblyError(R-MEAS-01)` 同源） |
+| `R-DOE-07` | 预计字节 > `budget.disk_quota_gb` | 跑到一半爆盘的 run 等于没跑（§18.5） |
+| `R-DOE-08` | `batch_class ∈ {health_check, mutation}` 却 `reps_per_cell` 大于该档上限，或反之 main 批 `reps_per_cell` < 统计功效所需 | 体检/变异批**不进结论**，混体量会把"不进结论"洗成"进结论" |
+| `R-DOE-09` | `run_id` 在本 batch 内重复 | 同 `cell_id` 同 `rep` 出现两次 = 计划本身有重复格 |
+
+- **钉住纪律**：凡**未列入 `factors[]`** 的参数，一律钉 registry `default` 并在 plan 行里写
+  `pinned_by_doe: {参数: 值}`。理由：DoE 之外的一切必须固定，否则"格间差"不可归因；
+  钉住的清单要随结论一起交（审稿人第一个问题就是"其他条件是什么"）。
+- `enters_manifest: false` 的参数**可以**当因子（比如 `trace_sample_hz`、`max_parallel_runs`），
+  但 plan 行里须标 `non_conclusive_factor: [...]` ⇒ 它**进不了结论**，只影响吞吐/成本。
+
+### 8.4 哈希与版本
+
+- `doe_hash` = `sha256(doe.yaml 原文字节)`；`plan_hash` = `sha256(plan.jsonl 原文字节)`。
+- 这两个值后续要进 `manifest.json`（新增 `doe_hash`/`plan_hash` 两字段）——属接口变更，
+  由收口方统一把 `spec_version` 升到 **1.1.0**（泳道**不要**自己改 `testbed/x/`）。
+
+### 8.5 验收（本泳道只跑这些）
+
+`tests/test_s0_doe*.py` 全绿；`python3 -m testbed.s0 --doe docs/research/doe/BA001.doe.yaml --out plans/`
+可跑；`tools/check_testbed.sh` 增第 ⑦ 步打印：格数 / 试次数 / 钉住参数数 / 预计字节 / 拒项数。
+**写域限制**：只许新建 `testbed/s0/**`、`tests/test_s0_doe*.py`、`docs/research/doe/*.doe.yaml`
+与 `plans/**`，另可改 `tools/check_testbed.sh`（加 ⑦ 步）；**不得改 `testbed/x/`、`testbed/telemetry/`、
+`testbed/modules/`、注册表 YAML 与既有测试**——发现契约缺口写进报告，由收口方改。
