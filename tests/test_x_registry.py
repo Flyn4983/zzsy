@@ -7,6 +7,7 @@ assessment 隔离、(待核) 判据链隔离、--split 不相交、export_pendin
 
 from __future__ import annotations
 
+import filecmp
 from pathlib import Path
 
 import pytest
@@ -346,3 +347,61 @@ def test_source_alias_and_derived_are_classified():
     assert ep["counts"]["untagged"] == 0          # v0.4.0 已清零
     keys_derived = {r["key"] for r in ep["derived"]}
     assert "sys.clock.dt_s" in keys_derived       # 由 tick_rate_hz 推导
+
+
+# ---------------------------------------------------------------------------
+# 派生文件防腐（㉗ 新增）：仓内的 public/assessment 必须与"当前 v0 重新拆分"逐字节一致
+# ---------------------------------------------------------------------------
+# 为什么这条必须存在：`test_split_disjoint_and_subset` 只把**临时目录里**的两半比不相交，
+# 从来不回头看仓内那两个被真实加载的文件。于是有一条静默通道：往 v0.yaml 加一个参数、
+# 忘了重跑 `--split` ⇒ 被测侧(public)与裁判侧(assessment)加载的还是旧派生文件，
+# 而 CI 全绿。这与 m3 收口时抓到的"注册表新增旋钮可静默逃逸"是同一类缺陷，
+# 且这里更糟——漏的是**隔离面**（assessment 侧漏件 ⇒ 判据参数滞留在被测侧旧文件里）。
+
+PARAMS_DIR = REPO / "docs/research/params"
+# split() 返回的键是 public/assessment，而仓内文件名另有一套 ⇒ 显式配对，别靠猜
+SPLIT_FILES = {"public": "module_registry.public.yaml",
+               "assessment": "module_registry.assessment.yaml"}
+
+
+def _split_drift(*, out_dir: Path, v0_path: Path = V0,
+                 checked_dir: Path = PARAMS_DIR) -> list:
+    """重新拆分 v0，返回"与仓内派生文件不一致"的文件名列表（空=没漂移）。"""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    info = split(v0_path, out_dir)
+    bad = []
+    for key, fname in SPLIT_FILES.items():
+        regen, checked = Path(info[key]), checked_dir / fname
+        if not regen.is_file() or not filecmp.cmp(regen, checked, shallow=False):
+            bad.append(fname)
+    return bad
+
+
+def test_checked_in_split_files_match_v0(tmp_path):
+    """仓内 public/assessment 必须等于"当前 v0 的拆分结果"，逐字节。"""
+    drift = _split_drift(out_dir=tmp_path / "regen")
+    assert not drift, (
+        f"派生文件已落后于 v0.yaml: {drift}。改过注册表就要重跑 "
+        "`python3 -c \"from testbed.x.registry import split; "
+        "split('docs/research/params/module_registry_v0.yaml', "
+        "'docs/research/params')\"` 并把重跑后的字节一起提交"
+    )
+
+
+@pytest.mark.parametrize("seg,expect", [("m1_channel", "module_registry.public.yaml"),
+                                        ("m4_adjudicator", "module_registry.assessment.yaml")])
+def test_split_drift_is_caught(tmp_path, seg, expect):
+    """反向对照：往 v0 副本**塞一个新参数**（公开侧一次、裁判侧一次）⇒ 必须抓到对应文件漂移。
+
+    没有这两条，`_split_drift` 里取错目录/比错文件会表现为"两边都一样"，正向用例假绿。
+    """
+    d = yaml.safe_load(V0.read_text(encoding="utf-8"))
+    module = next(m for m in d["modules"] if m["id"] == seg)
+    probe = dict(module["params"][0])          # 复制一个真条目 ⇒ 字段必然合法
+    probe["id"] = "zz_drift_knob"
+    module["params"].append(probe)
+    mut = tmp_path / "v0_mut.yaml"
+    mut.write_text(yaml.safe_dump(d, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+    drift = _split_drift(out_dir=tmp_path / "regen", v0_path=mut)
+    assert expect in drift, f"{seg} 新增参数未被抓到（{drift}）——隔离面漂移检查失效"
