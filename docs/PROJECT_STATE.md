@@ -1360,3 +1360,49 @@ L21d UE 生态（**确定性/位级重放真实可用性**、UE EULA 科研交�
   （游戏 vs 试验权威锚：Perla/SACSIS/MIL-STD-3022A/DoDI 5000.61/NATO M&S Credibility/Goodhart/Campbell/
   AlphaStar 自陈局限/评估协议作为贡献）；连同 ㊼ 的 L21a–L21d 共 **六条线在跑**。
 代码零改动；`/home/shy/桌面/sim_env/` **未做任何修改**（只读）。
+
+---
+
+# ㊾ uavsim 只读参考副本落地（源仓禁改 ⇒ 单向搬运 + 出处入仓）（2026-12-28）
+
+用户指令：**"不要在 `/home/shy/桌面/sim_env/` 目录下修改，可以拷贝需要的文件到本项目目录下"**。
+落地方式不是"手动复制一堆文件"，而是**可重跑、可校验、有出处的搬运机制**：
+
+**新增 `tools/import_uavsim_ref.sh`**（白名单显式、**对源仓只 `cp` 出、从不写 SRC**）：
+- `bash tools/import_uavsim_ref.sh` ⇒ 28 个文件 396 KB → `third_party/uavsim_ref/`，生成 `MANIFEST.md`
+  （**来源提交号 `d0544b6c`、来源未提交改动数 410、搬运时间、逐文件 sha256**）；
+- `--verify` ⇒ 逐文件比对 sha256，**drift=0**；指纹源在副本目录缺失时自动退回入仓那份；
+- **实证源仓零写入**：搬运前后 `sim_env` 未提交改动文件数均为 **410**（未增未减）。
+
+**关键一处纠偏（否则审计链断）**：`.gitignore:17` 已有 `third_party/**/`（既有约定"第三方/跨仓副本不入库"，
+仅 `!third_party/README.md`）⇒ 副本与 `MANIFEST.md` **都不会进 git**。故脚本改为**双写**：
+副本留在 `third_party/uavsim_ref/`（本机），**出处另存 `docs/research/REF_UAVSIM_MANIFEST.md`（入仓）**。
+⇒ "副本在本地、出处在 git"，两全：**不把另一个仓的代码复制进 git 制造第二个真相源**（架构 R8 的漂移风险），
+又让任何引用它的论据都可回溯到提交号 + 哈希 + 时间。
+
+**搬了什么（28 项，按用途分组，见 `third_party/uavsim_ref/README.md`）**：
+①**契约** `schema/{world_state,events,commands,entity_types,frame_degradation,blueprint}.py`
+（实测**只依赖 `dataclasses`/`typing`** ⇒ 可独立读懂，是双运行时契约唯一真源的候选底）；
+②**退化对照组** `simcore/link_degradation.py`（**标注为反例**：注入画面层、违反 I2）+ `schema/frame_degradation.py`（正例：进契约、`macroblock_mask` 逐位一致）；
+③**输入** `devices/{dal,rc}.py`（`ControlMapper` 杆量→语义动作纯函数；`rc.py` 走 MAVLink `MANUAL_CONTROL`，**非 CRSF 直连**）；
+④**重放** `comms/{replay,replay_grid}.py`（判它是"记录-重放"还是"固定种子"，据此定对外承诺口径）；
+⑤**FDM** `simcore/adapters/{jsbsim_aero,multirotor_fdm}.py`（642/958 行，JSBSim 进程桥形态 + 与 `QuadSim.h` 对照）；
+⑥**写实既往**（`WT_FPV_alignment_audit`、`REALISM_BENCHMARK_ANALYSIS`、`VISUAL_FIDELITY_GAP_ANALYSIS`、
+`fpv_kamikaze_design_learnings`）＝回答"与写实游戏的区别"的答辩素材；
+⑦**合规** `THIRD_PARTY_NOTICES.md` + `docs/legal/LICENSES.md`；⑧**试验属性** `docs/trial/README.md`（真人试点双盲流程）；
+⑨**决策记录** ADR 0001/0005/**0007(generic proving ground)**/0008/**0011(双轨集成边界)**/0012。
+**有意排除**：`vendor/**`（`FPV-ONLINE` 无许可证、`KwadSim` GPL-3.0、`Betaflight` GPL-3.0 ⇒ 仅可借鉴）、
+`schema/specs/**`(208 KB 暂无用途)、`client/**`、`assets/`、`content/`。
+
+**顺带摘到一条会影响架构的许可事实**（取自其 `docs/legal/LICENSES.md`，2026-09-10 该仓自陈核实，**我方仍需自复核**）：
+**JSBSim = LGPL-2.1，其自注"须动态链接，注意合规"** ⇒ 与 `QuadSim.h`(MIT) 不同级，
+**只能进程隔离或动态链接，不得把源码摘进 UE 静态模块**（㊽ 11.5 的"进程桥"选择因此被许可层面二次确认）；
+Newton/Warp 登记为 Apache-2.0；PX4/MAVSDK BSD-3-Clause（M3 真遥控器路径可用）。
+已写入 `docs/REUSED_OPEN_SOURCE.md` **新增 §E**（性质＝**自有资产跨仓搬运**，与 A/B/C 开源件复用口径不同：
+搬运不需授权，但**移植仍须登记**），并立三条移植纪律：**不双头开发**（永不反向同步回 `sim_env/`）、
+**搬逻辑不搬契约**（`schema/` 字段须由本仓 CI 断言一致，禁"复制后各自演化"）、**反例要标注**（退化注入方式不得沿用）。
+
+**调研线纠偏**：㊼/㊽ 派出的六条线（L21a–L21f）全部 `ECONNREFUSED` 阵亡，但**实测网络是通的**
+（`api.github.com` 与 `pypi.org` 均 200）⇒ 判定为**瞬时故障**，六条线**已全部重派**
+（L21f 明确标注**纯本地不联网**；L21a 增补 JSBSim 专节：LICENSE 全文/多旋翼建模程度/Python 绑定/替代 FDM）。
+代码零改动。

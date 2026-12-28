@@ -187,3 +187,31 @@
 - **ZapSplat**：需署名 + 仅 MP3，劣于 CC0/Pixabay，基本绕开。
 - **署名需求仅**：CC-BY-4.0 的 renat3846 无人机模型（其余 top 件均免署名）。
 - **Fab/Epic 件**：记 `listing URL + 领取日期 + 许可弹窗截图`（Fab 许可字段 JS-only，须编辑器内核对）；UE-only 件（City Sample/Downtown West）不可导出他引擎；Fab Standard 按营收分 Personal/Professional，发布时复核。
+
+---
+
+## E. 自有资产跨仓搬运（`sim_env/uavsim` → `third_party/uavsim_ref/`，2026-12-27 首搬）
+
+**性质先说清**：`sim_env/uavsim` 是**用户自有资产**，不是第三方开源件，故本节登记的是"**跨仓搬运**"，
+与 A/B/C 三节的"开源件复用"合规口径不同——**搬运不需授权，但移植仍要登记**（写清源文件、搬了什么、改了什么）。
+
+| 项 | 值 |
+| --- | --- |
+| 搬运脚本 | `tools/import_uavsim_ref.sh`（可重跑；`--verify` 检漂移；**对源仓只读**） |
+| 目标目录 | `third_party/uavsim_ref/`（**只读参考，不在此开发**；用途分组见其 `README.md`） |
+| 指纹 | `third_party/uavsim_ref/MANIFEST.md`（来源提交号 + 逐文件 sha256 + 搬运时间） |
+| 首搬结果 | 28 个文件 / 396 KB；源仓搬运前后未提交改动数均为 410 ⇒ **源仓零写入**；`--verify` drift=0 |
+| 有意排除 | `vendor/**`（`FPV-ONLINE` 无许可证、`KwadSim` GPL-3.0、`Betaflight` GPL-3.0 ⇒ 仅可借鉴）、`schema/specs/**`、`client/**`、`assets/`、`content/` |
+
+**从 uavsim 上游许可表（其 `docs/legal/LICENSES.md` 副本）摘出的、会影响我们的几条**（**均为该仓 2026-09-10 自陈核实值，我方需自行复核一次**）：
+
+| 组件 | 它登记的 SPDX | 对本项目的含义 |
+| --- | --- | --- |
+| `JSBSim-Team/jsbsim` | **LGPL-2.1**（自注"**须动态链接，注意合规**"） | 与 §A 的 `QuadSim.h`(MIT) 不同级 ⇒ **只能进程隔离或动态链接**，不得把源码摘进 UE 静态模块（架构 11.5 已按此定） |
+| `NVIDIA/warp`、`newton-physics/newton` | Apache-2.0 | 宽松；若 A/B 组内核跑在 Newton/Warp 上，交付可含（须保留 NOTICE 与许可副本） |
+| `PX4/PX4-Autopilot`、`mavlink/MAVSDK` | BSD-3-Clause | 真遥控器/飞控接入路径可用（M3） |
+| `Evols/DroneSimulator`、`Filmimic`、Betaflight/iNav | GPL | 沿用 D 段红线：只读架构，不链接不拷贝 |
+
+**移植纪律（三句）**：①**不双头开发**——`uavsim_ref/` 永不作为被改对象，也不反向同步回 `sim_env/`；
+②**搬逻辑不搬契约**——`schema/` 字段若要用，须由本仓 CI 断言与源保持一致（架构 R8），禁止"复制后各自演化"；
+③**反例要标注**——`simcore/link_degradation.py` 属"画面层退化"（违反 I2），任何移植都不得沿用其注入方式。
