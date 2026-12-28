@@ -1697,3 +1697,51 @@ registry **v0.3.0 / 52 参数**，`REUSED_OPEN_SOURCE.md` **§A–§G**。
 `tick_rate_hz` 基线 60→120、`display_hz`/`optical_trigger`/`sync_check_daily`/`blinding`/`catch_trial_rate`/
 `gaze_calibration_max_deg`/`preregistration_ref`/`rf_reference_link`/`annotation_double`），
 并把这些新事件名并入 §15 事件集合（`FramePresent`/`OpticalTrigger`/`SyncCheckDaily`/`BlindingBroken`/`GazeCalibrationFail`）。
+
+---
+
+# ㉕ SPEC v1 落地轮（2026-12-28，代码+契约；registry v0.4.0 代码侧放行）
+
+## 一、`TESTBED_TOOL_BUILD_SPEC.md` 升 **v1**（`spec_version = 1.0.0`），新增 §7 裁决记录
+
+§7 是**唯一有效接口口径**；§1–§6 原文保留只为让旧 run 仍可被解释（迁移纪律：旧 run 必须能被新代码解释）。
+每条给"裁决 / 落地位置 / 证据"，答辩不接受"代码就是这么写的"：
+
+- `R-TIME-01` trace/events 时间字段 = **`sim_time_us`（int64 微秒）**，浮点秒禁入记录；位级判等以 `tick`(int) 为准；`sim_time_s` 只在报表层。
+  理由不是洁癖：float 秒在 jsonl / parquet / 上游 numpy 三处末位舍入不同 ⇒ "位级一致"会在最后一位崩，而这种崩法最容易被当噪声手工放过。
+- `R-TIME-02` `dt_s` 须 = `1/tick_rate_hz`，不一致 ⇒ `AssemblyError`（不取任一、不折算、不 clamp）。二者是同一事实的两种写法；`u_tick`、LOS 最小驻留、停摆阈值全都引用它。
+- `R-TIME-03` 控制链时延独立建模 + 停摆阈值 `max(2·dt_ms, ctrl_latency_ms + dt_ms)`（取**声明值**，保证清单可反推）+ 代价写进报表口径 `ctrl_stall_min_detectable_ms`。
+- `R-HSH-02` `kind: presentation` **不进** `params_hash`；manifest 另带 `presentation{}` + `presentation_hash`；**反向控制**：非 presentation 改动必须改哈希。
+  理由：presentation 按定义不得影响判据量（§14.2），进哈希 ⇒ 操作员调画质就把同一因子格分裂成两个 config，事后合并就是**事后选择**。实证在 T-B2（逐字节），不在哈希层。
+- `R-FLD-04` 必填收敛为 9 项，`note`/`hot_reload` 降为**可选**——原要求逼着用编造的 note 喂校验器，比缺字段更坏；`assessment_only`/`sensitivity` 按 `registry_version` 分级设闸（`REQUIRED_FROM_V040` 只对 ≥0.4.0 生效）。`sensitivity: none` = **不进结论链**，不是"不重要"。
+- `R-SRC-01` `(自)/(锚)/(待核)/(derived)`；`[锚]` 作别名读入即归一；自由文本 source 清零、原文移入 `note`；导出四桶，**`untagged` 必须为 0**（当前 = 0）。
+- §7.7–§7.12：`seq` 每流独立从 0 / 事件名统一 **PascalCase**（`snake_case` 仅读入兼容）/ `disk_quota_gb` 预检 = `free ≥ quota` / `checksums.json` 不含自身 / **parquet 的 verify 是"账本级"不是"回读级"**（申报里不得说成逐条回读）/ `world_view` 必需键 `gcs_position_m`+`rx_position_m`（缺 ⇒ `R-M1-15`，模块**不备缺省坐标**）/ `intended_delta_ms` 归 `rule_table` 不进注册表。
+- §7.12 **待裁决（v1.1）不藏**：`clock_dev_ms` 是记录里最后一个浮点时间量（建议改 `clock_dev_us`(int)）；m1 内 `now_ms`/`now_us` 并存；parquet 回读级校验；`input_lag.json` 字段名清单。
+
+## 二、修掉的**两处实质缺陷**（是发现，不是重构）
+
+1. **空旋钮**：`m1_channel` 把 ctrl 包投递时延写成图传链的 `video_latency_ms`，而注册表里 `ctrl_latency_ms`（`enters_manifest: true`、`sensitivity: high`）**没有任何代码读取** ⇒ 改了 `config_hash` 不改 trace；DoE 给它三个水平会跑出**同一份数据**，事后统计把它写成"无效应因子"。这比缺参数坏：缺参数会报错，空旋钮会出数据。
+   顺带立**全仓通用规矩**：`enters_manifest: true` 的参数装配后无消费者 ⇒ 空旋钮；唯一豁免是模块 `DECLARED_NOT_CONSUMED` 白名单，且每项须写明"为什么它经注入接口而非标量读取"（现有唯一条目：`p_los`，经 LOS oracle/离线表注入）。
+2. **提频即假停摆**：旧 ctrl 停摆阈值 `2×dt` 配的是借来的 120 ms 时延。§22 把 tick 基线定到 120 Hz 后 `u_tick = 2.41 ms`、阈值变 16.7 ms < 120 ms ⇒ 每局从第二个包起**永久 degraded**。R-TIME-03 消除并钉了回归（120 Hz 干净链路 3000 步 0 条 ctrl 事件）。
+
+## 三、registry v0.4.0 代码侧全放行
+
+`SUPPORTED_REGISTRY_VERSIONS` 放行 0.4.0；`ALWAYS_REQUIRED_FIELDS` + `REQUIRED_FROM_V040` 分级；`OPTIONAL_FIELDS`/`SPEC_FIELDS` 补 `requires_measured_by`；`SENSITIVITIES` 加 `none`；`SOURCE_ENUM` 加 `(derived)` + `SOURCE_ALIASES`；`R-SENS-01`；严格档 `R-VAL-01` 按类型放行（bool 值域即类型；`str/struct` 无 `range/values` 时须 `note`/`verify` 说明形态，缺说明同样拒；`item_values` 计为合法值域）；`export_pending` 增 `anchored`/`derived` 桶；`SPEC_DEVIATIONS` D1–D4 逐条改判但**台账不删**（防复发）。
+
+**现在严格档能加载自己的数据**：`Registry.load(..., validate_strict=True)` 通过；`--split` = **public 60 / assessment 6 / 交集 0**，重跑字节稳定。
+
+## 四、数据与文档同步（改文不编数）
+
+- `ARCH §15.1` 统一字段名 `sim_time → sim_time_us`（附理由）；`§22.2` E1 行同步。
+- `ARCH §18.5` 存储预算按**实测 286 B/条**重算（`TRACE_RECORD_BYTES`，改名净 +1 B）：200 实体 × 10 Hz × 300 s = 60 万条 ⇒ **≈172 MB/run 未压缩**、套 0.5 压缩 ⇒ **≈86 MB/run**、A 组 2000 局 ⇒ **≈170–345 GB**（未含体检/变异批）。并写死两句一起说：**120 Hz 内核 ≠ 120 Hz trace**（按 `trace_sample_hz` 落盘，提频只把 `u_tick` 从 28.9 ms 压到 2.41 ms，**体积不乘 12**）；parquet 实际压缩比与"信息层记录∪telemetry 封套"大小两项**明确标未实测**，T1 期用真 run 的 `checksums.json` 替换。
+
+## 五、`SPEC §8` S0 前处理／DoE 编译器接口（下一步造的东西）
+
+S0 **只产计划不跑仿真**，全部价值在"编译期把没定的东西拒掉"。9 条编译期拒绝规则，每条都要有钉子测试：`R-DOE-01` 因子不在 registry；`02` 因子是 `assessment_only`（判据/真值/种子不得当因子）；`03` level 越界不 clamp；`04` `tick_rate_hz` 与 `dt_s` 只列其一（同一事实，单改必自相矛盾）；`05` 一批内 `strength_per_batch` 多值（一档=一批次）；`06` 判据 `requires_measured_by[]` 缺测量件（与 `R-MEAS-01` 同源，缺件即不许启动）；`07` 预计字节 > `disk_quota_gb`（跑到一半爆盘等于没跑）；`08` 体检/变异批混体量（会把"不进结论"洗成"进结论"）；`09` 批内 `run_id` 重复。
+**钉住纪律**：未列入 `factors[]` 的参数一律钉 `default` 并在 plan 行写 `pinned_by_doe`，清单随结论交——审稿人第一个问题就是"其他条件是什么"。`enters_manifest: false` 的参数可当因子但须标 `non_conclusive_factor`（只影响吞吐/成本，进不了结论）。
+
+## 六、一次**误报警**的核实过程（记下来防复发）
+
+本轮我怀疑"未跟踪文件被删"（`docs/research/CHANGELOG.md`、`docs/research/BUILD_LOG.md`），因为按记忆它们在且我写过。核查链条与结论：
+① `find` 全仓 → 两文件在任何路径都不存在；② `git log --all -- "*CHANGELOG*"` → **git 从未跟踪过**（无历史、无悬空 blob）；③ OpenCode 快照影子库（3 个）扫全对象 → 只有 `PROJECT_STATE.md`/`ARCH` 的历史版本，无该文件；④ 会话库 `session_part` 94 条相关记录里，**没有任何一条**是"本会话之前"针对该路径的读或写命令 ⇒ 该路径在本会话开始时就已不存在，"记得写过"属上下文误记（真正的活文档一直是 **`docs/PROJECT_STATE.md`**，本节即是；`docs/REUSED_OPEN_SOURCE.md` 也在 `docs/` 而非 `docs/research/`）。
+**教训两条**：(1) 否定句也要按纪律自己开文件看，我这次是先怀疑、后核查，正确顺序应是先核查再开口；(2) 审计记录只许写进**被跟踪**的文件——顺带把老问题再摆一次：**本仓 0 个远端**，181 个提交 + 全部申报材料只有一台机器。
