@@ -103,6 +103,8 @@ def p1_import_chain(report: dict) -> None:
         "uavsim.ground.backend",
         "uavsim.terrain.generators",
         "uavsim.simcore.adapters.newton_rigid",   # 顶层不 import warp → 应成功
+        "uavsim.batch.runner",
+        "uavsim.batch.ai_opponent",
         "uavsim.tests.bench_10v10",
     ]
     chain = []
@@ -175,18 +177,27 @@ def p3_director_scenario(report: dict, steps: int) -> None:
 
 
 def p4_batch_scan(report: dict, batches: list[int], target_wall: float) -> None:
-    """对齐上游 bench_throughput._make_batched_sim 口径（复制布局 + step_batch），纯 CPU。"""
+    """对齐上游 bench_throughput._make_batched_sim 口径（复制布局 + step_batch），纯 CPU。
+
+    上游真实后端 NewtonRigid 的 advance() 在函数体 import warp（运行期，非 import 期），
+    本机不装 warp → 先把该阴性结果记录在案，再跑两个上游自带的 CPU 回落后端：
+      A) physics=_NullPhysics（uavsim/batch/runner.py，上游批量 no-op 后端）
+      B) physics=KinematicGroundMover（uavsim/batch/ai_opponent.py，纯 numpy，
+         运动学与 NewtonRigid._apply_drive 对齐）—— 即 L21f A-3/B-M7②"2000 局正解"路径。
+    """
     import numpy as np
     from uavsim.director.scenario_schema import Scenario
     from uavsim.schema.world_state import WorldState
     from uavsim.simcore.scenario_world_builder import ScenarioWorldBuilder
     from uavsim.simcore.simulator import Simulator
+    from uavsim.batch.runner import _NullPhysics
+    from uavsim.batch.ai_opponent import KinematicGroundMover
 
     scn = Scenario.from_yaml(str(REF / "uavsim/director/examples/ambush.yaml"))
     ref_sim, _, w0 = ScenarioWorldBuilder(scn, seed=0).build()
     n = int(w0.n_entities)
 
-    def make_batched(batch: int):
+    def make_batched(batch: int, physics):
         world = WorldState.zeros(batch, n)
         world.entity_type[:] = np.asarray(w0.entity_type).astype(np.int32)
         pos0 = np.asarray(w0.position[0], dtype=np.float32)
@@ -197,50 +208,62 @@ def p4_batch_scan(report: dict, batches: list[int], target_wall: float) -> None:
         sim = Simulator(
             world,
             ref_sim.fdm,
-            ref_sim.physics,
+            physics,
             ref_sim.damage_models,
             env=ref_sim.env,
             ew=ref_sim.ew,
         )
         return sim
 
-    per_batch = []
-    for batch in batches:
-        try:
-            sim = make_batched(batch)
-            sim.step_batch(DT_BENCH, batch, 5)          # 预热（对齐上游）
-            t0 = time.perf_counter()
-            sim.step_batch(DT_BENCH, batch, 10)         # 估速（对齐上游）
-            per_step = (time.perf_counter() - t0) / 10.0
-            n_steps = max(15, int(target_wall / per_step)) if per_step > 1e-9 else 15
-            t0 = time.perf_counter()
-            sim.step_batch(DT_BENCH, batch, n_steps)
-            wall = time.perf_counter() - t0
-            rec = {
-                "batch": batch,
-                "n_steps": n_steps,
-                "wall_s": round(wall, 4),
-                "env_steps_total": batch * n_steps,
-                "steps_per_s": round(batch * n_steps / wall, 2),
-                "tick_ms": round(wall / n_steps * 1e3, 4),
-            }
-        except Exception as e:  # noqa: BLE001
-            rec = {"batch": batch, "error": f"{type(e).__name__}: {e}"}
-        per_batch.append(rec)
-        line = f"  batch={batch:>5}"
-        if "error" in rec:
-            line += f"  ERROR {rec['error'][:80]}"
-        else:
-            line += f"  steps={rec['n_steps']:>6}  {rec['steps_per_s']:>12,.2f} env-steps/s  tick={rec['tick_ms']:.2f} ms"
-        print(line)
-    peak = max((r.get("steps_per_s", 0.0) for r in per_batch), default=0.0)
+    def scan(physics_label: str, make_physics):
+        per_batch = []
+        for batch in batches:
+            try:
+                sim = make_batched(batch, make_physics())
+                sim.step_batch(DT_BENCH, batch, 5)          # 预热（对齐上游）
+                t0 = time.perf_counter()
+                sim.step_batch(DT_BENCH, batch, 10)         # 估速（对齐上游）
+                per_step = (time.perf_counter() - t0) / 10.0
+                n_steps = max(15, int(target_wall / per_step)) if per_step > 1e-9 else 15
+                t0 = time.perf_counter()
+                sim.step_batch(DT_BENCH, batch, n_steps)
+                wall = time.perf_counter() - t0
+                rec = {
+                    "batch": batch,
+                    "n_steps": n_steps,
+                    "wall_s": round(wall, 4),
+                    "env_steps_total": batch * n_steps,
+                    "steps_per_s": round(batch * n_steps / wall, 2),
+                    "tick_ms": round(wall / n_steps * 1e3, 4),
+                }
+            except Exception as e:  # noqa: BLE001
+                rec = {"batch": batch, "error": f"{type(e).__name__}: {e}"}
+            per_batch.append(rec)
+            line = f"  [{physics_label}] batch={batch:>5}"
+            if "error" in rec:
+                line += f"  ERROR {rec['error'][:70]}"
+            else:
+                line += f"  steps={rec['n_steps']:>6}  {rec['steps_per_s']:>12,.2f} env-steps/s  tick={rec['tick_ms']:.2f} ms"
+            print(line)
+        peak = max((r.get("steps_per_s", 0.0) for r in per_batch), default=0.0)
+        return {"per_batch": per_batch, "peak_steps_per_s": round(peak, 2)}
+
+    # 阴性对照：上游默认后端（NewtonRigid, GPU warp）
+    neg = scan("真实后端", lambda: ref_sim.physics)
+    report["P4_upstream_physics_negative"] = {
+        "backend": type(ref_sim.physics).__name__,
+        "result": neg,
+        "note": "NewtonRigid.advance 运行期 import warp → 本机(未装 warp)预期失败, 此为阴性证据非 bug",
+    }
+    a = scan("A:NullPhysics", lambda: _NullPhysics())
+    b = scan("B:KinGround   ", lambda: KinematicGroundMover())
     report["P4_batch_scan"] = {
-        "method_note": "对齐上游 bench_throughput 主路径: ambush.yaml(2 实体)/dt=0.1/复制布局/step_batch; 但本方 CPU 后端(见 P3.backends), 上游为 RTX A6000+Newton/GPU 毁伤",
+        "method_note": "对齐上游 bench_throughput 主路径: ambush.yaml/dt=0.1/复制布局/step_batch/steps_per_s=batch*n_steps/wall; 物理后端为 CPU 回落(上游为 Newton+warp GPU solve, 占其 tick 97.87%)",
         "n_entities": n,
         "dt_s": DT_BENCH,
         "target_wall_s": target_wall,
-        "per_batch": per_batch,
-        "peak_steps_per_s": round(peak, 2),
+        "A_null_physics": a,
+        "B_kinematic_ground_mover": b,
     }
 
 
@@ -274,6 +297,83 @@ def p6_bitwise(report: dict) -> None:
     print(f"  同 seed 两次 build+5 步: position array_equal={pos_eq} health array_equal={hp_eq}")
 
 
+def p7_batchrunner(report: dict, target_wall: float, skip_scan: bool) -> None:
+    """A 组口径直测: 上游 BatchRunner(M7 批量封装) @ batch=2048 × 20 实体。
+
+    - 位级一致加长版: 同 seed 10v10 director 路径各 300 步, np.array_equal（上游门禁是 5 步）。
+    - BatchRunner 静态毁伤扫描模式（其文档自带用法: FDM/Physics 为上游 no-op 件, 只跑毁伤链）,
+      2048 并行 × 20 实体（实体数 = 10v10, 上游 perf_scale 口径只有 2 实体）。
+    """
+    import numpy as np
+    from uavsim.batch.runner import BatchRunner
+    from uavsim.schema.entity_types import AIRCRAFT, GROUND_VEHICLE
+    from uavsim.simcore.scenario_world_builder import ScenarioWorldBuilder
+    from uavsim.tests.bench_10v10 import build_10v10_scenario, N_ENTITIES, N_UAV
+
+    # (a) 位级加长: 300 步
+    outcomes = []
+    for _ in range(2):
+        _sim, director, w = ScenarioWorldBuilder(build_10v10_scenario(seed=7), seed=7).build()
+        for _ in range(300):
+            director.step(w, dt=DT_DIRECTOR)
+        outcomes.append((w.position.copy(), w.health.copy()))
+    eq300 = bool(np.array_equal(outcomes[0][0], outcomes[1][0]) and np.array_equal(outcomes[0][1], outcomes[1][1]))
+    report["P7a_bitwise_300steps_10v10"] = {"array_equal_pos_health": eq300}
+    print(f"  10v10 同 seed 300 步: array_equal(pos,health)={eq300}")
+
+    if skip_scan:
+        report["P7b_batchrunner_2048x20"] = {"skipped": True}
+        return
+    # (b) BatchRunner 2048×20 静态毁伤扫描
+    B, N = 2048, N_ENTITIES
+    pos = np.zeros((B, N, 3), dtype=np.float32)
+    rng = np.random.default_rng(0)
+    # 红方地面载具排成一列掠过爆心(2..50 m, 上游 layout_range 同款口径, 让毁伤链真算);
+    # 蓝方 UAV 一列在 y=-150 高空(毁伤链每步同样做距离结算, 计 20 实体成本)。
+    ring_x = np.linspace(2.0, 50.0, B, dtype=np.float32)
+    for b in range(B):
+        j = rng.normal(0.0, 10.0, size=(N, 2)).astype(np.float32)
+        for i in range(N_UAV):
+            pos[b, i, 0] = -450.0 + i * 100.0 + j[i, 0]
+            pos[b, i, 1] = -150.0 + j[i, 1]
+            pos[b, i, 2] = 40.0
+        for k in range(N - N_UAV):
+            pos[b, N_UAV + k, 0] = ring_x[b] + 2.0 * k
+            pos[b, N_UAV + k, 1] = j[N_UAV + k, 1]
+            pos[b, N_UAV + k, 2] = 1.0
+    def make_runner() -> "BatchRunner":
+        return (
+            BatchRunner(batch=B, n_entities=N, seed=0)
+            .set_entity_types([AIRCRAFT] * N_UAV + [GROUND_VEHICLE] * (N - N_UAV))
+            .set_positions(pos)
+            .detonate("munition.grenade", (0, 0, 0))  # 上游文档典型用法, 让毁伤链真算
+        )
+    # 起爆在首个 advance 即被消耗 → 预热/估速/正式各用**全新** runner, 保证正式段毁伤链真算
+    make_runner().run(n_steps=3)
+    est = make_runner()
+    t0 = time.perf_counter()
+    est.run(n_steps=10, dt=DT_BENCH)
+    per_step = (time.perf_counter() - t0) / 10.0
+    n_steps = max(5, int(target_wall * 4 / per_step)) if per_step > 1e-9 else 5
+    main = make_runner()
+    t0 = time.perf_counter()
+    result = main.run(n_steps=n_steps, dt=DT_BENCH)
+    wall = time.perf_counter() - t0
+    eps = B * n_steps / wall
+    health = np.asarray(result.world.health)
+    report["P7b_batchrunner_2048x20"] = {
+        "batch": B, "n_entities": N, "dt_s": DT_BENCH, "n_steps": n_steps,
+        "wall_s": round(wall, 4), "tick_ms": round(wall / n_steps * 1e3, 3),
+        "env_steps_per_s": round(eps, 1),
+        "entity_steps_per_s": round(eps * N, 1),
+        "backends": "BatchRunner 默认 _NullFdm/_NullPhysics + CPU 毁伤链(静态毁伤扫描模式)",
+        "health_min": float(health.min()), "health_mean": float(health.mean()),
+        "n_reports": len(result.reports),
+    }
+    print(f"  BatchRunner 2048×20: tick={wall/n_steps*1e3:.1f} ms, {eps:,.0f} env-steps/s "
+          f"({eps*N/1e6:.2f}M entity-steps/s), reports={len(result.reports)}, health_mean={health.mean():.3f}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--steps", type=int, default=300, help="P3 director 单 env 步数")
@@ -281,6 +381,7 @@ def main() -> None:
     ap.add_argument("--target-wall", type=float, default=2.0, help="P4 每点目标计时秒")
     ap.add_argument("--p5-steps", type=int, default=60, help="P5 10v10 步数")
     ap.add_argument("--emit", default="/tmp/opencode/l23_probe_report.json")
+    ap.add_argument("--skip-scan", action="store_true", help="跳过 P4/P7b（只验链路与确定性）")
     a = ap.parse_args()
 
     report: dict = {"ref_dir": str(REF), "ts": time.strftime("%F %T")}
@@ -296,11 +397,17 @@ def main() -> None:
     print(f"[P3] ambush 想定 director.step × {a.steps}:")
     p3_director_scenario(report, a.steps)
     print(f"[P4] batch 吞吐扫描 dt={DT_BENCH} 每点≈{a.target_wall}s:")
-    p4_batch_scan(report, [int(x) for x in a.batches.split(",")], a.target_wall)
+    if a.skip_scan:
+        report["P4_batch_scan"] = {"skipped": True}
+        print("  (skip)")
+    else:
+        p4_batch_scan(report, [int(x) for x in a.batches.split(",")], a.target_wall)
     print(f"[P5] 10v10 (bench_10v10.measure_10v10 × {a.p5_steps}):")
     p5_10v10(report, a.p5_steps)
     print("[P6] 位级确定性（复现上游 np.array_equal 测试）:")
     p6_bitwise(report)
+    print("[P7] 加长位级 + BatchRunner 2048×20（A 组口径）:")
+    p7_batchrunner(report, a.target_wall, a.skip_scan)
     Path(a.emit).parent.mkdir(parents=True, exist_ok=True)
     Path(a.emit).write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"[emit] {a.emit}")

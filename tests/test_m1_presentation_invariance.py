@@ -84,7 +84,7 @@ def capture_bytes(eff, n_ticks=200):
         view = {"entities": [
             {"entity_id": "U1", "position_m": [100.0 - i * 0.2, 0.0, 40.0]},
             {"entity_id": "U2", "position_m": [300.0 + i * 0.1, 20.0, 25.0]},
-        ]}
+        ], "gcs_position_m": [0.0, 0.0, 30.0]}
         recs, evs = m.step(DT, view)
         rec_bytes.extend(r.canonical_json() for r in recs)
         ev_bytes.extend(e.canonical_json() for e in evs)

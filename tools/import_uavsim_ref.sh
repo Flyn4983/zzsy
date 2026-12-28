@@ -208,6 +208,13 @@ FILES=(
   uavsim/simcore/ports/sensor_model.py
   uavsim/terrain/copernicus.py
   uavsim/terrain/minimap.py
+  #   ── L23 三轮补列: batch 纯 CPU 后端 (_NullPhysics / KinematicGroundMover, P4 CPU 回落用) ──
+  uavsim/batch/__init__.py
+  uavsim/batch/runner.py
+  uavsim/batch/aar.py
+  uavsim/batch/ai_opponent.py
+  #   ── L23 四轮补列: damage_tables.yaml (消除 damage/parameters.py 回退内嵌默认值的警告) ──
+  uavsim/config/damage_tables.yaml
   # ── 决策文档 (写实既往工作 / 复用与许可 / 边界决策) ──
   THIRD_PARTY_NOTICES.md
   uavsim/docs/legal/LICENSES.md

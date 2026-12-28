@@ -14,9 +14,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import List, Optional, Protocol, Sequence, Tuple, runtime_checkable
+from typing import List, Protocol, Sequence, Tuple, runtime_checkable
 
-from .tables import Grid2DTable, TableError
+from .tables import Grid2DTable
 
 # 采样射线的横向抖动半径（米）：3GPP UMi 的 UE 散布量级（(自)，登记于 meta().model_constants）
 RAY_JITTER_M = 5.0
@@ -81,6 +81,10 @@ class GoldenTableLosOracle:
         p = self.table.query(dist, q.rx_pos_m[2])
         reason = "golden_table_clear" if p >= 0.999 else f"golden_table_shadow(dist={dist:.1f}m)"
         return LosAnswer(p_los=p, nlos_reason=reason)
+
+    def check(self) -> list:
+        """鸭子类型自检钩子：宿主 self_check() 会调用（黄金表数值域体检）。"""
+        return self.table.check_values_domain()
 
 
 class SyntheticGeometryLosOracle:
@@ -152,6 +156,6 @@ class SyntheticGeometryLosOracle:
             reason = f"ray_partial(hits={hits}/{self.n_rays},span={length:.0f}m)"
         return LosAnswer(p_los=p_los, nlos_reason=reason)
 
-
-# 表缺项时 oracle 透传 TableError（不吞异常 ⇒ 不夹取不外推）；此处显式引用防 linter 误删
-_ = TableError
+    def check(self) -> list:
+        """鸭子类型自检钩子：几何合法性已在构造期 fail-fast，运行期恒通过。"""
+        return []

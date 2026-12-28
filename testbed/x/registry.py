@@ -26,7 +26,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Optional
 
 import yaml
 
@@ -166,8 +166,9 @@ class Registry:
              validate_strict: bool = False) -> "Registry":
         """从 YAML 加载并校验注册表（SPEC §2）。
 
-        :param side: ``public``（被测侧，读到 assessment_only 项即 IsolationError）
-                     或 ``assessment``（评估侧，只保留 assessment_only 项）。
+        :param side: ``public``（被测侧，读到 assessment_only 项即 IsolationError）、
+                     ``assessment``（评估侧，只保留 assessment_only 项）或
+                     ``source``（合订本读取，供 ``--split`` 用，不做两侧隔离）。
         :param validate_strict: True ⇒ SPEC §2 字面档（12 字段全必填、source 三枚举）。
         """
         raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
@@ -182,9 +183,10 @@ class Registry:
                              sorted(SUPPORTED_REGISTRY_VERSIONS))
         if str(rv) not in SUPPORTED_REGISTRY_VERSIONS:
             raise RegistryVersionError(rv, SUPPORTED_REGISTRY_VERSIONS)
-        if side not in ("public", "assessment"):
+        if side not in ("public", "assessment", "source"):
             raise ParamError("R-FLD-01", "<loader>.side",
-                             "side 枚举外", side, ("public", "assessment"))
+                             "side 枚举外", side,
+                             ("public", "assessment", "source"))
         return cls(raw, side=side, validate_strict=validate_strict)
 
     # -- 校验 ---------------------------------------------------------------
@@ -340,7 +342,12 @@ class Registry:
                 raise ParamError("R-RANGE-01", key,
                                  f"{context} 不是数值，无法对照 range", value,
                                  (lo, hi))
-            bad = [] if lo <= value <= hi else [value]
+            if not (lo <= value <= hi):
+                # 标量越界: 实得值原样报（绝不 clamp）
+                raise ParamError("R-RANGE-01", key,
+                                 f"{context} 越界（fail-fast，绝不静默 clamp）",
+                                 value, (lo, hi))
+            bad = []
         if bad:
             raise ParamError("R-RANGE-01", key,
                              f"{context} 越界（fail-fast，绝不静默 clamp）",
@@ -362,6 +369,11 @@ class Registry:
     def keys(self) -> list:
         """全部（本侧可见的）``模块id.参数id``，排序返回。"""
         return sorted(self._params)
+
+    def check(self, key: str, value: object, *, context: str = "value") -> None:
+        """公开校验单个值是否在合法域内（R-RANGE-01 的公开入口）；越界 ⇒ ParamError，绝不 clamp。"""
+        pd = self.param(key)
+        Registry._check_in_domain(key, pd.spec, value, context)
 
     def param_count(self) -> int:
         return len(self._params)
@@ -463,7 +475,7 @@ def split(reg_path: "str | Path", out_dir: "str | Path") -> dict:
 
     返回 ``{"public": Path, "assessment": Path, "counts": {...}}``。
     """
-    reg = Registry.load(reg_path, side="public")
+    reg = Registry.load(reg_path, side="source")
     public, assessment = _split_params(reg)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -508,7 +520,8 @@ def main(argv: Optional[list] = None) -> int:
                     help="打印本实现记录的与 SPEC 的分歧点")
     args = ap.parse_args(argv)
 
-    reg = Registry.load(args.registry, side="public")
+    # CLI 是对合订本源文件做体检/拆分 ⇒ 用 source 档；被测侧应显式 load(side="public")
+    reg = Registry.load(args.registry, side="source")
     print(f"registry_version={reg.registry_version} "
           f"modules={reg.module_count()} params={reg.param_count()}")
     if args.deviations:

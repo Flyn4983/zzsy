@@ -80,3 +80,4 @@ RULE_TABLE_DOMAIN = "R-M1-11"      # 表项超数值域
 RULE_TABLE_AXIS = "R-M1-12"        # 距离轴非法
 RULE_TABLE_AXIS_H = "R-M1-13"      # 高度档界非法
 RULE_DOMAINS_INJECT = "R-M1-14"    # param_domains 注入格式非法
+RULE_RX_GEOMETRY = "R-M1-15"       # world_view 缺接收端几何句柄

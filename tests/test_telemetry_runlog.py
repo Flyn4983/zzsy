@@ -223,10 +223,11 @@ def test_verify_tampered_single_line_edited(tmp_path):
     """篡改一行内容（行数、seq 序列都"看似正常"）⇒ 必须报 tampered。"""
     w = _open(tmp_path)
     for i in range(3):
-        w.trace(_rec(sim_time=i * 0.1))
+        w.trace(_rec(sim_time=i * 0.1, tick=i))
     w.flush()
     p = tmp_path / RUN_ID / "trace.jsonl"
     lines = _lines(p)
+    assert '"tick":1' in lines[1]
     lines[1] = lines[1].replace('"tick":1', '"tick":999')   # 只改值, 不动 seq
     with open(p, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
@@ -303,7 +304,8 @@ def test_reopen_never_truncates(tmp_path):
         RunWriter.open(RUN_ID, str(tmp_path))
     assert _sha(tmp_path / RUN_ID / "trace.jsonl") == sha
     # 结构防线：三流句柄只以追加模式打开, 全模块无任何 truncate 调用
-    src = open("testbed/telemetry/runlog.py", encoding="utf-8").read()
+    from testbed.telemetry import runlog as _rl_mod
+    src = open(_rl_mod.__file__, encoding="utf-8").read()
     assert ".truncate" not in src
     assert 'open(path, "a", encoding="utf-8", newline="\\n")' in src   # 流文件恒 "a"
 

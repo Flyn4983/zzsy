@@ -89,7 +89,9 @@ def build(eff=None, oracle=None, table=None, seed_ctx=None):
 
 
 def view(x=100.0, eid="U1", z=40.0):
-    return {"entities": [{"entity_id": eid, "position_m": [x, 0.0, z]}]}
+    # gcs_position_m：接收端（地面站）几何句柄，上游契约必给（模块不备缺省坐标）
+    return {"entities": [{"entity_id": eid, "position_m": [x, 0.0, z]}],
+            "gcs_position_m": [0.0, 0.0, 30.0]}
 
 
 def run(m, n_ticks, x=100.0):
@@ -355,7 +357,8 @@ def test_zero_loss_link_stays_fresh():
     m = build(eff_base(video_loss_rate=0.0), oracle=fixed_los(1.0))
     recs, evs = run(m, 2000)
     assert all(r.staleness_ms <= 120 for r in recs[10:])
-    assert [e for e in evs if e.link == "video"] == []
+    # 启动瞬态（首帧到手前的一次挂账）允许，热身后不得再有任何 video 退化事件
+    assert [e for e in evs if e.link == "video" and e.sim_time_ms > 500] == []
 
 
 # --------------------------------------------------------------------------- #
@@ -363,17 +366,21 @@ def test_zero_loss_link_stays_fresh():
 # --------------------------------------------------------------------------- #
 
 def test_latency_fires_at_exact_sim_time_not_tick():
-    """latency=120ms、dt=50ms ⇒ 帧在第 3 tick（150ms）可见且 staleness=30ms，
+    """latency=120ms、dt=50ms ⇒ 首帧（t=50ms 发出）在到期时刻 170ms 被处理，
+    首个可见 tick（t=200ms）staleness=30ms。
 
-    即到期时刻是精确的 send+latency=120ms，**不是**量化到 tick 的 100/150ms。
-    若是逐 tick 轮询近似，staleness 只会是 50/100 的整数倍。
+    30 = 200 − (50+120) 只能来自"精确到期时刻"；若是逐 tick 轮询近似，
+    staleness 只会是 50/100 的整档值。即退化时延是**事件定时器**，
+    不被内核 tick 粒度量化（§13.7 A6 的处置 2）。
     """
-    m = build(eff_base(video_loss_rate=0.0, video_latency_ms=120))
-    r1, _ = m.step(0.05, view())   # t=50
-    r2, _ = m.step(0.05, view())   # t=100：120ms 未到期 ⇒ 挂账 100
-    r3, _ = m.step(0.05, view())   # t=150：120ms 已到期 ⇒ staleness=30
+    m = build(eff_base(video_loss_rate=0.0, video_latency_ms=120), oracle=fixed_los(1.0))
+    r1, _ = m.step(0.05, view())   # t=50：第一帧发出，登记到期时刻 170ms
+    r2, _ = m.step(0.05, view())   # t=100：170ms 未到期 ⇒ 挂账 100
+    r3, _ = m.step(0.05, view())   # t=150：仍未到期 ⇒ 挂账 150
+    r4, _ = m.step(0.05, view())   # t=200：170ms 已到期 ⇒ staleness=200−170=30
     assert r2[0].staleness_ms == 100
-    assert r3[0].staleness_ms == 30
+    assert r3[0].staleness_ms == 150
+    assert r4[0].staleness_ms == 30   # 若按 tick 轮询近似只会得到 50/100 的档位值
 
 
 def test_event_names_and_transitions():
@@ -395,18 +402,25 @@ def test_event_names_and_transitions():
 # --------------------------------------------------------------------------- #
 
 def test_ctrl_and_video_chains_are_independent():
-    """video 丢包高不拖累 ctrl；ctrl 丢包高才产生 ctrl 链路事件。"""
-    # A：video 差、ctrl 好 ⇒ ctrl 新鲜度始终 ≤ 一档，video 挂账
-    mA = build(eff_base(video_loss_rate=0.45, ctrl_loss_rate=0.0))
+    """恒 LOS 隔离几何：video 丢包高不拖累 ctrl；ctrl 丢包高才产生 ctrl 事件。
+
+    （图传/控制两链的丢包参数、随机子流、定时器各自独立——注册表注"与图传分离"；
+    几何衰减两链共享属物理事实，故本测试用固定 p_los 表把该公共因素拿掉。）
+    """
+    # A：video 差、ctrl 好 ⇒ ctrl 新鲜度始终 ≤ 一档挂账，video 明显挂账并有退化事件
+    mA = build(eff_base(video_loss_rate=0.45, ctrl_loss_rate=0.0), oracle=fixed_los(1.0))
     recsA, evsA = run(mA, 1500)
     assert max(r.ctrl_fresh_ms for r in recsA[20:]) <= 250
     assert max(r.staleness_ms for r in recsA[20:]) > 120
+    assert [e for e in evsA if e.link == "video" and e.name == "LinkDegraded"]
+    assert [e for e in evsA if e.link == "ctrl"] == []
     # B：ctrl 差、video 好 ⇒ ctrl 链路事件出现，video 不产生退化事件
-    mB = build(eff_base(video_loss_rate=0.0, ctrl_loss_rate=0.55))
+    mB = build(eff_base(video_loss_rate=0.0, ctrl_loss_rate=0.55), oracle=fixed_los(1.0))
     recsB, evsB = run(mB, 1500)
     ctrl_evs = [e for e in evsB if e.link == "ctrl"]
     assert ctrl_evs, "ctrl_loss 高企必须报出 ctrl 链路事件"
     assert all(e.name in ("LinkDegraded", "LinkRecovered") for e in ctrl_evs)
+    assert [e for e in evsB if e.link == "video" and e.sim_time_ms > 500] == []
 
 
 # --------------------------------------------------------------------------- #

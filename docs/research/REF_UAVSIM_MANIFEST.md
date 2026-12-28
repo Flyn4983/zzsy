@@ -10,8 +10,8 @@
 | 来源提交 | `d0544b6c15fbf2e1912859c1fe735ceb28a52b16` |
 | 来源未提交改动文件数 | 410 (**副本含工作树状态, 非纯提交态**) |
 | 搬运脚本 | `tools/import_uavsim_ref.sh` (可重跑; `--verify` 检漂移) |
-| 搬运时间 | 2026-12-28 15:47:48 |
-| 文件数 | 199 |
+| 搬运时间 | 2026-12-28 16:01:55 |
+| 文件数 | 204 |
 
 **sha256 (逐字节指纹, 与上方 `-<sha> <path>` 行一一对应):**
 
@@ -199,6 +199,11 @@
 -9a100f60a55978f8cd048c48fef2b7808288f17bdab461f9df03813e26666b04 uavsim/simcore/ports/sensor_model.py
 -14ea8cae5f8b312479cb1860fb936b98cad2eeeac1df8bd6e0a9851032bdba68 uavsim/terrain/copernicus.py
 -5fb4abd7ff975a51bb8f63e092abd813e5f7d846d7ffb8ec727e18abb8e0194a uavsim/terrain/minimap.py
+-c2deb836dfd6fc294c01f8e355f94e0f616e3cf5ff1289d8c13ef33ae749d1de uavsim/batch/__init__.py
+-70721fc5ebdeea986ce473d763b43037a02acdc18aec9f088f648b069181234a uavsim/batch/runner.py
+-9b36c0bd2d81cd40a0cf9dc9ad16ee07b2dd4535ab34f3de8eba47c1b011352b uavsim/batch/aar.py
+-6c435775779a59fb514d8ab2065650ad3cbae97c7e4ee2ed72690e37891b3874 uavsim/batch/ai_opponent.py
+-e1785a4f2f34d68d85c365827cb35f435b71ecd8b88ebd243d1767203975b00e uavsim/config/damage_tables.yaml
 -f1b6c5e5af54878b6e2fd3b4ca41f6ef840153f418fdb0543f341870fc9b6588 THIRD_PARTY_NOTICES.md
 -9451a4e897744305516893540671f0300895dad5eed6fded69c2b4d97180e7cd uavsim/docs/legal/LICENSES.md
 -acd099bdcbe66ab5d3109e432aa7e3c48d51ff2673495935f578d9e7af10b054 docs/WT_FPV_alignment_audit.md

@@ -33,10 +33,8 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 from .los_oracle import LosAnswer, LosOracle, LosQuery, horizontal_distance_m
 from .params import (
     DEFAULT_INSERTION_FULL_SCALE_DB,
-    DECLARED_NOT_CONSUMED,
     ENUM_PARAMS,
     FLOAT_PARAMS,
-    M1_PARAM_IDS,
     M1ParamError,
     VEC3_PARAMS,
     fmt_err as _fmt_err,
@@ -46,6 +44,27 @@ from .tables import Grid2DTable
 
 MODULE_ID = "m1_channel"
 MODULE_VERSION = "0.1.0"
+
+
+def _resolve_rx(ent: Mapping, world_view: Mapping) -> Tuple[float, float, float]:
+    """接收端（地面站/席位）几何句柄：实体 rx_position_m 优先，否则 world_view.gcs_position_m。
+
+    刻意**不提供缺省坐标**（魔法数禁令）：几何句柄必须由上游契约给出，
+    缺了就 fail-fast。
+    """
+    raw = ent.get("rx_position_m", world_view.get("gcs_position_m"))
+    if (
+        raw is None
+        or isinstance(raw, (str, bytes))
+        or len(raw) != 3
+        or not all(isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in raw)
+    ):
+        raise ValueError(
+            "m1_channel R-M1-15 world_view 缺少有效接收端坐标: 须提供 "
+            "ent['rx_position_m'] 或 world_view['gcs_position_m']（3 个有限数），实得 "
+            f"{raw!r}"
+        )
+    return (float(raw[0]), float(raw[1]), float(raw[2]))
 
 # 参数契约与规则号在 params.py（与注册表逐 id 对齐），本文件只引用不重复定义。
 
@@ -301,6 +320,10 @@ class Module:
             problems.append("m1_channel R-M1-07 缺少注入的 insertion_table（离线表插值，§18.4）")
         else:
             problems.extend(self._insertion_table.check_values_domain())
+        # oracle 若提供鸭子自检钩子（黄金表替身有），一并跑；几何在构造期 fail-fast
+        oracle_check = getattr(self._los_oracle, "check", None)
+        if callable(oracle_check):
+            problems.extend(oracle_check())
         return problems
 
     # ---- 契约：reset ------------------------------------------------------
@@ -365,9 +388,10 @@ class Module:
                 self._video_degraded[eid] = False
                 self._ctrl_degraded[eid] = False
 
-            # 几何经注入接口（判据 6：模块本体不算遮挡）
+            # 几何经注入接口（判据 6：模块本体不算遮挡）；接收端坐标来自上游契约
             tx_ent = str(ent.get("video_tx_entity_id", f"{eid}@drone"))
-            q = LosQuery(tx_entity_id=tx_ent, rx_entity_id=self.seat_id, tx_pos_m=pos, rx_pos_m=pos)
+            rx_pos = _resolve_rx(ent, world_view)
+            q = LosQuery(tx_entity_id=tx_ent, rx_entity_id=self.seat_id, tx_pos_m=pos, rx_pos_m=rx_pos)
             ans = self._los_oracle.query(q)
             if not isinstance(ans, LosAnswer):
                 raise TypeError(f"los_oracle.query 须返回 LosAnswer，实得 {type(ans).__name__}")
