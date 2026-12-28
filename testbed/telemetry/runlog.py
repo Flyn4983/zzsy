@@ -88,7 +88,7 @@ class _JsonlStream:
     def write_line(self, line: str) -> None:
         """追加一行（不含换行符由本方法补齐）。打开模式恒为 "a"：禁 truncate。"""
         data = (line + "\n").encode("utf-8")
-        self._fh.write(data)
+        self._fh.write(line + "\n")
         self._fh.flush()           # ①②流逐条落盘意识：进程崩溃最多丢未 flush 的内存数据
         self.records += 1
         self.bytes_written += len(data)
@@ -240,7 +240,8 @@ class RunWriter:
             )
 
         os.makedirs(run_dir, exist_ok=True)
-        w = cls._construct(
+        w = cls.__new__(cls)
+        w._construct(
             run_id=run_id, run_dir=run_dir, backend=backend,
             disk_quota_gb=disk_quota_gb, timing_contract=timing_contract,
             clock_src=clock_src, module=module, module_version=module_version,
@@ -482,12 +483,25 @@ class RunWriter:
         self._diag_fh.flush()
         self._ledger = {}
         for stream in (self._trace, self._events):
-            self._ledger[os.path.basename(stream.path)] = {
+            fname = os.path.basename(stream.path)
+            # 账本以磁盘为准（append 模式下文件含历史行，不能只数本次新增）
+            entry = {
                 "records": stream.records,
                 "first_seq": stream.next_seq - stream.records,
-                "sha256": _sha256_file(stream.path) if stream.path.endswith(".jsonl") else None,
+                "sha256": None,
                 "bytes": stream.bytes_written,
             }
+            if fname.endswith(".jsonl") and os.path.exists(stream.path):
+                with open(stream.path, "r", encoding="utf-8") as f:
+                    lines = [ln for ln in f.read().splitlines() if ln.strip()]
+                entry["records"] = len(lines)
+                if lines:
+                    try:
+                        entry["first_seq"] = int(json.loads(lines[0])["seq"])
+                    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+                        pass
+                entry["sha256"] = _sha256_file(stream.path)
+            self._ledger[fname] = entry
 
     # --------------------------------------------------------------- verify
     def verify(self) -> VerifyResult:
@@ -500,56 +514,79 @@ class RunWriter:
         判定优先级：先结构（行数/seq/run_id），后哈希；哈希不符且结构正常 ⇒ tampered。
         """
         if not self._ledger:
-            self.flush()
+            if not self._closed:
+                self.flush()
+            else:
+                # close 后 verify：以 checksums.json 为账本（first_seq 从文件首行推）
+                cs_path = os.path.join(self.run_dir, CHECKSUMS_FILE)
+                if not os.path.exists(cs_path):
+                    raise RunLogError("verify() 需先 flush()；close 后请改用 check_run_completeness")
+                with open(cs_path, "r", encoding="utf-8") as f:
+                    cs = json.load(f)
+                for fname, ent in cs.get("files", {}).items():
+                    if fname.endswith(".jsonl"):
+                        self._ledger[fname] = {"records": ent["records"], "first_seq": None,
+                                               "sha256": ent["sha256"], "bytes": ent.get("bytes")}
         issues: list[str] = []
         details: dict = {}
         state = STATE_OK
 
         for fname, exp in self._ledger.items():
             path = os.path.join(self.run_dir, fname)
+            missing_flag = False     # 结构性缺失（丢行/缺口/文件没了）
+            tampered_flag = False    # 结构性篡改（多行/坏行/混入/乱序）
+            hash_mismatch = False    # 哈希不符但结构可能"看似正常"（内容被改）
             if not os.path.exists(path):
                 if exp["records"] > 0:
                     issues.append(f"{fname}: 文件缺失但账本记录 {exp['records']} 条")
-                    state = _escalate(state, STATE_MISSING)
-                continue
-            if fname.endswith(".jsonl"):
+                    missing_flag = True
+            elif fname.endswith(".jsonl"):
                 with open(path, "r", encoding="utf-8") as f:
                     lines = [ln for ln in f.read().splitlines() if ln.strip()]
                 n = len(lines)
                 if n < exp["records"]:
                     issues.append(f"{fname}: 行数 {n} < 账本 {exp['records']}（缺数据）")
-                    state = _escalate(state, STATE_MISSING)
+                    missing_flag = True
                 elif n > exp["records"]:
                     issues.append(f"{fname}: 行数 {n} > 账本 {exp['records']}（多出记录, 篡改）")
-                    state = _escalate(state, STATE_TAMPERED)
+                    tampered_flag = True
                 seqs: list[int] = []
                 for i, ln in enumerate(lines):
                     try:
                         rec = json.loads(ln)
                     except json.JSONDecodeError:
                         issues.append(f"{fname}: 第 {i + 1} 行 JSON 解析失败（篡改）")
-                        state = _escalate(state, STATE_TAMPERED)
+                        tampered_flag = True
                         continue
                     if rec.get("run_id") != self.run_id:
                         issues.append(f"{fname}: 第 {i + 1} 行 run_id={rec.get('run_id')!r}"
                                       f" ≠ {self.run_id!r}（跨 run 混入, 篡改）")
-                        state = _escalate(state, STATE_TAMPERED)
+                        tampered_flag = True
                     seqs.append(rec.get("seq"))
-                expect = [exp["first_seq"] + i for i in range(len(seqs))]
+                first_seq = exp["first_seq"]
+                if first_seq is None:
+                    first_seq = seqs[0] if seqs and isinstance(seqs[0], int) else 0
+                expect = [first_seq + i for i in range(len(seqs))]
                 if seqs != expect:
-                    # 行够而 seq 缺口 ⇒ 中间被删/换行 ⇒ 按缺失语义（seq 不连续即作废）；
-                    # 行多时已在上文记 tampered。
-                    kind = STATE_MISSING if len(seqs) <= exp["records"] else STATE_TAMPERED
-                    issues.append(f"{fname}: seq 不连续（非 从 {exp['first_seq']} 起 +1 步进, "
+                    # seq 缺口 ⇒ 数据丢失语义；行多时的乱序 ⇒ 篡改语义（上文已置 tampered）
+                    issues.append(f"{fname}: seq 不连续（非 从 {first_seq} 起 +1 步进, "
                                   f"ARCH §15.2-3 跳号即作废）")
-                    state = _escalate(state, kind)
-            if exp.get("sha256"):
-                cur = _sha256_file(path)
-                if cur != exp["sha256"]:
-                    issues.append(f"{fname}: sha256 与 flush() 账本不符（被篡改）")
-                    state = _escalate(state, STATE_TAMPERED)
+                    if not tampered_flag:
+                        missing_flag = True
+                if exp.get("sha256") and _sha256_file(path) != exp["sha256"]:
+                    hash_mismatch = True
+            if hash_mismatch and not tampered_flag and not missing_flag:
+                # 行数与 seq 序列"看似正常"但字节变了 ⇒ 内容被逐字段修改, 只能靠哈希抓
+                issues.append(f"{fname}: sha256 与 flush() 账本不符（内容被篡改）")
+                tampered_flag = True
+            elif hash_mismatch:
+                issues.append(f"{fname}: sha256 与 flush() 账本不符")
+            file_state = (STATE_TAMPERED if tampered_flag
+                          else STATE_MISSING if missing_flag else STATE_OK)
+            state = _escalate(state, file_state)
             details[fname] = {"expected_records": exp["records"],
-                              "expected_sha256": exp.get("sha256")}
+                              "expected_sha256": exp.get("sha256"),
+                              "state": file_state}
 
         # 写入器内存态自检：曾跳号/曾超配额 ⇒ 该 run 已不可自洽
         if self._seq_error:

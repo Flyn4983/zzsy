@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
+from typing import Optional
 
 import yaml
 
@@ -165,14 +166,22 @@ def assemble(l1=None, l2=None, l3=None, l4=None, *,
 
 
 def _flatten(layer, registry: Registry) -> dict:
-    """把嵌套/扁平混合的层输入摊平成 ``{"模块id.参数id": 值}``。"""
+    """把嵌套/扁平混合的层输入摊平成 ``{"模块id.参数id": 值}``。
+
+    判定: 键本身已是注册表全键(如 ``sys.seed.stream_map``, 其值恰为 struct 字典)
+    ⇒ 按扁平键整体收下; 否则值为映射 ⇒ 视为 ``{模块id: {参数id: 值}}`` 嵌套形。
+    未知 id ⇒ ParamError(R-ID-01)。
+    """
     out = {}
     for k, v in layer.items():
-        if isinstance(v, Mapping):          # {模块id: {参数id: 值}}
+        key = str(k)
+        if registry.has(key):               # 扁平全键(值可为 struct 字典, 整体收下)
+            out[key] = v
+        elif isinstance(v, Mapping):        # 嵌套 {模块id: {参数id: 值}}
             for pk, pv in v.items():
-                out[f"{k}.{pk}"] = pv
-        else:                               # "模块id.参数id" 扁平键
-            out[str(k)] = v
+                out[f"{key}.{pk}"] = pv
+        else:
+            registry.param(key)             # 触发 R-ID-01
     # 统一过注册表：未知 id ⇒ ParamError(R-ID-01)
     for key in out:
         registry.param(key)

@@ -1,0 +1,7 @@
+# 由 `python3 -m testbed.x.registry --split` 自动生成，勿手改。
+banner: 评估侧(S3)专用：本文件只含 assessment_only:true 项；禁止进入被测侧进程（SPEC §2 / I3）。
+derived_from: docs/research/params/module_registry_v0.yaml
+modules: []
+registry_date: '2026-12-28'
+registry_version: 0.3.0
+side: assessment

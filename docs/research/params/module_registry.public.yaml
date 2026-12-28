@@ -1,0 +1,669 @@
+# 由 `python3 -m testbed.x.registry --split` 自动生成，勿手改。
+banner: 被测侧(S1/S2/S0)专用：本文件不含任何 assessment_only 项（SPEC §2）。
+derived_from: docs/research/params/module_registry_v0.yaml
+modules:
+- id: sys.clock
+  params:
+  - default: 10
+    enters_manifest: true
+    hot_reload: false
+    id: tick_rate_hz
+    kind: temporal
+    levels:
+    - 10
+    - 20
+    - 30
+    range:
+    - 5
+    - 60
+    sensitivity: high
+    source: (自)
+    type: int
+    unit: Hz
+  - default: 0.1
+    enters_manifest: true
+    hot_reload: false
+    id: dt_s
+    kind: temporal
+    range:
+    - 0.0167
+    - 0.2
+    sensitivity: high
+    source: (自)
+    type: float
+    unit: s
+  - default: internal
+    enters_manifest: true
+    hot_reload: false
+    id: ts_source
+    kind: structural
+    sensitivity: high
+    source: (自)
+    type: enum
+    unit: ''
+    values:
+    - internal
+    - ptp
+    - pps
+  - default: 1.0
+    enters_manifest: true
+    hot_reload: false
+    id: sync_tol_ms
+    kind: boundary
+    range:
+    - 0.1
+    - 5.0
+    sensitivity: high
+    source: (自)
+    type: float
+    unit: ms
+  - default: 60
+    enters_manifest: true
+    hot_reload: false
+    id: min_tick_rate_human_factors_hz
+    kind: boundary
+    note: '㊲ A6: 人在环 run 强制下限(10Hz 会把接管时延量化到±100ms, 远大于时统精度); 量化底噪 u=1/(sqrt(12)f) 计入 Gauge R&R'
+    range:
+    - 60
+    - 240
+    sensitivity: high
+    source: (自)
+    type: int
+    unit: Hz
+  - default: same_host
+    enters_manifest: true
+    hot_reload: false
+    id: host_topology
+    kind: structural
+    note: '㊲ D6: 本期只承诺 same_host(内核与 S2 同机); cross_host 为预留, 启用须三戳齐送 S3 并重做时统标定'
+    sensitivity: high
+    source: (自)
+    type: enum
+    unit: ''
+    values:
+    - same_host
+    - cross_host
+  - default: 100
+    enters_manifest: false
+    id: checksum_every_ticks
+    kind: resource
+    range:
+    - 10
+    - 1000
+    source: (自)
+    type: int
+    unit: ''
+  stage: X
+  version: 0.1.0
+- id: sys.seed
+  params:
+  - default: 20261228
+    enters_manifest: true
+    hot_reload: false
+    id: master_seed
+    kind: stochastic
+    range:
+    - 0
+    - 18446744073709551615
+    sensitivity: high
+    source: (自)
+    type: int
+    unit: ''
+  - default:
+      m1_ctrl: 2
+      m1_video: 1
+      m2_blue: 3
+      sensors: 4
+    enters_manifest: true
+    hot_reload: false
+    id: stream_map
+    kind: structural
+    sensitivity: high
+    source: 工程纪律(禁全局RNG)
+    type: struct
+    unit: ''
+  - default: fresh
+    enters_manifest: true
+    hot_reload: false
+    id: replay_mode
+    kind: structural
+    note: 三级口径见 ARCH §13.6; bitwise 只允许与『同机+同版本+同后端+无异步加载』四条件同时出现
+    sensitivity: high
+    source: (自)
+    type: enum
+    unit: ''
+    values:
+    - fresh
+    - replay_bitwise
+    - replay_eventwise
+    - replay_statistical
+  stage: X
+  version: 0.1.0
+- id: m1_channel
+  note: 退化注入信息层(I2 唯一实现点); 控制链与图传链必须分离建模
+  params:
+  - default: 0.05
+    enters_manifest: true
+    hot_reload: false
+    id: video_loss_rate
+    kind: stochastic
+    levels:
+    - 0.0
+    - 0.05
+    - 0.15
+    - 0.3
+    range:
+    - 0.0
+    - 0.6
+    sensitivity: high
+    source: (自)
+    type: float
+    unit: ''
+  - default: 0.0
+    enters_manifest: true
+    hot_reload: false
+    id: ctrl_loss_rate
+    kind: stochastic
+    levels:
+    - 0.0
+    - 0.05
+    - 0.15
+    range:
+    - 0.0
+    - 0.6
+    sensitivity: high
+    source: (自)
+    type: float
+    unit: ''
+  - default: 120
+    enters_manifest: true
+    hot_reload: false
+    id: video_latency_ms
+    kind: temporal
+    levels:
+    - 40
+    - 120
+    - 300
+    range:
+    - 10
+    - 1000
+    sensitivity: high
+    source: (自)
+    type: int
+    unit: ms
+  - default: none
+    enters_manifest: true
+    hot_reload: false
+    id: video_fail_mode
+    kind: structural
+    sensitivity: medium
+    source: (自)
+    type: enum
+    unit: ''
+    values:
+    - none
+    - freeze
+    - black
+    - lowres
+  - default: nominal
+    enters_manifest: true
+    hot_reload: false
+    id: gnss_mode
+    kind: structural
+    note: 压制(jam)与欺骗(spoof)是两个因子, 不得合并
+    sensitivity: high
+    source: (自)
+    type: enum
+    unit: ''
+    values:
+    - nominal
+    - degrade
+    - jam
+    - spoof
+  - default: 2.0
+    enters_manifest: true
+    hot_reload: false
+    id: gnss_noise_m
+    kind: stochastic
+    range:
+    - 0.0
+    - 100.0
+    sensitivity: medium
+    source: (自)
+    type: float
+    unit: m
+  - default:
+    - 0
+    - 0
+    - 0
+    enters_manifest: true
+    hot_reload: false
+    id: gnss_bias_m
+    kind: physical
+    range:
+    - -500
+    - 500
+    sensitivity: medium
+    source: (自)
+    type: vec3
+    unit: m
+  - anchor: 3GPP TR 38.901 UMi LOS(≈0.19@100 m); (待核)补版本号与页码
+    default: 0.19
+    enters_manifest: true
+    hot_reload: false
+    id: p_los
+    kind: stochastic
+    range:
+    - 0.0
+    - 1.0
+    sensitivity: high
+    source: '[锚]'
+    type: float
+    unit: ''
+  - anchor: ITU-R P.2040-4 砖墙≈8 dB; (待核)补表页
+    default: 8.0
+    enters_manifest: true
+    hot_reload: false
+    id: insertion_db
+    kind: physical
+    range:
+    - 0.0
+    - 25.0
+    sensitivity: medium
+    source: '[锚]'
+    type: float
+    unit: dB
+  stage: S1
+  version: 0.1.0
+- id: m2_blue
+  note: 可标定对抗蓝方; 任何比较类结论必须附 opponent_pool_id
+  params:
+  - default: rule
+    enters_manifest: true
+    id: tier
+    kind: structural
+    sensitivity: high
+    source: (自)
+    type: enum
+    unit: ''
+    values:
+    - scripted
+    - rule
+    - adaptive
+  - default: G2
+    enters_manifest: true
+    id: strength_g
+    kind: structural
+    sensitivity: high
+    source: (自)
+    type: enum
+    unit: ''
+    values:
+    - G0
+    - G1
+    - G2
+    - G3
+    - G4
+  - default:
+    - maneuver
+    enters_manifest: true
+    id: family_set
+    item_values:
+    - maneuver
+    - decoy
+    - ew
+    kind: structural
+    sensitivity: high
+    source: (自)
+    type: list
+    unit: ''
+  - default: 0.0
+    enters_manifest: true
+    id: adapt_rate
+    kind: stochastic
+    range:
+    - 0.0
+    - 1.0
+    sensitivity: high
+    source: (自)
+    type: float
+    unit: ''
+  - default: ''
+    enters_manifest: true
+    hot_reload: false
+    id: policy_hash
+    kind: structural
+    sensitivity: high
+    source: 版本冻结要求
+    type: str
+    unit: ''
+  - default: pool-A-base
+    enters_manifest: true
+    id: opponent_pool_id
+    kind: structural
+    sensitivity: high
+    source: (自)
+    type: str
+    unit: ''
+  stage: S1
+  version: 0.1.0
+- id: m3_station
+  note: 席位是消费者; N 弹性 0..100; 时戳采集在 S2, 解释在 S3
+  params:
+  - default: 1
+    enters_manifest: true
+    id: n_seats
+    kind: structural
+    levels:
+    - 0
+    - 1
+    - 2
+    - 8
+    - 24
+    - 100
+    range:
+    - 0
+    - 100
+    sensitivity: high
+    source: (自)
+    type: int
+    unit: ''
+  - default: keyboard
+    enters_manifest: true
+    id: device_kind
+    kind: structural
+    sensitivity: high
+    source: (自)
+    type: enum
+    unit: ''
+    values:
+    - keyboard
+    - gamepad
+    - rc_crsf
+    - hmd
+  - default: false
+    enters_manifest: true
+    id: hw_ts_enabled
+    kind: structural
+    note: C 组人因试验必须为 true, 否则接管时延不可信
+    sensitivity: high
+    source: (自)
+    type: bool
+    unit: ''
+  - default: button
+    enters_manifest: true
+    id: takeover_trigger
+    kind: structural
+    sensitivity: high
+    source: (自)
+    type: enum
+    unit: ''
+    values:
+    - switch
+    - button
+    - rate_threshold
+  - default: 120.0
+    enters_manifest: true
+    id: takeover_threshold
+    kind: physical
+    note: 仅 trigger=rate_threshold 时生效; 阈值须写入被试手册
+    range:
+    - 10.0
+    - 720.0
+    sensitivity: medium
+    source: (自)
+    type: float
+    unit: deg/s
+  - default: 50
+    enters_manifest: true
+    id: lockstep_timeout_ms
+    kind: temporal
+    range:
+    - 10
+    - 500
+    sensitivity: medium
+    source: (自)
+    type: int
+    unit: ms
+  - default: ''
+    enters_manifest: true
+    id: sequence_id
+    kind: structural
+    note: '㊲ E-C组: 被试内设计的条件顺序(拉丁方编号); 丢了就解释不了学习/疲劳效应, 而人因数据不可重采'
+    sensitivity: high
+    source: (自)
+    type: str
+    unit: ''
+  - default: ''
+    enters_manifest: true
+    id: task_profile
+    kind: structural
+    note: '㊲ E-C组: 任务剖面名(指向场景+难度档+退化条件的具名组合); 规程版本引用它'
+    sensitivity: high
+    source: (自)
+    type: str
+    unit: ''
+  - default: v0
+    enters_manifest: true
+    id: protocol_version
+    kind: structural
+    note: '㊲ E-C组: 被试手册/指导语/接管触发阈值所在规程的版本; 规程改动=新批次, 不得与旧批次合并统计'
+    sensitivity: high
+    source: (自)
+    type: str
+    unit: ''
+  - default: TC_LOCKSTEP
+    enters_manifest: true
+    id: timing_contract
+    kind: structural
+    note: TC_ASYNC 不承诺位级重放, 且必须随结论报 input_lag 分布
+    sensitivity: high
+    source: (自)
+    type: enum
+    unit: ''
+    values:
+    - TC_LOCKSTEP
+    - TC_ASYNC
+  stage: S2
+  version: 0.1.0
+- id: m4_adjudicator
+  note: 判据外挂(I3); 本模块参数对 S1/S2 不可见
+  params:
+  - default: rules/v0.yaml
+    enters_manifest: true
+    id: rule_table
+    kind: adjudication
+    sensitivity: high
+    source: (自)
+    type: struct
+    unit: ''
+  - default: 0.33
+    enters_manifest: true
+    id: gauge_rr_max
+    kind: adjudication
+    note: 测量不确定度/判据余量 上限, 超则结论自动作废
+    range:
+    - 0.1
+    - 0.5
+    sensitivity: high
+    source: (自)
+    type: float
+    unit: ''
+  - default: 0.75
+    enters_manifest: true
+    id: kappa_min
+    kind: adjudication
+    range:
+    - 0.4
+    - 0.95
+    sensitivity: medium
+    source: (自)
+    type: float
+    unit: ''
+  - default: 0.95
+    enters_manifest: true
+    id: ci_level
+    kind: adjudication
+    levels:
+    - 0.9
+    - 0.95
+    - 0.99
+    range:
+    - 0.9
+    - 0.99
+    sensitivity: medium
+    source: (自)
+    type: float
+    unit: ''
+  - default: true
+    enters_manifest: true
+    id: mutation_detect_required
+    kind: adjudication
+    note: 裁判灵敏度标定(变异测试)必须通过
+    sensitivity: high
+    source: (自)
+    type: bool
+    unit: ''
+  stage: S3
+  version: 0.1.0
+- id: m5_trace
+  params:
+  - default: 10
+    enters_manifest: false
+    id: trace_sample_hz
+    kind: resource
+    range:
+    - 5
+    - 60
+    source: (自)
+    type: int
+    unit: Hz
+  - default: parquet
+    enters_manifest: false
+    id: format
+    kind: resource
+    source: (自)
+    type: enum
+    unit: ''
+    values:
+    - parquet
+    - jsonl
+  - default: abort_run
+    enters_manifest: false
+    id: on_overflow
+    kind: resource
+    note: '禁止 truncate: 截断样本量会使整批统计失效'
+    source: 本轮决定
+    type: enum
+    unit: ''
+    values:
+    - abort_run
+  stage: S3
+  version: 0.1.0
+- id: m6_harness
+  params:
+  - default: per_cell
+    enters_manifest: false
+    id: resume_policy
+    kind: resource
+    source: (自)
+    type: enum
+    unit: ''
+    values:
+    - per_cell
+    - whole_batch
+  - default: 4
+    enters_manifest: false
+    id: max_parallel_runs
+    kind: resource
+    range:
+    - 1
+    - 64
+    source: (自)
+    type: int
+    unit: ''
+  - default: 0.8
+    enters_manifest: true
+    id: power_target
+    kind: adjudication
+    range:
+    - 0.7
+    - 0.95
+    sensitivity: high
+    source: (自)
+    type: float
+    unit: ''
+  - default: 30
+    enters_manifest: true
+    id: reps_per_cell
+    kind: structural
+    note: '㊲ E-A组: 因子格内重复数; A 组『≥2000 局』须能由 场景×强度档×reps 机读还原, 否则规模无法验收'
+    range:
+    - 1
+    - 1000
+    sensitivity: high
+    source: (自)
+    type: int
+    unit: ''
+  - default: rng_streams_and_scenario
+    enters_manifest: true
+    id: rep_variance_source
+    kind: structural
+    note: '㊳ 复核结论: 随机流由 util/rng.py 的 SeedSequence.split(n) 派生独立子流(故换种子构成独立抽样); 但解析/查表路径(毁伤标定, aero_table)换 seed 不产生分布差异. 必须声明本次重复的方差到底来自哪里'
+    sensitivity: high
+    source: (自)
+    type: enum
+    unit: ''
+    values:
+    - rng_streams_and_scenario
+    - rng_streams_only
+    - scenario_only
+  - default: 0
+    enters_manifest: true
+    id: scenario_sample_seed
+    kind: stochastic
+    note: '㊳ 与 reps_per_cell 分开登记: 一个管随机流分叉, 一个管场景实例抽样; 否则事后无从分辨『重复30次』是30个场景还是1个场景×30次噪声'
+    range:
+    - 0
+    - 2147483647
+    sensitivity: high
+    source: (自)
+    type: int
+    unit: ''
+  - default: true
+    enters_manifest: true
+    id: strength_per_batch
+    kind: structural
+    note: '㊳ V1′: 上游 KinematicUgv 强度旋钮为构造期标量, 跨 batch 不独立 ⇒ 一个强度档=一个 batch(档间并行, 不混批); 非缺陷, 是 S0 排产约束'
+    source: (自)
+    type: bool
+    unit: ''
+  - default: main
+    enters_manifest: true
+    id: batch_class
+    kind: structural
+    note: '㊲ 批类别: 主批(进结论)/体检批(exploit 搜索, 须报体检集规模)/变异批(裁判灵敏度标定, 不进结论)'
+    sensitivity: high
+    source: (自)
+    type: enum
+    unit: ''
+    values:
+    - main
+    - probe
+    - mutation
+  - default: 200
+    enters_manifest: false
+    id: disk_quota_gb
+    kind: resource
+    note: '㊲ A5/D5: S0 启动前预检余量; 不足即拒绝启动, 不等跑到一半 abort_run 烧算力'
+    range:
+    - 10
+    - 20000
+    source: (自)
+    type: float
+    unit: GB
+  stage: S0/S3
+  version: 0.1.0
+registry_date: '2026-12-28'
+registry_version: 0.3.0
+side: public

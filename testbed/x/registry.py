@@ -61,18 +61,22 @@ SPEC_FIELDS = ("id", "kind", "type", "unit", "default", "range", "values",
 #  因为它们不在 12 字段禁令内、且是 §14.3 已出现的 levels/anchor 惯例）
 LEGACY_PARAM_FIELDS = ("levels", "anchor", "item_values", "verify", "on_invalid")
 
-#: 两档都必填的核心字段（缺任一 ⇒ R-FLD-02）
+#: 两档都必填的核心字段（缺任一 ⇒ R-FLD-02）。
+#  注: sensitivity 在兼容档仅当 enters_manifest=true 时必填（v0 有 8 个
+#  resource 参数无 sensitivity, 见 SPEC_DEVIATIONS D1）; 严格档一律必填。
 ALWAYS_REQUIRED_FIELDS = ("id", "kind", "type", "unit", "default",
-                          "source", "enters_manifest", "sensitivity")
+                          "source", "enters_manifest")
 
 #: sensitivity 允许域（v0 只用 high/medium；low 为字面预留）
 SENSITIVITIES = ("high", "medium", "low")
 
 #: 与 v0 数据的事实性分歧（只记录、不改数据、不改 SPEC）
 SPEC_DEVIATIONS = (
-    "D1: SPEC §2 要求 note/assessment_only/hot_reload 必填，但 module_registry_v0.yaml "
-    "v0.3.0 有 33 项缺 note/hot_reload、52 项缺 assessment_only ⇒ 字面档必然全拒；"
-    "默认档放行遗留缺省（按 False/'' 语义处理），建议 v0.4.0 补齐字段。",
+    "D1: SPEC §2 要求 note/hot_reload/assessment_only/sensitivity 必填(不补默认)，但 "
+    "module_registry_v0.yaml v0.3.0 有 33 项缺 note/hot_reload、52 项缺 assessment_only、"
+    "8 项缺 sensitivity(含 enters_manifest=true 的 m6_harness.strength_per_batch) ⇒ 字面档"
+    "必然全拒、连自身数据都加载不了。故默认=兼容档(放行遗留缺省, 按 False/'' 语义); "
+    "validate_strict=True=SPEC 字面档(由 test 固化这一分歧), 建议 v0.4.0 补齐后再切默认。",
     "D2: SPEC §2 的 source 枚举是圆括号 '(锚)'，v0 数据用方括号 '[锚]' 并有 3 项自由文本 "
     "source（工程纪律/版本冻结要求/本轮决定）⇒ 默认档把自由文本归类为 untagged 自定值，"
     "字面档一律拒绝。",
@@ -236,9 +240,11 @@ class Registry:
                 raise ParamError("R-FLD-02", key, f"缺少必填字段 {f}",
                                  None, ALWAYS_REQUIRED_FIELDS)
 
-        # R-FLD-03: SPEC 字面档 ⇒ note/hot_reload/assessment_only 亦必填（不补默认）
+        # R-FLD-03: SPEC 字面档 ⇒ note/hot_reload/assessment_only/sensitivity 亦必填（不补默认）
+        # 兼容档（分歧 D1）: 这四项均放行遗留缺省（v0 连 enters_manifest=true 的
+        # m6_harness.strength_per_batch 也缺 sensitivity，兼容档若强查则 v0 不可加载）。
         if self.validate_strict:
-            for f in ("note", "hot_reload", "assessment_only"):
+            for f in ("note", "hot_reload", "assessment_only", "sensitivity"):
                 if f not in p:
                     raise ParamError("R-FLD-03", key,
                                      f"SPEC 字面档要求必填字段 {f}（不补默认）",
@@ -341,6 +347,10 @@ class Registry:
                              bad, (lo, hi))
 
     # -- 查询 API -----------------------------------------------------------
+
+    def has(self, key: str) -> bool:
+        """``模块id.参数id`` 是否在册（不抛异常版查询）。"""
+        return key in self._params
 
     def param(self, key: str) -> ParamDef:
         """按 ``模块id.参数id`` 取参数定义；不存在 ⇒ ParamError(R-ID-01)。"""

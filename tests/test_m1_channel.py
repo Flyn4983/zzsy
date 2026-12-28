@@ -1,0 +1,483 @@
+"""m1_channel 单模块黄金测试（T-B 口径：无 GPU / 无 UE / 无席位 / 无网）。
+
+随机性断言按 §16 的"分布 + 单调性 + 不变量"三重口径，不拿黄金值当挡箭牌：
+- 分布：固定种子下经验丢包率与 1−p_ok 偏差 < 6σ；
+- 单调性：距离 ↑ ⇒ p_los 单调不增；video_loss_rate 档位 ↑ ⇒ 平均 staleness
+  单调不降；insertion 表档位 ↑ ⇒ 平均 staleness 单调不降（抓"退化注入错层"
+  最省力的探针）；
+- 不变量：无 NaN/Inf、概率 ∈ [0,1]、固定 seed 两次 step 序列逐值相等；
+- fail-fast：表外查询 / 表缺项 / 枚举外值 / 越界一律报错（不夹取、不静默）。
+"""
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from testbed.modules.m1_channel import (
+    DECLARED_NOT_CONSUMED,
+    GoldenTableLosOracle,
+    Grid2DTable,
+    M1ParamError,
+    Module,
+    SyntheticGeometryLosOracle,
+    TableError,
+)
+from testbed.modules.m1_channel.los_oracle import LosAnswer, LosQuery
+
+SEED_CTX = {"master_seed": 20261228, "run_index": 0}
+DT = 0.1  # sys.clock.dt_s（测试值，落在注册表 range [0.0167, 0.2] 内）
+
+
+# --------------------------------------------------------------------------- #
+# 夹具（鸭子类型 eff/world_view：不 import testbed.x / testbed.telemetry）
+# --------------------------------------------------------------------------- #
+
+def eff_base(**over):
+    """eff 基线：注册表 default 起步；over 覆盖被测因子。"""
+    base = {
+        "video_loss_rate": 0.05,
+        "ctrl_loss_rate": 0.0,
+        "video_latency_ms": 120,
+        "video_fail_mode": "none",
+        "gnss_mode": "nominal",
+        "gnss_noise_m": 2.0,
+        "gnss_bias_m": [0.0, 0.0, 0.0],
+        "insertion_db": 8.0,
+        # 机制键（非注册表实体参数）：值域注入，供"insertion 满量程"溯源
+        "param_domains": {"insertion_db": [0.0, 25.0]},
+        "sys.clock.dt_s": DT,
+    }
+    base.update(over)
+    return base
+
+
+def insertion_table(uniform=None, values=None, missing_row=None):
+    """注入用插入损耗离线表（距离 × 单高度档 0-100m；表由构造参数传入）。"""
+    dist = [10.0, 100.0, 300.0, 1000.0]
+    if values is None:
+        if uniform is not None:
+            values = [[float(uniform)] for _ in dist]
+        else:
+            values = [[2.0], [8.0], [14.0], [20.0]]
+    values = [list(r) for r in values]
+    if missing_row is not None:
+        values[missing_row] = [None]  # 缺项
+    return Grid2DTable("insertion_umi_v0", dist, [0.0, 100.0], values,
+                       value_domain=(0.0, float("inf")))
+
+
+def fixed_los(value):
+    """常数 p_los 黄金表（隔离 LOS 随机性用）。"""
+    return GoldenTableLosOracle(Grid2DTable(
+        "p_los_fixed", [10.0, 1000.0], [0.0, 100.0],
+        [[float(value)], [float(value)]], value_domain=(0.0, 1.0)))
+
+
+def golden_los():
+    """黄金 p_los 表（UMi 形态示意：距离单调不增；数值非引用值，(自)）。"""
+    return GoldenTableLosOracle(Grid2DTable(
+        "p_los_umi_v0", [10.0, 50.0, 100.0, 300.0, 1000.0], [0.0, 100.0],
+        [[0.95], [0.60], [0.19], [0.05], [0.02]], value_domain=(0.0, 1.0)))
+
+
+def build(eff=None, oracle=None, table=None, seed_ctx=None):
+    m = Module(los_oracle=oracle or golden_los(), insertion_table=table or insertion_table())
+    m.configure(eff if eff is not None else eff_base())
+    m.reset(seed_ctx or SEED_CTX)
+    return m
+
+
+def view(x=100.0, eid="U1", z=40.0):
+    return {"entities": [{"entity_id": eid, "position_m": [x, 0.0, z]}]}
+
+
+def run(m, n_ticks, x=100.0):
+    """跑 n_ticks 步，返回 (records, events)。"""
+    recs, evs = [], []
+    for _ in range(n_ticks):
+        r, e = m.step(DT, view(x))
+        recs.extend(r)
+        evs.extend(e)
+    return recs, evs
+
+
+def assert_invariants(records):
+    """不变量：无 NaN/Inf、概率 ∈ [0,1]、staleness/latency 为非负整数。"""
+    for r in records:
+        for name in ("confidence", "p_los", "insertion_db"):
+            v = getattr(r, name)
+            assert math.isfinite(v), f"{name} 非有限值 {v!r}"
+        assert 0.0 <= r.confidence <= 1.0
+        assert 0.0 <= r.p_los <= 1.0
+        assert r.insertion_db >= 0.0
+        assert r.staleness_ms >= 0
+        assert isinstance(r.staleness_ms, int)
+
+
+# --------------------------------------------------------------------------- #
+# 契约面与 fail-fast
+# --------------------------------------------------------------------------- #
+
+def test_contract_surface_and_self_check_clean():
+    m = build()
+    meta = m.meta()
+    assert meta.module_id == "m1_channel" and meta.version == "0.1.0"
+    assert meta.rng_backend in ("numpy.random.SeedSequence.spawn", "random.Random(sha256-key)")
+    assert m.self_check() == []  # 接线齐全 ⇒ 自检通过
+    # 未 reset 禁止 step（随机流未派生就不许跑，杜绝隐式全局 RNG）
+    m2 = Module(los_oracle=golden_los(), insertion_table=insertion_table())
+    m2.configure(eff_base())
+    with pytest.raises(RuntimeError):
+        m2.step(DT, view())
+
+
+def test_missing_wiring_self_check_nonempty():
+    m = Module()
+    m.configure(eff_base())
+    problems = m.self_check()
+    assert problems, "oracle/表都没接，self_check 必须非空"
+    assert any("R-M1-07" in p for p in problems)
+
+
+def test_bad_table_self_check_nonempty():
+    """坏表（p_los 超 [0,1] 域）⇒ self_check 非空且指到坏格位置。"""
+    bad = Grid2DTable("p_los_bad", [10.0, 100.0], [0.0, 100.0], [[0.5], [1.5]])
+    m = Module(los_oracle=GoldenTableLosOracle(bad), insertion_table=insertion_table())
+    m.configure(eff_base())
+    problems = m.self_check()
+    assert problems and any("R-M1-11" in p for p in problems)
+
+
+@pytest.mark.parametrize(
+    "over,rule",
+    [
+        ({"video_loss_rate": 0.7}, "R-M1-03"),      # 越界（注册表 range 上界 0.60）
+        ({"video_loss_rate": -0.01}, "R-M1-03"),
+        ({"video_fail_mode": "snow"}, "R-M1-04"),    # 枚举外值
+        ({"gnss_mode": "deny"}, "R-M1-04"),
+        ({"video_latency_ms": 5}, "R-M1-03"),        # 下界 10
+        ({"gnss_bias_m": [600.0, 0.0, 0.0]}, "R-M1-06"),  # vec3 分量越界
+        ({"gnss_bias_m": [1.0, 2.0]}, "R-M1-05"),    # vec3 形状
+        ({"gnss_noise_m": float("nan")}, "R-M1-01"),  # 非有限数
+    ],
+)
+def test_param_fail_fast(over, rule):
+    """fail-fast：错误串含 参数id + 规则号 + 实得值 + 允许域（SPEC §2）。"""
+    m = Module(los_oracle=golden_los(), insertion_table=insertion_table())
+    with pytest.raises(M1ParamError) as exc:
+        m.configure(eff_base(**over))
+    msg = str(exc.value)
+    for key in over:
+        assert key in msg
+    assert rule in msg
+
+
+def test_param_missing_fails():
+    eff = eff_base()
+    del eff["ctrl_loss_rate"]
+    m = Module(los_oracle=golden_los(), insertion_table=insertion_table())
+    with pytest.raises(M1ParamError, match="R-M1-02"):
+        m.configure(eff)
+
+
+def test_namespaced_keys_accepted():
+    """eff 鸭子类型：短名与 m1_channel. 前缀名都接受（不 import 装配类）。"""
+    m = build(eff={"m1_channel.video_loss_rate": 0.1,
+                   "m1_channel.ctrl_loss_rate": 0.0,
+                   "m1_channel.video_latency_ms": 120,
+                   "m1_channel.video_fail_mode": "none",
+                   "m1_channel.gnss_mode": "nominal",
+                   "m1_channel.gnss_noise_m": 0.0,
+                   "m1_channel.gnss_bias_m": [0.0, 0.0, 0.0],
+                   "m1_channel.insertion_db": 8.0})
+    recs, _ = run(m, 10)
+    assert recs and m.used_param_ids()
+
+
+# --------------------------------------------------------------------------- #
+# 离线表插值（§18.4：不外推、不夹取、缺项即错）
+# --------------------------------------------------------------------------- #
+
+def test_table_interpolation_and_monotonic_distance():
+    """距离增大 ⇒ 表值（p_los 黄金表）单调不增；区间内为线性插值。"""
+    oracle = golden_los()
+    prev = None
+    for dist in (10.0, 25.0, 50.0, 100.0, 200.0, 300.0, 650.0, 1000.0):
+        ans = oracle.query(LosQuery("U1@drone", "SEAT-0", (dist, 0.0, 40.0), (0.0, 0.0, 30.0)))
+        assert 0.0 <= ans.p_los <= 1.0
+        if prev is not None:
+            assert ans.p_los <= prev + 1e-12, f"距离 {dist} 处 p_los 违反了单调不增"
+        prev = ans.p_los
+    # 线性插值点位：10-50 区间中点 30 ⇒ (0.95+0.60)/2
+    mid = oracle.query(LosQuery("a", "b", (30.0, 0.0, 0.0), (0.0, 0.0, 0.0)))
+    assert math.isclose(mid.p_los, 0.775, abs_tol=1e-9)
+
+
+def test_table_out_of_range_raises_no_extrapolation():
+    """表外坐标 ⇒ TableError（明确报错，不外推、不夹取）。"""
+    t = insertion_table()
+    with pytest.raises(TableError, match="R-M1-09"):   # 距离超出上界 1000
+        t.query(1001.0, 40.0)
+    with pytest.raises(TableError, match="R-M1-09"):   # 距离低于下界
+        t.query(1.0, 40.0)
+    with pytest.raises(TableError, match="R-M1-10"):   # 高度超出档界域
+        t.query(100.0, 200.0)
+    oracle = golden_los()
+    with pytest.raises(TableError):                     # 经 oracle 也直接上抛，不吞
+        oracle.query(LosQuery("a", "b", (2000.0, 0.0, 0.0), (0.0, 0.0, 0.0)))
+
+
+def test_table_missing_entry_raises():
+    """表缺项 ⇒ 构造即报错（不补默认、不夹取）。"""
+    with pytest.raises(TableError, match="R-M1-08"):
+        insertion_table(missing_row=2)
+
+
+def test_module_nlos_path_through_table():
+    """NLOS 出现时 insertion_db 确实取自注入表（信息层记录可见非零衰减值）。"""
+    m = build(oracle=fixed_los(0.0))  # 恒 NLOS（驻留到期后）
+    recs, _ = run(m, 40)
+    assert any(r.insertion_db > 0.0 for r in recs)
+    assert all(r.nlos_reason == "los_state" or "shadow" in r.nlos_reason or r.insertion_db == 0.0 for r in recs)
+    assert_invariants(recs)
+
+
+# --------------------------------------------------------------------------- #
+# 合成几何替身（无 UE）与黄金表替身（无场景）
+# --------------------------------------------------------------------------- #
+
+def test_synthetic_geometry_oracle_basics():
+    boxes = [((40.0, -60.0, 0.0), (60.0, 60.0, 50.0))]  # 一堵"楼"横在中间
+    oracle = SyntheticGeometryLosOracle(boxes, n_rays=16)
+    q_block = LosQuery("U1@drone", "SEAT-0", (100.0, 0.0, 30.0), (0.0, 0.0, 30.0))
+    q_clear = LosQuery("U1@drone", "SEAT-0", (100.0, 300.0, 30.0), (0.0, 300.0, 30.0))
+    a_block, a_clear = oracle.query(q_block), oracle.query(q_clear)
+    assert a_block.p_los < 1.0 and a_block.nlos_reason != "no_geometry"
+    assert a_clear.p_los == 1.0 and a_clear.nlos_reason == "ray_clear"
+    # 确定性：同查询两次逐值相等（可复算 = T-B 前提）
+    assert oracle.query(q_block) == a_block
+
+
+def test_golden_oracle_has_no_scene():
+    """黄金表替身只吃坐标，不依赖任何场景资产/UE 实体。"""
+    a = fixed_los(0.5).query(LosQuery("tx", "rx", (100.0, 0.0, 40.0), (0.0, 0.0, 40.0)))
+    assert isinstance(a, LosAnswer) and a.p_los == 0.5
+
+
+# --------------------------------------------------------------------------- #
+# 不变量①：固定 seed ⇒ 两次 step 序列逐值相等（且换 run 流互不污染）
+# --------------------------------------------------------------------------- #
+
+def _bytes_of(recs, evs):
+    return ("\n".join(r.canonical_json() for r in recs)
+            + "\n#\n"
+            + "\n".join(e.canonical_json() for e in evs)).encode("utf-8")
+
+
+def test_reproducible_same_seed_bitwise():
+    a_recs, a_evs = run(build(), 60)
+    b_recs, b_evs = run(build(), 60)
+    assert _bytes_of(a_recs, a_evs) == _bytes_of(b_recs, b_evs)
+
+
+def test_reset_rewinds_streams():
+    """同一 seed_ctx 二次 reset ⇒ 序列逐值相等（随机流可由 seed_ctx 完整重建）。"""
+    m = build()
+    first = _bytes_of(*run(m, 30))
+    m.reset(SEED_CTX)
+    second = _bytes_of(*run(m, 30))
+    assert first == second
+
+
+def test_run_index_gives_independent_stream():
+    """不同 run_index ⇒ 子流派生互不污染（同参数下轨迹应不同）。"""
+    a = _bytes_of(*run(build(seed_ctx={"master_seed": 7, "run_index": 0}), 40))
+    b = _bytes_of(*run(build(seed_ctx={"master_seed": 7, "run_index": 1}), 40))
+    assert a != b
+
+
+# --------------------------------------------------------------------------- #
+# 不变量②：分布检验（§16 T-B 口径，固定种子大样本）
+# --------------------------------------------------------------------------- #
+
+def test_distribution_loss_rate_matches_p():
+    """恒 LOS 下经验丢包率 ≈ video_loss_rate：偏差 < 6σ（大样本二项界）。
+
+    staleness_ms == dt-interval 修正值 ⇔ 对应帧成功投递（见 step() 的定时器
+    数学：帧在 t+latency 到期，staleness 恒等于 now−fire，每丢一帧多挂 dt）。
+    """
+    p = 0.15
+    m = build(eff_base(video_loss_rate=p), oracle=fixed_los(1.0))
+    recs, _ = run(m, 20000)
+    warm = 100
+    tail = recs[warm:]
+    # staleness 取到最小值（80ms = 一个图传周期的挂账底数）⇔ 对应帧成功投递
+    min_stale = min(r.staleness_ms for r in tail)
+    delivered = sum(1 for r in tail if r.staleness_ms == min_stale)
+    frac = delivered / len(tail)
+    sigma = math.sqrt((1 - p) * p / len(tail))
+    assert abs(frac - (1 - p)) < 6 * sigma, f"经验投递率 {frac:.4f} 偏离 {1 - p}（σ={sigma:.4f}）"
+
+
+# --------------------------------------------------------------------------- #
+# 单调性探针（抓"退化注入错层"）
+# --------------------------------------------------------------------------- #
+
+def _mean_staleness(**over):
+    m = build(eff_base(**over))
+    recs, _ = run(m, 4000)
+    tail = recs[500:]
+    return sum(r.staleness_ms for r in tail) / len(tail)
+
+
+def test_monotonic_mean_staleness_in_video_loss():
+    means = [_mean_staleness(video_loss_rate=p) for p in (0.0, 0.05, 0.15, 0.30)]
+    for lo, hi in zip(means, means[1:]):
+        assert hi >= lo - 1e-9, f"video_loss_rate 档位增大但平均 staleness 下降：{means}"
+    assert means[-1] > means[0], "首末档必须拉开，否则退化根本没进信息层"
+
+
+def test_monotonic_mean_staleness_in_insertion_table():
+    """恒 NLOS：插入损耗表档位 ↑ ⇒ 平均 staleness 单调不降（physical 参数生效）。"""
+    means = []
+    for uniform in (2.0, 10.0, 22.0):
+        m = build(eff_base(video_loss_rate=0.0), oracle=fixed_los(0.0),
+                  table=insertion_table(uniform=uniform))
+        recs, _ = run(m, 4000)
+        tail = recs[500:]
+        means.append(sum(r.staleness_ms for r in tail) / len(tail))
+    assert means[0] < means[1] < means[2], f"insertion 表档位增大 ⇒ staleness 应严格上升：{means}"
+
+
+def test_zero_loss_link_stays_fresh():
+    """丢包 0 + 恒 LOS ⇒ staleness 不超过一个图传周期（无伪退化；反证上两条单调性可信）。"""
+    m = build(eff_base(video_loss_rate=0.0), oracle=fixed_los(1.0))
+    recs, evs = run(m, 2000)
+    assert all(r.staleness_ms <= 120 for r in recs[10:])
+    assert [e for e in evs if e.link == "video"] == []
+
+
+# --------------------------------------------------------------------------- #
+# 事件定时器（§13.7：到期即事件，不靠逐 tick 轮询）
+# --------------------------------------------------------------------------- #
+
+def test_latency_fires_at_exact_sim_time_not_tick():
+    """latency=120ms、dt=50ms ⇒ 帧在第 3 tick（150ms）可见且 staleness=30ms，
+
+    即到期时刻是精确的 send+latency=120ms，**不是**量化到 tick 的 100/150ms。
+    若是逐 tick 轮询近似，staleness 只会是 50/100 的整数倍。
+    """
+    m = build(eff_base(video_loss_rate=0.0, video_latency_ms=120))
+    r1, _ = m.step(0.05, view())   # t=50
+    r2, _ = m.step(0.05, view())   # t=100：120ms 未到期 ⇒ 挂账 100
+    r3, _ = m.step(0.05, view())   # t=150：120ms 已到期 ⇒ staleness=30
+    assert r2[0].staleness_ms == 100
+    assert r3[0].staleness_ms == 30
+
+
+def test_event_names_and_transitions():
+    """事件名只允许 LinkDegraded/LinkRecovered（与 §15 事件集合风格一致），
+
+    且同一 (entity, link) 的状态迁移交替出现、无连续重复。
+    """
+    m = build(eff_base(video_loss_rate=0.30, video_latency_ms=120))
+    _, evs = run(m, 2000)
+    assert evs, "高丢包下必须产生退化事件"
+    assert {e.name for e in evs} <= {"LinkDegraded", "LinkRecovered"}
+    seen_video = [e for e in evs if e.link == "video"]
+    for a, b in zip(seen_video, seen_video[1:]):
+        assert a.name != b.name, "同一链路不允许连续同名事件（必须是状态迁移）"
+
+
+# --------------------------------------------------------------------------- #
+# 控制链与图传链分离（注册表注：两者不得合并）
+# --------------------------------------------------------------------------- #
+
+def test_ctrl_and_video_chains_are_independent():
+    """video 丢包高不拖累 ctrl；ctrl 丢包高才产生 ctrl 链路事件。"""
+    # A：video 差、ctrl 好 ⇒ ctrl 新鲜度始终 ≤ 一档，video 挂账
+    mA = build(eff_base(video_loss_rate=0.45, ctrl_loss_rate=0.0))
+    recsA, evsA = run(mA, 1500)
+    assert max(r.ctrl_fresh_ms for r in recsA[20:]) <= 250
+    assert max(r.staleness_ms for r in recsA[20:]) > 120
+    # B：ctrl 差、video 好 ⇒ ctrl 链路事件出现，video 不产生退化事件
+    mB = build(eff_base(video_loss_rate=0.0, ctrl_loss_rate=0.55))
+    recsB, evsB = run(mB, 1500)
+    ctrl_evs = [e for e in evsB if e.link == "ctrl"]
+    assert ctrl_evs, "ctrl_loss 高企必须报出 ctrl 链路事件"
+    assert all(e.name in ("LinkDegraded", "LinkRecovered") for e in ctrl_evs)
+
+
+# --------------------------------------------------------------------------- #
+# GNSS 语义（jam 剥夺 / spoof 偏差 / degrade 噪声 / nominal 直传）
+# --------------------------------------------------------------------------- #
+
+def test_gnss_jam_denies_position():
+    m = build(eff_base(gnss_mode="jam"))
+    recs, _ = run(m, 20)
+    assert all(r.position_est_m is None for r in recs)
+    assert all("position" in r.denied_fields for r in recs)
+
+
+def test_gnss_spoof_uses_registered_bias():
+    m = build(eff_base(gnss_mode="spoof", gnss_bias_m=[50.0, -20.0, 0.0], gnss_noise_m=0.0))
+    recs, _ = run(m, 5, x=100.0)
+    for r in recs:
+        assert r.position_est_m is not None
+        assert math.isclose(r.position_est_m[0], 150.0, abs_tol=1e-9)
+        assert math.isclose(r.position_est_m[1], -20.0, abs_tol=1e-9)
+
+
+def test_gnss_degrade_noise_distribution():
+    """degrade：位置噪声经验平均 |dx| ≈ σ·sqrt(2/π)（正态绝对值矩），且同 seed 可复现。"""
+    sigma = 10.0
+    recs, _ = run(build(eff_base(gnss_mode="degrade", gnss_noise_m=sigma)), 2000)
+    dx = [r.position_est_m[0] - 100.0 for r in recs[100:]]
+    mean_abs = sum(abs(v) for v in dx) / len(dx)
+    expect = sigma * math.sqrt(2.0 / math.pi)  # 正态绝对值矩 E|X| = σ·sqrt(2/π)
+    # 均值的标准误 ≈ σ·sqrt(1−2/π)/sqrt(n) ≈ 0.14 ⇒ 0.9 ≈ 6σ，误差不可能靠运气过
+    assert abs(mean_abs - expect) < 0.9, f"经验 |dx| 均值 {mean_abs:.2f} 偏离理论 {expect:.2f}"
+    # 不变量：噪声非零且不炸
+    assert max(abs(v) for v in dx) < 10 * sigma
+
+
+def test_gnss_nominal_passthrough():
+    recs, _ = run(build(), 5)
+    assert all(r.position_est_m == (100.0, 0.0, 40.0) for r in recs)
+
+
+# --------------------------------------------------------------------------- #
+# 退化"注错层"探针：video_fail_mode 各档的语义都必须落在信息字段上
+# --------------------------------------------------------------------------- #
+
+def test_fail_mode_semantics_on_information_fields():
+    # freeze：画面冻结 = 旧帧挂账 ⇒ observable 恒 True 但 staleness 涨
+    m = build(eff_base(video_fail_mode="freeze", video_loss_rate=0.45))
+    recs, _ = run(m, 800)
+    assert all(r.observable for r in recs)
+    assert max(r.staleness_ms for r in recs[20:]) > 120
+    # black：停摆即黑屏 ⇒ observable 出现 False，且与 degraded 事件同步
+    m = build(eff_base(video_fail_mode="black", video_loss_rate=0.45))
+    recs, evs = run(m, 800)
+    assert any(not r.observable for r in recs[50:])
+    assert any(e.link == "video" for e in evs)
+    # lowres：细节字段剥夺 = denied_fields（信息裁剪，不是"渲染糊一点"）
+    m = build(eff_base(video_fail_mode="lowres"))
+    recs, _ = run(m, 10)
+    assert all("video_hi_res" in r.denied_fields for r in recs)
+
+
+def test_record_size_budget():
+    """单条信息层记录字节数量级检查（§18.5 预算口径；只设上界防失控）。"""
+    recs, _ = run(build(eff_base(gnss_mode="degrade")), 10)
+    sizes = [len(r.canonical_json().encode("utf-8")) for r in recs]
+    assert max(sizes) < 400, f"单条记录 {max(sizes)} B，超出信息层记录合理量级"
+
+
+def test_declared_params_never_consumed():
+    """p_los 不作为标量参数读取（它经 oracle/表注入）——依赖审计的锚点。"""
+    m = build()
+    run(m, 20)
+    for pid in DECLARED_NOT_CONSUMED:
+        assert pid not in m.used_param_ids()

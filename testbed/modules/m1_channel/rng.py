@@ -47,7 +47,8 @@ class StreamRng:
         self._generators: Dict[str, object] = {}
         if HAS_NUMPY:
             # spawn_key 提供 (模块流域, run) 两级域分离；run 之间、模块之间不复用流
-            ss = SeedSequence(seed=master, spawn_key=(1, run_index))
+            # （numpy 2.x 的 seed 仅可按位置传；spawn_key 显式传元组）
+            ss = SeedSequence(master, spawn_key=(1, run_index))
             for name, child in zip(STREAM_NAMES, ss.spawn(len(STREAM_NAMES))):
                 self._generators[name] = default_rng(child)
             self.backend = "numpy.random.SeedSequence.spawn"

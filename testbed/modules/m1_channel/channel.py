@@ -31,42 +31,23 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from .los_oracle import LosAnswer, LosOracle, LosQuery, horizontal_distance_m
+from .params import (
+    DEFAULT_INSERTION_FULL_SCALE_DB,
+    DECLARED_NOT_CONSUMED,
+    ENUM_PARAMS,
+    FLOAT_PARAMS,
+    M1_PARAM_IDS,
+    M1ParamError,
+    VEC3_PARAMS,
+    fmt_err as _fmt_err,
+)
 from .rng import HAS_NUMPY, STREAM_NAMES, StreamRng
 from .tables import Grid2DTable
 
 MODULE_ID = "m1_channel"
 MODULE_VERSION = "0.1.0"
 
-# ---- 注册表对齐（docs/research/params/module_registry_v0.yaml, registry_version 0.3.0）----
-# 下列"安全域"仅与注册表 v0.3.0 对齐做二次拦截；范围的唯一真源是注册表。
-FLOAT_PARAMS: Dict[str, Dict[str, Any]] = {
-    "video_loss_rate": {"kind": "stochastic", "range": (0.0, 1.0)},
-    "ctrl_loss_rate": {"kind": "stochastic", "range": (0.0, 1.0)},
-    "video_latency_ms": {"kind": "temporal", "range": (0.0, 10000.0)},
-    "gnss_noise_m": {"kind": "stochastic", "range": (0.0, 100.0)},
-    "insertion_db": {"kind": "physical", "range": (0.0, 25.0)},
-}
-ENUM_PARAMS: Dict[str, Dict[str, Any]] = {
-    "video_fail_mode": {"kind": "structural", "values": ["none", "freeze", "black", "lowres"]},
-    "gnss_mode": {"kind": "structural", "values": ["nominal", "degrade", "jam", "spoof"]},
-}
-VEC3_PARAMS: Dict[str, Dict[str, Any]] = {
-    "gnss_bias_m": {"kind": "physical", "range": (-500.0, 500.0)},
-}
-# 注册表 id `p_los` 在本实现中是 **oracle 注入的逐查询量**（离线表插值结果），
-# 不作为标量 eff 参数读取；此声明供表现无关性测试审计"未读取"之实。
-DECLARED_NOT_CONSUMED: Tuple[str, ...] = ("p_los",)
-
-# insertion_db 满量程缺省兜底（= registry v0.3.0 insertion_db range 上界；可被 param_domains 覆盖）
-_DEFAULT_INSERTION_FULL_SCALE_DB = 25.0
-
-
-class M1ParamError(ValueError):
-    """m1 参数校验错误；错误串格式：模块id.参数id + 规则号 + 实得值 + 允许域。"""
-
-
-def _fmt_err(param_id: str, rule: str, value: Any, allowed: str) -> str:
-    return f"{MODULE_ID}.{param_id} {rule} value={value!r} allowed={allowed}"
+# 参数契约与规则号在 params.py（与注册表逐 id 对齐），本文件只引用不重复定义。
 
 
 @dataclass(frozen=True)
@@ -199,6 +180,8 @@ class Module:
         self._ctrl_degraded: Dict[str, bool] = {}
         self._positions: Dict[str, Tuple[float, float, float]] = {}
         self._seen: set = set()
+        self._tick_ctx: Dict[str, dict] = {}
+        self._ctrl_ever_ok: Dict[str, bool] = {}
 
     # ---- 契约：meta -------------------------------------------------------
 
@@ -277,7 +260,7 @@ class Module:
             cfg[pid] = (float(v[0]), float(v[1]), float(v[2]))
 
         # 满量程溯源：优先装配层注入的值域表；缺省回退并记 diag（不静默——diag 留痕）
-        full_scale = _DEFAULT_INSERTION_FULL_SCALE_DB
+        full_scale = DEFAULT_INSERTION_FULL_SCALE_DB
         if "param_domains" in eff:
             domains = eff["param_domains"]
             if isinstance(domains, Mapping) and "insertion_db" in domains:
@@ -337,6 +320,8 @@ class Module:
         self._ctrl_degraded = {}
         self._positions = {}
         self._seen = set()
+        self._tick_ctx = {}
+        self._ctrl_ever_ok = {}
         self._reset_done = True
 
     # ---- 契约：step -------------------------------------------------------
@@ -377,6 +362,8 @@ class Module:
                 self._ctrl_latest_ms[eid] = 0
                 self._los_state[eid] = True
                 self._last_flip_s[eid] = 0.0
+                self._video_degraded[eid] = False
+                self._ctrl_degraded[eid] = False
 
             # 几何经注入接口（判据 6：模块本体不算遮挡）
             tx_ent = str(ent.get("video_tx_entity_id", f"{eid}@drone"))
@@ -435,6 +422,7 @@ class Module:
             else:
                 if job.payload["deliver"]:
                     self._ctrl_latest_ms[job.entity_id] = max(fire_ms, self._ctrl_latest_ms.get(job.entity_id, 0))
+                    self._ctrl_ever_ok[job.entity_id] = True
 
         # 3) 出记录 + 状态迁移事件（实体序 = world_view 序，确定）
         records: List[OperatorViewRecord] = []
@@ -454,8 +442,9 @@ class Module:
                     reason=(f"staleness_ms={staleness_ms}>video_latency_ms={int(round(latency_ms))}"
                             if deg else f"staleness_ms={staleness_ms}<=video_latency_ms={int(round(latency_ms))}"),
                 ))
-            # —— 控制链 degraded/recovered（阈值 = 2×dt_s，注入值导出）
-            ctrl_deg = ctrl_fresh_ms > ctrl_stall_gt_ms
+            # —— 控制链 degraded/recovered（阈值 = 2×dt_s，注入值导出；
+            #    v0 纪律：首包到达前的启动窗口不评停摆——启动超时归席位层 lockstep 契约，不归信道）
+            ctrl_deg = self._ctrl_ever_ok.get(eid, False) and ctrl_fresh_ms > ctrl_stall_gt_ms
             if ctrl_deg != self._ctrl_degraded[eid]:
                 self._ctrl_degraded[eid] = ctrl_deg
                 events.append(LinkEvent(
@@ -466,12 +455,12 @@ class Module:
                 ))
 
             # —— 可见性（信息层修饰，按 video_fail_mode；画面档不在这里也不该在这里）
-            fresh = staleness_ms <= int(round(latency_ms))
             fail_mode = cfg["video_fail_mode"]
             if fail_mode == "black":
-                observable = staleness_ms == 0
+                # black：链路停摆（已 degraded）即黑屏；恢复投递即亮
+                observable = not deg
             elif fail_mode in ("freeze", "lowres", "none"):
-                observable = True  # freeze：旧帧挂账（staleness 已表达退化）；none：仅记录挂账
+                observable = True  # freeze：旧帧挂账（退化由 staleness_ms 表达）；none：仅记录挂账
             else:  # 理论不可达（configure 已枚举校验）
                 observable = False
 
@@ -481,29 +470,31 @@ class Module:
             if cfg["gnss_mode"] == "jam":
                 denied.append("position")
 
-            # —— GNSS 位置估计（jam 剥夺；spoof 用注册偏差污染；degrade 加噪声）
+            # —— GNSS 位置估计（jam 剥夺；spoof 用注册偏差污染；degrade/spoof 加噪声）
             if cfg["gnss_mode"] == "jam":
                 position_est = None
             else:
-                noise = rng.normal("gnss_noise", cfg["gnss_noise_m"]) if cfg["gnss_noise_m"] > 0.0 else 0.0
+                sigma = cfg["gnss_noise_m"]
+                if cfg["gnss_mode"] in ("degrade", "spoof") and sigma > 0.0:
+                    noise = tuple(rng.normal("gnss_noise", sigma) for _ in range(3))
+                else:
+                    noise = (0.0, 0.0, 0.0)
                 if cfg["gnss_mode"] == "spoof":
                     bias = cfg["gnss_bias_m"]
-                    position_est = (pos[0] + bias[0], pos[1] + bias[1], pos[2] + bias[2] + noise)
+                    position_est = (pos[0] + bias[0] + noise[0], pos[1] + bias[1] + noise[1], pos[2] + bias[2] + noise[2])
                 elif cfg["gnss_mode"] == "degrade":
-                    position_est = (pos[0] + noise, pos[1] + noise, pos[2] + noise)
+                    position_est = (pos[0] + noise[0], pos[1] + noise[1], pos[2] + noise[2])
                 else:
                     position_est = pos  # nominal：估计=真值
 
-            q_now = LosQuery(tx_entity_id=str(ent.get("video_tx_entity_id", f"{eid}@drone")),
-                             rx_entity_id=self.seat_id, tx_pos_m=pos, rx_pos_m=pos)
-            p_los_now = float(self._los_oracle.query(q_now).p_los)  # 审计字段：本 tick 使用的几何概率
+            ctx = self._tick_ctx[eid]
             records.append(OperatorViewRecord(
                 tick=self._tick, sim_time_ms=now_ms, entity_id=eid,
                 observable=observable, staleness_ms=staleness_ms,
-                confidence=1.0 - (1.0 - p_ok),  # p_ok 即本帧投递置信度（注册参数+表导出）
-                p_los=p_los_now,
-                insertion_db=(0.0 if self._los_state[eid] else float(self._insertion_table.query(horizontal_distance_m(q_now), pos[2]))),
-                nlos_reason=(self._los_oracle.query(q_now).nlos_reason if not self._los_state[eid] else "los_state"),
+                confidence=float(ctx["p_ok"]),  # 本帧投递置信度（注册参数+离线表导出）
+                p_los=float(ctx["p_los"]),
+                insertion_db=float(ctx["insertion_db"]),
+                nlos_reason=str(ctx["nlos_reason"]),
                 denied_fields=tuple(denied), position_est_m=position_est,
                 ctrl_fresh_ms=ctrl_fresh_ms,
             ))
