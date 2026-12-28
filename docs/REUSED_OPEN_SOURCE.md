@@ -215,3 +215,24 @@
 **移植纪律（三句）**：①**不双头开发**——`uavsim_ref/` 永不作为被改对象，也不反向同步回 `sim_env/`；
 ②**搬逻辑不搬契约**——`schema/` 字段若要用，须由本仓 CI 断言与源保持一致（架构 R8），禁止"复制后各自演化"；
 ③**反例要标注**——`simcore/link_degradation.py` 属"画面层退化"（违反 I2），任何移植都不得沿用其注入方式。
+
+---
+
+## F. 上游依赖一手复核（2026-12-28，亲自调 GitHub REST API / 解 base64 读原文，不转抄）
+
+**为什么单列一节**：§E 里 JSBSim 的 LGPL 是**从 uavsim 上游许可表转抄的**（其自陈 2026-09-10 核实）。
+申报文本一旦写"复用/接入 JSBSim"，许可与能力都得**我方自己咬死一次**，不能挂"别人查过"。
+
+| 对象 | 亲验结果（等级） | 对本项目的含义 |
+|---|---|---|
+| **JSBSim-Team/jsbsim** | `COPYING` 原文首两行逐字：`GNU LESSER GENERAL PUBLIC LICENSE` / `Version 2.1, February 1999`（27,032 B，CRLF）`[一手]`；API `license.spdx_id=LGPL-2.1` `[一手]`；2,424★、最近推送 2026-12-24、未归档、语言 C++ `[一手]` | **§E 转抄的 LGPL-2.1 复核通过，可去"(待复核)"**。仍按 LGPL 义务执行：**动态链接或进程隔离**，不得把源码摘进 UE 静态模块（㊽ §11.5 的选择由上游许可二次确认） |
+| **JSBSim 自带 UE 插件目录** | 其 `README.md` 原文（逐字截）：`An [Unreal Engine plugin](.../blob/master/UnrealEngine/README.md) to build a connection between the flight dynamics model fr…`，并附 `UnrealEngine/UEReferenceApp.png` `[一手]` | **UE↔JSBSim 的桥是上游官方维护的，不是第三方 hack** ⇒ 我们不必自己发明接口形态，且"接口该长什么样"有官方参照。**注意**：插件源码在 LGPL 仓内 ⇒ 它与 UE EULA 叠加后的义务边界须由 `L21d` 的 EULA 结论收口，**未收口前只作"参照实现"，不进交付链** |
+| **JSBSim Python 模块** | README 原文：官方在 **PyPI 发二进制 wheel**，覆盖 CPython 3.10/3.11/3.12/3.13/3.14；另有 `python3-JSBSim_1.3.3-2002.amd64.deb` 包名示例 `[一手]` | R6（本机 `warp/newton/torch/jsbsim/pyarrow` 全未装）里 **JSBSim 是最容易落地的一环** ⇒ 交叉校验参照可以低成本先立起来 |
+| **JSBSim 机型库能力** | `aircraft/` 共 **61** 个机型目录（名单全取）`[一手]`；其中直升机仅见 **`ah1s`**（眼镜蛇）；**未检索到多旋翼/四旋翼/无人机命名的样例机型** `[一手(阴性)]`；源件层面确有 `src/models/propulsion/FGRotor.{cpp,h}` 与 `FGBrushLessDCMotor.{cpp,h}` `[一手]` | **加固 ㊽ 的裁定**：有"旋翼 + 无刷电机"建模**原语**，但**没有可直接跑的 FPV/多旋翼配平样例** ⇒ 用它替 acro 速率环内核，工作量与气动风险全落我方。**维持**：JSBSim = 固定翼/靶机 FDM + **三源交叉校验参照**（自研内核／JSBSim／真机日志），不替 `QuadSim.h` |
+| **JSBSim-Team/aeromatic** | `AGPL-3.0`、20★、最近推送 2019-07-06 `[一手]` | **AGPL 红线**：气动估算是它的强项，但**只可借鉴方法、不链接不拷贝**（比 GPL 更严，网络服务条款亦触发） |
+| **JSBSim-Team/jsbsimcommander** | `GPL-2.0`、23★、2020-04-26 `[一手]` | 调参/查看器工具，**仅思路参考**；不得进交付链 |
+| **JSBSim-Team/JSBSim.jl** | `LGPL-2.1`、7★、2026-06-28 `[一手]` | Julia 绑定，与栈无关，登记备查 |
+| **PteroLabsAI/PteroSim-UAV-Simulator** | 仅在 JSBSim `README.md` 的"被谁使用"一节见到，原文：`PteroSim … is an Unreal Engine 5 UAV simulator that runs every vehicle (multirotors, helicopters, VTOLs` `[一手(引文) / 本体待核]` | **撞车预警（高优先）**：UE5 + 多旋翼 + JSBSim 生态的现成仿真器 ⇒ 已把线索转 `L21d`（UE 生态）核许可证、实现程度、**有没有人在环量测与信道退化**（若无，则差异点在"试验属性"而非"平台"，正是我们的立论） |
+
+**取证口径**：`api.github.com/repos/...` 与 `/contents/<path>`（base64 解码后逐字读），2026-12-28 当日；星数/日期均当日值。
+**已知限制**：`raw.githubusercontent.com` 本机连续超时（60 s / 90 s 各一次），故原文一律走 `/contents/` 端点取回，未影响逐字核对。
