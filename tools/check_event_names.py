@@ -38,6 +38,21 @@ SCAN_DIRS = ("testbed", "tests")
 # ARCH §18.6 标题定位（用关键字，避免行号脆弱）
 TABLE_HEADING_KEYS = ("18.6", "事件名真源表")
 
+# 写入器盖章的**公共字段**：事件对象本身不必带（run 级事件的 seat_id 填 ""）。
+# 表里的"载荷必需键"若写了这些名字, 不在 F 检查里苛求发射点重复携带。
+# 真源: ARCH §18.6 表前的"公共字段"说明段; 两处必须同步改。
+COMMON_FIELDS = frozenset({"run_id", "seq", "sim_time_us", "seat_id"})
+
+# 模块目录名形状: m1_channel / m6_harness / s1 / s0_xxx。用来从路径推出"哪个模块发的"。
+MODULE_SEG_RE = re.compile(r"^(?:[ms]\d+_[a-z0-9_]+|[ms]\d+)$")
+
+
+def _required_keys(cell: str):
+    """把 §18.6 的"载荷必需键"单元格解析成键集合（去反引号、去括注、按逗号/顿号切）。"""
+    txt = re.sub(r"（[^）]*）|\([^)]*\)", "", cell or "")
+    parts = re.split(r"[,，、/]\s*", txt)
+    return {x.strip().strip("`").strip() for x in parts if x.strip().strip("`").strip()}
+
 # PascalCase（新写事件的唯一风格, SPEC §7.7 已裁决）
 PASCAL_RE = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 # 发射点识别: 用 **AST**（`obj.event("Name", ...)` 的 Call 节点), 不用文本匹配。
@@ -176,8 +191,25 @@ def build_record_index(trees):
     return idx
 
 
+def _payload_keys(node):
+    """取发射调用里载荷字典的字面键。返回 (keys:set|None, decidable:bool)。
+
+    载荷形态两种写法都可能出现（`w.event("X", {...})` 与 `SeatEvent("X", t, seat, {...})`），
+    所以扫 name 之后的**所有**位置参 + `payload/data/fields` 关键字，凡是 Dict 字面量就并键。
+    载荷是变量/函数返回值 ⇒ 该点**不可判**（不能因为看不见就报违规，也不能当已满足）。
+    """
+    keys, decidable = set(), False
+    cands = list(node.args[1:]) + [kw.value for kw in node.keywords
+                                   if kw.arg in ("payload", "data", "fields")]
+    for c in cands:
+        if isinstance(c, ast.Dict):
+            keys |= {k.value for k in c.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)}
+            decidable = True
+    return (keys if decidable else None), decidable
+
+
 def _emits_in_file(tree, record_index):
-    """从一个已解析的 AST 里取所有事件发射点 (lineno, name)。只认 AST 里的调用。"""
+    """从一个已解析的 AST 里取所有发射点 (lineno, name, payload_keys|None, decidable)。"""
     out = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -193,7 +225,8 @@ def _emits_in_file(tree, record_index):
             continue
         name = _first_str(node)
         if name is not None:
-            out.append((node.lineno, name))
+            keys, decidable = _payload_keys(node)
+            out.append((node.lineno, name, keys, decidable))
     return out
 
 
@@ -223,9 +256,13 @@ def scan_emits(scan_dirs: tuple = SCAN_DIRS, root: Path = ROOT):
     # 先建全量"记录类型索引"再取发射点：*Event 的首参语义可能在**另一个文件**里定义
     # （ScriptedEvent 定义在 testbed/、使用在 tests/，只在本文件内找定义会退回保守分支而误报）
     index = build_record_index([t for _, t in trees])
-    hits = [(rel, lineno, name) for rel, tree in trees
-            for lineno, name in _emits_in_file(tree, index)]
-    return hits, scanned
+    flat = [(rel, lineno, name, keys) for rel, tree in trees
+            for lineno, name, keys, _ in _emits_in_file(tree, index)]
+    hits = [(rel, lineno, name) for rel, lineno, name, _ in flat]
+    payloads = {}
+    for rel, lineno, name, keys in flat:
+        payloads.setdefault(name, []).append((rel, lineno, keys))
+    return hits, scanned, payloads
 
 
 def main() -> int:
@@ -247,7 +284,7 @@ def main() -> int:
     scan_dirs = tuple(args.scan) if args.scan else SCAN_DIRS
     # 反向对照时扫描根取 ARCH 所在目录; 常规运行仍用 ROOT
     scan_root = ROOT if args.scan is None else args.arch.resolve().parent
-    emits, scanned_paths = scan_emits(scan_dirs, scan_root)
+    emits, scanned_paths, payloads = scan_emits(scan_dirs, scan_root)
 
     table_names = [r["事件名"].strip("`").strip() for r in rows]
     problems, notes = [], []
@@ -262,6 +299,65 @@ def main() -> int:
         name = r["事件名"].strip("`").strip()
         if not r.get("载荷必需键", "").strip() or r.get("载荷必需键", "").strip() in ("-", "—"):
             problems.append(f"[B] §18.6 `{name}` 未声明载荷必需键")
+
+    # F. 载荷专键符合性（㉖ m3 收口新增）: 表里声明的键, 代码必须**真的发过**
+    #    只校"是否出现过"这一件事: 表说 BlindingBroken 带 `reason`, 而全部发射点发的是
+    #    `detected_label`/`surface` ⇒ 事后统计会按 reason 查出一张空表。这类漂移比名字漂移更难发现,
+    #    因为两边各自都"合法"。载荷是变量时该点不可判 ⇒ 既不报违规也不算已满足（见 undecidable 计数）。
+    undecidable = []
+    for r in rows:
+        name = r["事件名"].strip("`").strip()
+        sites = payloads.get(name)
+        if not sites:
+            continue  # 尚无发出方: 由"欠账清单"呈现, 不在这里重复报
+        req = _required_keys(r.get("载荷必需键", "")) - COMMON_FIELDS
+        union, decided = set(), False
+        for rel, lineno, keys in sites:
+            if keys is None:
+                undecidable.append(f"{rel}:{lineno}")
+            else:
+                decided = True
+                union |= keys
+        if not decided:
+            continue
+        lack = req - union
+        if lack:
+            problems.append(f"[F] `{name}` 声明的载荷键 {sorted(lack)} 在任何发射点都未出现"
+                            f"（表与代码漂移, 改契约要先改表；已见键 {sorted(union)}）")
+
+    # H. 机检发出方符合性（㉖ m3 收口新增）: 事件只能由表里登记的发出方构造
+    #    "唯一发出方"那一列是给人读的散文（"S1 内核（由 m3_station 上报）"），机器没法判，
+    #    所以表里另加**机检发出方**列。没有这条，两个模块各发一次 ViewCulled、载荷还不一样，
+    #    事后统计只会看到同名事件的字段忽有忽无——这比名字漂移更难在报告里被发现。
+    #    作用域：只在路径里出现**表内某个 owner 记号**时判定（tests/ 与 telemetry 这类
+    #    基础设施不判，否则测试替身天天误报）。
+    owners = {}
+    for r in rows:
+        nm = r["事件名"].strip("`").strip()
+        cell = r.get("机检发出方", "")
+        owners[nm] = {x.strip().strip("`") for x in re.split(r"[,，、/]|\s+", cell or "")
+                      if x.strip().strip("`")}
+    # 发射点属于哪个模块: 用**形状**判(段名形如 m3_station / m6_harness / s1), 不查表。
+    # 早期写法是"该段是否出现在表内某个 owner 记号里", 那会让 fixture 与新模块失效——
+    # 表里暂时没写 m6_harness 时, m6_harness/ 下的发射点就逃过检查。
+    def _site_module(path: str):
+        for seg in Path(path).parts:
+            if MODULE_SEG_RE.match(seg):
+                return seg.lower()
+        return None
+
+    for path, lineno, name in emits:
+        if name not in owners or not owners[name]:
+            continue
+        seg = _site_module(path)
+        if seg is None:
+            continue  # 测试替身/基础设施路径 ⇒ 不判, 否则天天误报
+        allowed = {o.lower() for o in owners[name]}
+        if seg not in allowed:
+            problems.append(
+                f"[H] {path}:{lineno} 由 `{seg}` 发出 `{name}`，"
+                f"但 §18.6 机检发出方是 {sorted(allowed)}（唯一发出方被破坏 ⇒ 载荷形状会分叉）"
+            )
 
     # C. 反编造：表里每个事件名须在 §18.6 之外的 ARCH 正文出现
     for name in table_names:
@@ -344,6 +440,8 @@ def main() -> int:
     print(f"  schema.ARCH_EVENTS 登记 : {len(code_events)}")
     print(f"  扫描发射点              : {len(emits)} 处 / 去重后 {len(emitted_names)} 个名字")
     print(f"  snake_case 豁免          : {len(SNAKE_EXEMPT)} 条（已用 {len(used_exempt)}）")
+    if undecidable:
+        print(f"  载荷为变量、不可判的发射点 : {len(undecidable)} 处（既不报违规也不算已满足）")
     if pending:
         print("  已声明尚无发出方（欠账清单，不致失败）:")
         for n, o in pending:

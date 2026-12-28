@@ -876,20 +876,39 @@ L1 模块默认(module_registry.public.yaml 里的 default)
 > **非封闭枚举**（只校形状、不校名单），所以这种分裂**不会报错**，只会在事后统计时表现为
 > "同一类事件被切成两类"。本表 + 机检脚本把这个缺口变成编译期失败。
 
-| 事件名 | 唯一发出方 | 载荷必需键 | 语义与处置 | 载荷出处 |
-|---|---|---|---|---|
-| `InputTimeout` | S1 内核（由 `m3_station` 上报） | `seat_id, tick` | TC_LOCKSTEP 超 `lockstep_timeout_ms` 未交输入；用上一拍续跑，**该场接管时延作废** | ARCH |
-| `SeatDisconnected` | `m3_station` | `seat_id` | 席位掉线；**C/D 组人因 run 整场作废、按规程补跑** | ARCH |
-| `StationStall` | `m6_harness`（`S2Watchdog`） | `seat_id, tick`（本表定） | S2 心跳 > `s2_stall_ms`；**内核不停**（S1 权威） | 本表定 |
-| `StationCrash` | `m6_harness`（`S2Watchdog`） | `seat_id`（本表定） | S2 崩溃；该 run 标 `s2_crash=true`，**人因数据作废** | 本表定 |
-| `KernelAbort` | `m6_harness` | `run_id` | S1 崩溃；按格重跑，**已写 trace 不得续写** | ARCH |
-| `ViewCulled` | `m3_station`（可见性裁剪器） | `seat_id, count` | 可见实体超限被裁剪；**裁剪是有偏操作，必须留痕** | ARCH |
-| `BlindingBroken` | `m3_station`（盲法自检） | `run_id, reason` | 操作员可见文本出现档位/因子标签；该场标注 | ARCH |
-| `ActorCrossedZone` | S1 内核 | `zone_id`（本表定） | 中性事件：实体越过划定区域 | 本表定 |
-| `VideoLinkDown` | `m1_channel` | `t` | 图传链路中断（中性事件，判据在内核之外） | ARCH |
-| `TakeoverAttempted` | S1 内核 | `tick`（本表定） | 接管尝试 | 本表定 |
-| `ReachedPoint` | S1 内核 | `dist` | 到达指定点（配 `dist` 供"到达点精度"解释器用） | ARCH |
-| `BlueCountermeasureFired` | `m2_blue` | `kind` | 蓝方对抗措施发射 | ARCH |
+| 事件名 | 唯一发出方 | 机检发出方 | 载荷必需键 | 语义与处置 | 载荷出处 |
+|---|---|---|---|---|---|
+| `InputTimeout` | S1 内核（由 `m3_station` 上报） | `m3_station` | `tick, timeout_ms` | TC_LOCKSTEP 超 `lockstep_timeout_ms` 未交输入；用上一拍续跑，**该场接管时延作废** | ARCH |
+| `SeatDisconnected` | `m3_station` | `m3_station` | `tick, silent_ms` | 席位掉线；**C/D 组人因 run 整场作废、按规程补跑** | ARCH |
+| `StationStall` | `m3_station`（S2 停摆检测；`m6_harness` 看门狗是**调用方**） | `m3_station` | `tick, last_presented_us, threshold_ms` | S2 心跳 > `s2_stall_ms`；**内核不停**（S1 权威） | 本表定 |
+| `StationCrash` | `m3_station`（`report_station_crash()` 由宿主崩溃处理器调用） | `m3_station` | `s2_crash` | S2 崩溃；该 run 标 `s2_crash=true`，**人因数据作废** | ㉖ 修订 |
+| `KernelAbort` | `m6_harness` | `m6_harness` | `run_id` | S1 崩溃；按格重跑，**已写 trace 不得续写** | ARCH |
+| `ViewCulled` | `m3_station`（可见性裁剪器） | `m3_station` | `count, cap` | 可见实体超限被裁剪；**裁剪是有偏操作，必须留痕** | ARCH |
+| `BlindingBroken` | `m3_station`（盲法自检） | `m3_station` | `detected_label, surface` | 操作员可见文本出现档位/因子标签；该场标注 | ㉖ 修订 |
+| `ActorCrossedZone` | S1 内核 | `S1` | `zone_id`（本表定） | 中性事件：实体越过划定区域 | 本表定 |
+| `VideoLinkDown` | `m1_channel` | `m1_channel` | `t` | 图传链路中断（中性事件，判据在内核之外） | ARCH |
+| `TakeoverAttempted` | S1 内核 | `S1` | `tick`（本表定） | 接管尝试 | 本表定 |
+| `ReachedPoint` | S1 内核 | `S1` | `dist` | 到达指定点（配 `dist` 供"到达点精度"解释器用） | ARCH |
+| `BlueCountermeasureFired` | `m2_blue` | `m2_blue` | `kind` | 蓝方对抗措施发射 | ARCH |
+
+**公共字段（写入器盖章，事件对象本身不必带）**：`run_id`、`seq`、`sim_time_us`、`seat_id`
+（席位事件填席位号，run 级事件填 `""` 并在载荷带 `scope: "run"`）。因此本表的"载荷必需键"
+**只列载荷专键**——㉖ 之前的写法把公共字段混在必需键里，会让 `tools/check_event_names.py` 的新增检查
+**[F]**（"表里声明的载荷键必须在发射点真的出现过"）因"`seat_id` 其实由写入器补"而误报。
+本段与 `COMMON_FIELDS` 常量是同一契约的两半，必须同步改。
+
+**㉖ 载荷裁决（m3 收口）**：`BlindingBroken` 原写 `{run_id, reason}`，实现发的是
+`{detected_label, surface}`＝"泄漏了哪个档位标签"＋"在哪个暴露面泄漏（席位计划 HUD／世界视图告警）"。
+**采纳实现侧形状**：单键 `reason` 是自由文本，事后无法按泄漏面分桶统计，二键更机检；`run_id` 属公共字段移出必需键。
+同批把 `StationStall`/`StationCrash` 的**机检发出方**改记 `m3_station`（停摆与崩溃的**检测原语**在席位层，
+`m6_harness` 是调用方/看门狗）——这不是文字润色：m3 的代码真的在构造这两个事件，
+表若继续写 `m6_harness`，[H] 检查（见 SPEC §7.13）要么红要么被绕过。
+
+**㉖ 不发明事件名的三处（登记表，不是遗漏）**：①**接管发起**——由信息层 `takeover_active` 的
+`false→true` 跳变 + `takeover_latency_us`（生效瞬间冻结值，随附 `takeover_hw_ts_source` 可信性标注）承载；
+②**接管释放**——同一字段 `true→false` 承载；③**席位重连**——仅记 diag（人因 run 恢复语义＝整场作废补跑，
+不设"接着跑"事件）。接管时延是本项目的独门产出，**若**将来升为机检事件名，先改本表再写代码；
+在此之前任何模块自行发明 `TakeoverEngaged` 之类同义名，都是 [E]/[D] 级违规。
 
 **三条配套规矩**：
 1. **新增事件名必须先改本表再写代码**。顺序反过来＝先造既成事实；本表**拒绝收编**没有

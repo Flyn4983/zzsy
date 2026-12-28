@@ -59,11 +59,29 @@ def _mk_tree(tmp_path, *, table_rows, outside_mentions=(), arch_events, emit_lin
 
     mods = tmp_path / "mods"
     mods.mkdir(exist_ok=True)
-    body = "\n".join(f"    w.event({line!r}, {{}})" for line in emit_lines) or "    pass"
+    # 载荷要真的带上表里声明的键: [F] 上线后, `w.event("X", {})` 这种空载荷就是真违规
+    # (表承诺了字段, 代码一个都没发)。旧 fixture 写死 {}, 因此必须跟着表生成。
+    declared = {n: _keys_of(p) for n, p in table_rows}
+
+    def _lit(name):
+        return "{" + ", ".join(f'"{k}": 1' for k in declared.get(name, [])) + "}"
+
+    body = "\n".join(f"    w.event({line!r}, {_lit(line)})" for line in emit_lines) or "    pass"
     (mods / "m.py").write_text(
         "def run(w):\n" + body + "\n", encoding="utf-8"
     )
     return arch, schema, mods
+
+
+def _keys_of(cell: str):
+    """fixture 侧的载荷键解析（与闸内 _required_keys 同义, 但**故意独立实现**:
+    两处一起写错才不会互相掩盖）。公共字段不算, 与 ARCH §18.6 表前说明段一致。"""
+    import re
+
+    txt = re.sub(r"（[^）]*）|\([^)]*\)", "", cell or "")
+    common = {"run_id", "seq", "sim_time_us", "seat_id"}
+    return [k.strip().strip("`") for k in re.split(r"[,，、]", txt)
+            if k.strip().strip("`") and k.strip().strip("`") not in common]
 
 
 def _rc(monkeypatch, mod, arch, schema, scan):
@@ -296,4 +314,96 @@ def test_record_index_spans_files(tmp_path):
     assert idx["ScriptedEvent"] == "seat_id" and idx["SeatEvent"] == "name"
     # 首参非 name ⇒ 该构造点一条都不该算发射点
     assert mod._emits_in_file(a, idx) == []
-    assert [n for _, n in mod._emits_in_file(b, idx)] == ["BogusNotInTable"]
+    got = mod._emits_in_file(b, idx)
+    assert [x[1] for x in got] == ["BogusNotInTable"]
+
+
+# --------------------------------------------------------------------------- #
+# [F] 载荷专键符合性 / [H] 机检发出方唯一性（㉖ m3 收口新增，两个都是"上线即抓真漂移"）
+#     F 抓的是"表说带 reason、代码发 detected_label"——两边各自合法，只有对着读才发现；
+#     H 抓的是"同义事件由两个模块各发一次"——载荷形状从此分叉，事后统计表现为字段忽有忽无。
+# --------------------------------------------------------------------------- #
+
+TABLE6 = """## 18.6 **事件名真源表**（机检）
+
+| 事件名 | 唯一发出方 | 机检发出方 | 载荷必需键 | 语义与处置 | 载荷出处 |
+|---|---|---|---|---|---|
+| `ViewCulled` | `m3_station`（可见性裁剪器） | `m3_station` | {req} | 裁剪留痕 | 本表定 |
+
+正文引用: ViewCulled
+"""
+
+
+def _mk6(tmp_path, *, req, body, owner_dir="m3_station"):
+    """6 列版 fixture：表 + schema + `<owner_dir>/m.py`。"""
+    arch = tmp_path / "ARCH.md"
+    arch.write_text(TABLE6.format(req=req), encoding="utf-8")
+    schema = tmp_path / "schema.py"
+    schema.write_text('ARCH_EVENTS = ("ViewCulled",)\n', encoding="utf-8")
+    mod_dir = tmp_path / owner_dir
+    mod_dir.mkdir(exist_ok=True)
+    (mod_dir / "m.py").write_text(body, encoding="utf-8")
+    return arch, schema, tmp_path
+
+
+BODY_GOOD = '''
+def run(w):
+    w.event("ViewCulled", {"count": 3, "cap": 8})
+'''
+
+BODY_WRONG_KEYS = '''
+def run(w):
+    w.event("ViewCulled", {"n": 3})
+'''
+
+BODY_VARIABLE = '''
+def run(w, rec):
+    w.event("ViewCulled", rec)
+'''
+
+
+def test_payload_key_never_sent_flagged(tmp_path, monkeypatch, capsys):
+    """[F1] 表声明 `reason`，全部发射点只发 `n` ⇒ 必须红（m3 的 BlindingBroken 就是被这条抓的）。"""
+    mod = _load_checker()
+    arch, schema, scan = _mk6(tmp_path, req="`count, reason`", body=BODY_WRONG_KEYS)
+    assert _rc(monkeypatch, mod, arch, schema, scan) == 1
+    out = capsys.readouterr().out
+    assert "[F]" in out and "reason" in out
+
+
+def test_common_field_requirement_not_false_red(tmp_path, monkeypatch, capsys):
+    """[F2] 必需键只写了公共字段(seat_id) ⇒ 绿。表前"公共字段"段与 COMMON_FIELDS 是同一契约的两半。"""
+    mod = _load_checker()
+    arch, schema, scan = _mk6(tmp_path, req="`seat_id`", body=BODY_GOOD)
+    assert _rc(monkeypatch, mod, arch, schema, scan) == 0, capsys.readouterr().out
+
+
+def test_variable_payload_is_undecidable_not_violation(tmp_path, monkeypatch, capsys):
+    """[F3] 载荷是变量 ⇒ 看不见不等于违规、也不等于已满足；必须打印"不可判"计数。"""
+    mod = _load_checker()
+    arch, schema, scan = _mk6(tmp_path, req="`count`", body=BODY_VARIABLE)
+    assert _rc(monkeypatch, mod, arch, schema, scan) == 0, capsys.readouterr().out
+    assert "不可判" in capsys.readouterr().out
+
+
+def test_wrong_owner_emission_flagged(tmp_path, monkeypatch, capsys):
+    """[H1] 表登记 m3_station，代码却在 m6_harness/ 下构造 ⇒ 唯一发出方被破坏，必须红。"""
+    mod = _load_checker()
+    arch, schema, scan = _mk6(tmp_path, req="`count, cap`", body=BODY_GOOD, owner_dir="m6_harness")
+    assert _rc(monkeypatch, mod, arch, schema, scan) == 1
+    out = capsys.readouterr().out
+    assert "[H]" in out and "m6_harness" in out
+
+
+def test_declared_owner_emission_passes(tmp_path, monkeypatch, capsys):
+    """[H2] 正向: 由登记发出方发出 ⇒ 绿（只有反例的闸等于没有闸）。"""
+    mod = _load_checker()
+    arch, schema, scan = _mk6(tmp_path, req="`count, cap`", body=BODY_GOOD, owner_dir="m3_station")
+    assert _rc(monkeypatch, mod, arch, schema, scan) == 0, capsys.readouterr().out
+
+
+def test_infra_paths_not_judged(tmp_path, monkeypatch, capsys):
+    """[H3] 路径里没有 owner 记号(测试替身/基础设施) ⇒ 不判, 否则天天误报。"""
+    mod = _load_checker()
+    arch, schema, scan = _mk6(tmp_path, req="`count, cap`", body=BODY_GOOD, owner_dir="telemetry")
+    assert _rc(monkeypatch, mod, arch, schema, scan) == 0, capsys.readouterr().out
