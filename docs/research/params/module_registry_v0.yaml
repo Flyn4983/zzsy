@@ -1,0 +1,117 @@
+# 模块与参数注册表 v0 —— 「可插拔 + 单模块可测 + 参数种类/范围定死」的可机读落地
+# 用法: S0(前处理/DoE 编译)读它做 fail-fast 校验与因子矩阵生成; S3 按 enters_manifest 过滤参与结论的参数。
+# 纪律: ①fail-fast(越界拒绝启动, 不静默 clamp) ②只有 enters_manifest:true 的参数可进结论
+#       ③source 三标签 [锚]/(自)/(待核) 必须可一键导出清单 ④物理量 unit 必填
+# 状态: v0 草案, 与 docs/research/TESTBED_SW_HW_ARCH.md §14.4 同步; T1 期迁入 Config/ 并接 CI。
+schema_version: 0
+registry_date: "2026-12-28"
+
+kinds:                       # 参数八类(种类定死)
+  structural:   "结构/拓扑; 变更=新 run"
+  physical:     "物理量; unit 必填"
+  stochastic:   "随机过程; 必须与种子一起进 manifest"
+  temporal:     "时序; 影响重放与稳定性"
+  boundary:     "边界/禁限; 影响判据可达性"
+  adjudication: "判据参数; 归 S3, S1/S2 不可见(I3)"
+  resource:     "资源运维; 不进结论, 进缺陷表"
+  presentation: "表现档; 必须证明不影响结论(T-B2 测试)"
+
+modules:
+  - id: sys.clock
+    version: 0.1.0
+    stage: X
+    params:
+      - {id: tick_rate_hz,  kind: temporal,  type: int,   unit: Hz,   default: 10, range: [5, 60],  levels: [10, 20, 30], source: "(自)", enters_manifest: true,  hot_reload: false, sensitivity: high}
+      - {id: dt_s,          kind: temporal,  type: float, unit: s,    default: 0.1, range: [0.0167, 0.2], source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: high}
+      - {id: ts_source,     kind: structural, type: enum, unit: "",   default: internal, values: [internal, ptp, pps], source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: high}
+      - {id: sync_tol_ms,   kind: boundary,  type: float, unit: ms,   default: 1.0, range: [0.1, 5.0], source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: high}
+      - {id: checksum_every_ticks, kind: resource, type: int, unit: "", default: 100, range: [10, 1000], source: "(自)", enters_manifest: false}
+
+  - id: sys.seed
+    version: 0.1.0
+    stage: X
+    params:
+      - {id: master_seed,   kind: stochastic, type: int,   unit: "",   default: 20261228, range: [0, 18446744073709551615], source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: high}
+      - {id: stream_map,    kind: structural, type: struct, unit: "",  default: {m1_video: 1, m1_ctrl: 2, m2_blue: 3, sensors: 4}, source: "工程纪律(禁全局RNG)", enters_manifest: true, hot_reload: false, sensitivity: high}
+      - {id: replay_mode,   kind: structural, type: enum,  unit: "",   default: fresh, values: [fresh, replay_bitwise, replay_eventwise], source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: high}
+
+  - id: m1_channel
+    version: 0.1.0
+    stage: S1
+    note: "退化注入信息层(I2 唯一实现点); 控制链与图传链必须分离建模"
+    params:
+      - {id: video_loss_rate,  kind: stochastic, type: float, unit: "",  default: 0.05, range: [0.0, 0.60], levels: [0.0, 0.05, 0.15, 0.30], source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: high}
+      - {id: ctrl_loss_rate,   kind: stochastic, type: float, unit: "",  default: 0.0,  range: [0.0, 0.60], levels: [0.0, 0.05, 0.15],         source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: high}
+      - {id: video_latency_ms, kind: temporal,  type: int,   unit: ms,  default: 120,  range: [10, 1000],  levels: [40, 120, 300],            source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: high}
+      - {id: video_fail_mode,  kind: structural, type: enum, unit: "",  default: none, values: [none, freeze, black, lowres],                  source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: medium}
+      - {id: gnss_mode,        kind: structural, type: enum, unit: "",  default: nominal, values: [nominal, degrade, jam, spoof],              source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: high, note: "压制(jam)与欺骗(spoof)是两个因子, 不得合并"}
+      - {id: gnss_noise_m,     kind: stochastic, type: float, unit: m,   default: 2.0,  range: [0.0, 100.0],                                    source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: medium}
+      - {id: gnss_bias_m,      kind: physical,   type: vec3,  unit: m,   default: [0, 0, 0], range: [-500, 500],                                source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: medium}
+      - {id: p_los,            kind: stochastic, type: float, unit: "",  default: 0.19, range: [0.0, 1.0],                                     source: "[锚]", anchor: "3GPP TR 38.901 UMi LOS(≈0.19@100 m); (待核)补版本号与页码", enters_manifest: true, hot_reload: false, sensitivity: high}
+      - {id: insertion_db,     kind: physical,   type: float, unit: dB,  default: 8.0,  range: [0.0, 25.0],                                    source: "[锚]", anchor: "ITU-R P.2040-4 砖墙≈8 dB; (待核)补表页", enters_manifest: true, hot_reload: false, sensitivity: medium}
+
+  - id: m2_blue
+    version: 0.1.0
+    stage: S1
+    note: "可标定对抗蓝方; 任何比较类结论必须附 opponent_pool_id"
+    params:
+      - {id: tier,           kind: structural, type: enum,  unit: "", default: rule, values: [scripted, rule, adaptive], source: "(自)", enters_manifest: true, sensitivity: high}
+      - {id: strength_g,     kind: structural, type: enum,  unit: "", default: G2,   values: [G0, G1, G2, G3, G4],        source: "(自)", enters_manifest: true, sensitivity: high}
+      - {id: family_set,     kind: structural, type: list,  unit: "", default: [maneuver], item_values: [maneuver, decoy, ew], source: "(自)", enters_manifest: true, sensitivity: high}
+      - {id: adapt_rate,     kind: stochastic, type: float, unit: "", default: 0.0,  range: [0.0, 1.0],                   source: "(自)", enters_manifest: true, sensitivity: high}
+      - {id: policy_hash,    kind: structural, type: str,   unit: "", default: "",   source: "版本冻结要求", enters_manifest: true, hot_reload: false, sensitivity: high}
+      - {id: opponent_pool_id, kind: structural, type: str, unit: "", default: "pool-A-base", source: "(自)", enters_manifest: true, sensitivity: high}
+
+  - id: m3_station
+    version: 0.1.0
+    stage: S2
+    note: "席位是消费者; N 弹性 0..100; 时戳采集在 S2, 解释在 S3"
+    params:
+      - {id: n_seats,        kind: structural, type: int,   unit: "",  default: 1,    range: [0, 100], levels: [0, 1, 2, 8, 24, 100], source: "(自)", enters_manifest: true, sensitivity: high}
+      - {id: device_kind,    kind: structural, type: enum,  unit: "",  default: keyboard, values: [keyboard, gamepad, rc_crsf, hmd], source: "(自)", enters_manifest: true, sensitivity: high}
+      - {id: hw_ts_enabled,  kind: structural, type: bool,  unit: "",  default: false, source: "(自)", enters_manifest: true, sensitivity: high, note: "C 组人因试验必须为 true, 否则接管时延不可信"}
+      - {id: takeover_trigger, kind: structural, type: enum, unit: "", default: button, values: [switch, button, rate_threshold], source: "(自)", enters_manifest: true, sensitivity: high}
+      - {id: takeover_threshold, kind: physical, type: float, unit: "deg/s", default: 120.0, range: [10.0, 720.0], source: "(自)", enters_manifest: true, sensitivity: medium, note: "仅 trigger=rate_threshold 时生效; 阈值须写入被试手册"}
+      - {id: lockstep_timeout_ms, kind: temporal, type: int, unit: ms, default: 50, range: [10, 500], source: "(自)", enters_manifest: true, sensitivity: medium}
+      - {id: timing_contract, kind: structural, type: enum, unit: "", default: TC_LOCKSTEP, values: [TC_LOCKSTEP, TC_ASYNC], source: "(自)", enters_manifest: true, sensitivity: high, note: "TC_ASYNC 不承诺位级重放, 且必须随结论报 input_lag 分布"}
+
+  - id: m4_adjudicator
+    version: 0.1.0
+    stage: S3
+    note: "判据外挂(I3); 本模块参数对 S1/S2 不可见"
+    params:
+      - {id: rule_table,     kind: adjudication, type: struct, unit: "", default: "rules/v0.yaml", source: "(自)", enters_manifest: true, sensitivity: high}
+      - {id: gauge_rr_max,   kind: adjudication, type: float, unit: "",  default: 0.33, range: [0.1, 0.5], source: "(自)", enters_manifest: true, sensitivity: high, note: "测量不确定度/判据余量 上限, 超则结论自动作废"}
+      - {id: kappa_min,      kind: adjudication, type: float, unit: "",  default: 0.75, range: [0.4, 0.95], source: "(自)", enters_manifest: true, sensitivity: medium}
+      - {id: ci_level,       kind: adjudication, type: float, unit: "",  default: 0.95, range: [0.90, 0.99], levels: [0.90, 0.95, 0.99], source: "(自)", enters_manifest: true, sensitivity: medium}
+      - {id: mutation_detect_required, kind: adjudication, type: bool, unit: "", default: true, source: "(自)", enters_manifest: true, sensitivity: high, note: "裁判灵敏度标定(变异测试)必须通过"}
+
+  - id: m5_trace
+    version: 0.1.0
+    stage: S3
+    params:
+      - {id: trace_sample_hz, kind: resource, type: int,  unit: Hz, default: 10, range: [5, 60], source: "(自)", enters_manifest: false}
+      - {id: format,          kind: resource, type: enum, unit: "", default: parquet, values: [parquet, jsonl], source: "(自)", enters_manifest: false}
+      - {id: on_overflow,     kind: resource, type: enum, unit: "", default: abort_run, values: [abort_run], source: "本轮决定", enters_manifest: false, note: "禁止 truncate: 截断样本量会使整批统计失效"}
+
+  - id: m6_harness
+    version: 0.1.0
+    stage: S0/S3
+    params:
+      - {id: resume_policy,   kind: resource, type: enum, unit: "", default: per_cell, values: [per_cell, whole_batch], source: "(自)", enters_manifest: false}
+      - {id: max_parallel_runs, kind: resource, type: int, unit: "", default: 4, range: [1, 64], source: "(自)", enters_manifest: false}
+      - {id: power_target,    kind: adjudication, type: float, unit: "", default: 0.8, range: [0.7, 0.95], source: "(自)", enters_manifest: true, sensitivity: high}
+
+view_policies:                # 可见性裁剪(一举解决带宽+评估隔离+百人扩展)
+  - {id: VP_LINE_OF_SIGHT, applies_to: [red_operator, blue_operator], gives: "视锥+遮挡+链路可达内的**估计**(含置信度与滞后)"}
+  - {id: VP_TEAM_SHARE,    applies_to: [red_operator, blue_operator], gives: "本队共享情报, 按队友链路质量打折"}
+  - {id: VP_DEGRADED_LINK, applies_to: [red_operator, blue_operator], gives: "VP_LINE_OF_SIGHT 再过 m1_channel(C 组主试条件)"}
+  - {id: VP_DIRECTOR,      applies_to: [director],  gives: "全量真值 + 导调注入权(不进结论链)"}
+  - {id: VP_ADJUDICATOR,   applies_to: [adjudicator], gives: "全量真值 + 判据视图(独立进程, S2 无反射访问路径)"}
+
+forbidden:                    # CI 依赖方向检查(违规即红)
+  - "S1 ↛ S2 / S3"
+  - "S2 ↛ S1 内部状态(只能订阅视图)"
+  - "S1 / S2 ↛ adjudication 类参数"
+  - "任何模块 ↛ 全局 RNG(必须用 sys.seed.stream_map 分配的流)"
+  - "presentation 类参数 ↛ 影响 trace/events(由 T-B2 表现无关性测试断言)"

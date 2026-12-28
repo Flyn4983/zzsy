@@ -1406,3 +1406,76 @@ Newton/Warp 登记为 Apache-2.0；PX4/MAVSDK BSD-3-Clause（M3 真遥控器路�
 （`api.github.com` 与 `pypi.org` 均 200）⇒ 判定为**瞬时故障**，六条线**已全部重派**
 （L21f 明确标注**纯本地不联网**；L21a 增补 JSBSim 专节：LICENSE 全文/多旋翼建模程度/Python 绑定/替代 FDM）。
 代码零改动。
+
+---
+
+# ㊿ 三段式裁定：补成"四段一横切"；席位 0..100 弹性与两种时序契约；参数注册表 v0；三类日志分离（2026-12-28）
+
+用户三问/三要求：**①本项目能否三段式（求解内核 + 前处理 + 人机交互可视化），或有更好设计？
+②人在环红蓝人数不一定，可能 1 个也可能 100 个，接口要设计得灵活；③软件模块都要可插拔，
+把参数都有哪些、什么种类、什么范围定好，测试时只需测单个模块；④做好 log。**
+
+**① 裁定（`TESTBED_SW_HW_ARCH.md` 590→722 行，新增 §12–§16）：三段方向对，但必须补第四段与一横切。**
+逼出来的理由不是洁癖：判据**不能进内核**（I3 评估隔离）也**不能进呈现层**（被测方看得见画面）⇒ **三段式里没有它能待的地方**，
+只能独立成 **S3 裁决与数据**；而"单模块可测"不来自分层，来自契约 ⇒ 加横切 **X 参数与契约注册表**。
+- **四段一横切**：**S0 前处理/DoE 编译**（想定→工况包、因子矩阵、种子与 run_id 预分配、**fail-fast 校验**、功效反算校核；
+  **不产生结论**）→ **S1 求解内核**（逐 tick：动力学/信道退化/蓝方/传感器/事件；**无渲染无人类输入无判据**）→
+  **S2 人机交互与呈现**（N 席编排、**按可见性裁剪的视图**、遥控器与接管时戳；**不改状态、不取全量 WorldState**）→
+  **S3 裁决与数据**（判据外挂、trace/defects、统计评定、四组分册）＋ **X**（契约与参数注册表 · 时钟与种子 · 日志总线）。
+  一句话：**S1 算世界，S2 给人看和让人动，S3 判与记，S0 决定这次跑什么，X 保证能审能测能查。**
+  并给出 **L0–L11 能力层 ↔ 四段** 映射表（两套视图**正交**，禁止混用词汇制造第二套真相）。
+- **接上一轮"游戏之问"的要点**：**三段式对游戏同样成立**（引擎≈内核、关卡编辑器≈前处理、客户端≈呈现），
+  **所以三段式本身不构成与写实游戏的区别**；区别在 **S3** + **横切注册表**（游戏不需要"判据可反证"，
+  也不需要每个参数标明"是标准值还是我们自己拍的"）。**答辩按这句讲，别把三段式当卖点。**
+
+**② 席位弹性（§13）**：席位是**消费者不是内核分支**，人数是会话参数。`seat{role/side/entity_binding/view_policy/
+input_device/host/timing_contract}`——**"1 控 N"不是特例**（`entity_binding` 多绑即可，绩效拐点就是它的长度）；
+红蓝对等由同构视图+同构权限保证（A1 门）。
+- **带宽算术（自定工程估算，申报前须实测替换）**：全量广播 5000 实体×0.2 KB×30 Hz ≈ **30 MB/s/席**、100 席 ≈ **24 Gbps** ⇒ 不可行，
+  且**同时违反评估隔离**；按可见性裁剪 50 实体 ≈ **0.3 MB/s/席**、100 席 ≈ **0.3 Gbps** ⇒ 千兆可跑。
+  ⇒ **"可见性裁剪"一举解决带宽 + 评估隔离 + 百人扩展，是架构前提而非优化项**，落在 S2 唯一出口上。
+- **五种 `ViewPolicy`**：`VP_LINE_OF_SIGHT`（给估计不给真值）/`VP_TEAM_SHARE`/`VP_DEGRADED_LINK`（C 组主试条件）/
+  `VP_DIRECTOR`（全量真值+注入权，不进结论链）/`VP_ADJUDICATOR`（真值+判据视图，独立进程）。
+- **两种时序契约（本轮最重要接口决定，逐席位声明而非全局开关）**：
+  **`TC_LOCKSTEP`**（tick 边界等输入，N≤4；位级重放成立；**测得接管时延不含排队**）——C/D 组用；
+  **`TC_ASYNC`**（取"最近已到达"，迟到进下一 tick 并记 `input_lag_ticks`；N 大；**不承诺位级重放**，
+  **接管/反应时延含排队，必须连 `input_lag` 直方图一起报**）。
+  ⇒ 不写清就会让 100 席时"不知道混进多少毫秒排队"的结论被测量学一击致命（R2 放大版）；
+  做法是 `TC_ASYNC` 每次 run **自动产出 `input_lag.json` 并附在结论页**。
+- 档位表 N∈{0,1,2,8,24,100}：A 组 N=0；C 组 n=24 **可 2–4 席分批并发**（关键降本，不要求 24 席同时）；
+  **N=100 只承诺实测过的档位**，先做 bench 定"实体数×席位×tick 率"包线。
+
+**③ 可插拔与参数（§14 + 新增可机读 `docs/research/params/module_registry_v0.yaml`，8 模块 41 参数 5 策略，YAML 已校验、物理/随机/时序参数 unit 无缺失）**：
+- **可插拔五判据**：只依赖(自身参数+上游契约+时钟/随机/日志句柄)；**带 semver 版本**（换版本=换结论口径）；
+  **参数全在注册表**（代码里魔法数即缺陷，CI grep 拦）；自带 `self_check()`（S0 就拦下，不等跑完 2000 局）；可被夹具替换。
+- **参数八类**：`structural/physical/stochastic/temporal/boundary/adjudication/resource/presentation`，
+  每条 12 字段（`kind/type/unit/default/range/levels/source/anchor/hot_reload/enters_manifest/sensitivity/verify/on_invalid`）。
+- **三条硬规矩**：**fail-fast**（越界拒绝启动，**绝不运行中静默 clamp**）；**只有 `enters_manifest: true` 的参数可进结论**
+  （杜绝"结果好是因为某个没人知道的开关"）；**`(自)/(待核)` 可一键导出清单**（与题卡数字纪律同构，
+  评审问"哪些数是你自己定的"当场给表）。
+- **首批 8 模块参数面**已定范围与因子水平：`sys.clock`(10/20/30 Hz、`ts_source=internal/ptp/pps`、`sync_tol_ms`)、
+  `sys.seed`(`master_seed`/`stream_map`/`replay_mode`，**禁全局 RNG** 沿用既有纪律)、
+  `m1_channel`(丢包 [0,0.6]{0,.05,.15,.30}、时延 [10,1000]{40,120,300}、`gnss_mode` **jam 与 spoof 分两因子**、
+  `p_los` `[锚]`3GPP UMi≈0.19、`insertion_db` `[锚]`ITU-R P.2040-4≈8 dB，**均标 (待核) 补页码**)、
+  `m2_blue`(tier/strength G0–G4/family_set/adapt_rate/**policy_hash**/**opponent_pool_id**——结论必附)、
+  `m3_station`(`n_seats 0..100`、`hw_ts_enabled` **C 组必须 true**、接管触发与阈值须写入被试手册)、
+  `m4_adjudicator`(`rule_table`/`gauge_rr_max=0.33` **超则结论自动作废**/`kappa_min`/`ci_level`/`mutation_detect_required`)、
+  `m5_trace`(**`on_overflow=abort_run`，禁止 truncate**：截断样本量会让整批统计失效)、`m6_harness`(断点续跑/功效 0.8)。
+- **依赖方向 CI 检查（防"可插拔"退化成"可拆分"）**：`S1↛S2/S3`、`S2↛S1 内部态`、`S1/S2↛adjudication 参数`、
+  `↛全局 RNG`、`presentation ↛ 影响 trace/events`。
+
+**④ 日志（§15）**：**三类严格分离**——①`trace.parquet`(科学数据，进结论，**丢一条=作废**)／
+②`events.jsonl`(中性事件，判据输入，**丢一条=作废**)／③`run.log`(diag，不进结论)。
+统一字段前缀 `run_id·tick·sim_time_s·wall_ns·clock_src·clock_dev_ms·module·module_version·seq·seat_id·entity_id·kind·payload`；
+**`sim_time` 与 `wall_ns` 双时基 + `clock_dev_ms` 必写**（接管/链路时延是墙钟量，可复现靠逻辑 tick，
+两个都在才能事后区分"仿真里慢"与"实测里慢"，并把时钟标定偏差随结论交出）。
+五条写入纪律：异步写不阻塞、**背压只丢 diag**、**seq 跳号即作废该 run**、异常窗口自动提频(前后 5 s)、
+**日志不判对错**(判定只在 S3，diag 自动生成**缺陷登记候选**)。每次 run 固定七件套目录
+(`manifest.json/trace.parquet/events.jsonl/run.log/defects.jsonl/input_lag.json/verdict.json`)，缺一项=run 不完整。
+
+**⑤ 单模块测试（§16）**：五层金字塔 T-A 参数校验(<10 s)/T-B 单模块黄金测试(**每模块<60 s、全套<10 min、
+不需 UE/GPU/席位**)/T-C 契约对偶(治 R8 schema 漂移)/T-D headless 冒烟(复用现有 `-RenderOffscreen`+`FPV_TEST_*`)/
+T-E 试验级验收；**专治仿真的三招**：随机模块用"**分布+单调性+不变量**"三重断言(单调性是抓"退化注入错层"最省力的探针)、
+**表现无关性测试**(仅改画质 ⇒ trace/events 逐字节一致 ⇒ **I2 红线由 CI 守，不靠自觉与 review**)、
+**裁判灵敏度变异测试**(故意注入已知缺陷断言 S3 必须报对类型 ⇒ "判据可反证"从口号变数字，可给"缺陷注入检出率")。
+代码零改动；已把本轮设计交独立评审复核漏洞。
