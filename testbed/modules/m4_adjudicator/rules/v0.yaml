@@ -1,0 +1,107 @@
+# m4_adjudicator 判据规则集 v0（SPEC §7.11：判据意图随**规则文件**走，不进注册表）
+#
+# 为什么每条量化判据都带 `intended_delta_<unit>`：它是"这一格打算分辨多大的差"，
+# 与 reps_per_cell / power_target 一起决定样本量（SPEC §22.2 双闸）。缺它 ⇒ 装载期
+# 整文件拒载（R-M4-11）：否则功效闸退化成"以 δ_min 自身为效应"的自证（n 恒 ≈4）。
+#
+# `requires_measured_by` 用注册表 sys.meas 段的真测量件 id（§22.3：测量门不是加分项，
+# 是相应判据的前提）。本批 measurement_set 缺件 ⇒ 该判据停用（R-M4-13），不降级判。
+#
+# `delta_source` 是判据 3（每个常数可溯源）在规则文件上的落地：(自)=我方拍的待预试收窄,
+# (锚)=外部锚点(须补出处), (待核)=已登记但未复核。
+#
+# 事件名一律取 ARCH §18.2 / telemetry.schema 的中性事件（PascalCase，SPEC §7.7）。
+# ⚠ 起终点事件的"配对语义"属判据定义，须在预登记里写死（本文件即预登记载体）。
+rule_file_version: "0.1.0"
+ruleset_id: "ruleset-v0"
+rules:
+  - rule_id: R-TAKE-01
+    kind: paired_measure
+    claim_form: comparison
+    title: "接管尝试→越过划定区域的用时差（左右镜像须同向）"
+    unit: ms
+    intended_delta_ms: 50.0
+    delta_source: "(自) 预试两轮后收窄；当前值取自 §22.3 '链路不确定度 < 判据余量 1/3' 的余量下限"
+    requires_measured_by:
+      - sys.meas.sync_check_daily
+      - sys.meas.optical_trigger
+      - sys.meas.display_hz_min
+    start_event: TakeoverAttempted
+    stop_event: ActorCrossedZone
+    min_samples: 8
+
+  - rule_id: R-ORD-01
+    kind: paired_measure
+    claim_form: boundary
+    title: "接管尝试→到达指定点的用时（对控制时延档位的响应曲线）"
+    unit: ms
+    intended_delta_ms: 40.0
+    delta_source: "(自) m1_channel.ctrl_latency_ms 相邻档间隔 80 ms 的一半（保守半档）"
+    requires_measured_by:
+      - sys.meas.sync_check_daily
+      - sys.meas.catch_trial_rate
+    start_event: TakeoverAttempted
+    stop_event: ReachedPoint
+    min_samples: 6
+
+  - rule_id: R-BLUE-01
+    kind: pairwise_bt
+    claim_form: comparison
+    title: "蓝方强度档两两对比（Bradley–Terry 排序可分辨性）"
+    unit: winprob
+    intended_delta_winprob: 0.15
+    delta_source: "(自) 相邻档胜算优势 <0.15 时操作员自陈'感觉不出差别'（预试访谈口径）"
+    requires_measured_by:
+      - sys.meas.judge_isolated_host
+    event: BlueCountermeasureFired
+    arm_a_field: arm_a
+    arm_b_field: arm_b
+    outcome_field: outcome
+    min_samples: 8
+
+  - rule_id: R-BLIND-01
+    kind: event_assert
+    claim_form: mechanism
+    title: "本批不得出现破盲事件（盲法是行为规律类结论的前提）"
+    requires_measured_by:
+      - sys.meas.blinding
+    event: BlindingBroken
+    assert: "count == 0"
+    min_samples: 1
+
+  - rule_id: R-LINK-01
+    kind: existence
+    claim_form: existence
+    title: "图传中断在中性事件流中可被观测到（存在性证明，单向成立）"
+    requires_measured_by:
+      - sys.meas.rf_reference_link
+    event: VideoLinkDown
+    min_samples: 1
+
+  - rule_id: R-ANN-01
+    kind: paired_measure
+    claim_form: mechanism
+    title: "标注员判定的接管时机偏差（双人标注派生，受 κ 闸管辖）"
+    unit: ms
+    intended_delta_ms: 100.0
+    delta_source: "(待核) 须由真人试点两轮的格内离散重定；当前为占位上界"
+    requires_measured_by:
+      - sys.meas.double_annotation
+    start_event: TakeoverAttempted
+    stop_event: ActorCrossedZone
+    annotation_derived: true
+    min_samples: 4
+
+  - rule_id: R-ABS-01
+    kind: paired_measure
+    claim_form: absolute_numeric
+    title: "图传中断到恢复的绝对时长（演示六分法资格闸：试验床不独家产出）"
+    unit: ms
+    intended_delta_ms: 20.0
+    delta_source: "(锚) ITU-T G.107 口称量级；缺我方设备对拍 ⇒ 只能锚间插值"
+    requires_measured_by:
+      - sys.meas.optical_trigger
+      - sys.meas.sync_check_daily
+    start_event: VideoLinkDown
+    stop_event: TakeoverAttempted
+    min_samples: 4

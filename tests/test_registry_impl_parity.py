@@ -11,7 +11,8 @@
 本文件补的就是这一环：已落地模块的声明清单必须与注册表段**逐 id 相等**。
 
 未落地模块（`m2_blue`/`m5_trace`/`m6_harness`/三个 `sys.*` 段）留在 PENDING；
-`m4_adjudicator` 在跑，收口当天从 PENDING 摘掉——PENDING 只许缩短，不许长期挂着。
+`m1_channel`/`m3_station`/`m4_adjudicator` 已对拍。**PENDING 只许缩短，不许长期挂着**，
+且每条都必须写理由（无说明的豁免台账 = 腐烂）。
 """
 
 import importlib
@@ -33,6 +34,9 @@ REGISTRY_VERSION = "0.4.0"
 DECLARED = {
     "m1_channel": ("testbed.modules.m1_channel", "M1_PARAM_IDS"),
     "m3_station": ("testbed.modules.m3_station", "M3_PARAM_IDS"),
+    # m4 的导出面历史上叫 ASSESSED_PARAM_IDS（收口时补了 M4_PARAM_IDS 别名，二者同一对象）。
+    # 台账按"显式写属性名"设计，所以两种命名都能接；新模块一律用 <MOD>_PARAM_IDS（SPEC §7.15）。
+    "m4_adjudicator": ("testbed.modules.m4_adjudicator", "M4_PARAM_IDS"),
 }
 
 # 尚无实现（或在跑）⇒ 本文件不判，但**必须**逐个写明理由（无说明的豁免台账=腐烂）
@@ -42,8 +46,8 @@ PENDING = {
     "m6_harness": "未开工",
     "sys.clock": "部署/标定项，随 m6 落地",
     "sys.seed": "由 x/seed 消费，待与 x 段一并建对拍",
-    "sys.meas": "测量标定项，待硬件侧清单落定",
-    "m4_adjudicator": "在跑泳道，收口时摘除",
+    "sys.meas": "测量标定项；由 m4 的规则文件 requires_measured_by 引用（R-M4-12/13），"
+                "但本段没有自己的实现模块 ⇒ 待 v0.5.0 挂 requires_measured_by 后改写理由",
 }
 
 _SELF = _sys.modules[__name__]
