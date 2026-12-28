@@ -28,7 +28,7 @@ import yaml
 
 from .assembly import EffectiveConfig
 from .errors import ParamError
-from .registry import Registry
+from .registry import SPEC_VERSION, Registry
 
 #: 重复方差来源允许域（SPEC §3.7）
 REP_VARIANCE_SOURCES = ("rng_streams_and_scenario", "rng_streams_only",
@@ -111,9 +111,12 @@ def build_manifest(eff: EffectiveConfig, *, run_id: str, seed_ctx: object,
     check_run_id(run_id)
     manifest = {
         "run_id": run_id,
-        "spec_version": "0",                    # SPEC §0（改接口须升此值）
+        "spec_version": SPEC_VERSION,           # SPEC §0/§7（改接口须升此值）
         "registry_version": reg.registry_version,
         "params_hash": eff.params_hash(),
+        # R-HSH-02: presentation 档逐键留痕 + 单独哈希，但**不参与** config/params 哈希
+        "presentation": eff.presentation_values,
+        "presentation_hash": eff.presentation_hash(),
         "module_digests": reg.module_digests(),
         "git_sha": git_sha if git_sha is not None else get_git_sha(),
         "seed_ctx": seed_ctx,

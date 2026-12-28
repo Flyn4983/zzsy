@@ -1,7 +1,12 @@
-# 工具建造契约 v0（㊴）
+# 工具建造契约 **v1**（㊴ 立卷 / ㉔ 裁决升版）
+
+> **`spec_version = 1.0.0`**（代码侧三处须与此一致：`testbed/x/registry.py::SPEC_VERSION`、
+> `manifest.json` 的 `spec_version`、`tools/effect_resolver.py::SPEC_VERSION`）。
+> **§7 是裁决记录，与 §1–§6 冲突一律以 §7 为准**；§1–§6 原文保留只为让旧 run 仍可被解释。
+> 改接口须改本文件并升 `spec_version`（三段式 `X.Y.Z`：破坏性改接口升 `X`，加字段升 `Y`，改文字升 `Z`）。
 
 > 目的：把 `TESTBED_SW_HW_ARCH.md` §12–§18 的**设计**落成**可跑代码**。
-> 本文件是各建造泳道的**唯一接口约定**；冲突以本文件为准，改接口须改本文件并升 `spec_version`。
+> 本文件是各建造泳道的**唯一接口约定**。
 > 铁律：**纯标准库 + PyYAML**（本机 `pyarrow/pandas` 未装 ⇒ parquet 只作可选后端）；
 > **不 import UE、不 import GPU 件、不联网**；`/home/shy/桌面/sim_env/` **只读**。
 
@@ -37,6 +42,9 @@ tests/                # pytest，全部可在"无 GPU/无 UE/无席位/无网"�
 
 ## 2. 参数与注册表（§14.4 的 12 字段）
 
+> **㉔ 改判见 §7.5 / §7.6**：必填集收敛为 **9 项**（`note`/`hot_reload` 降为可选），
+> `source` 规范值增 `(derived)`，并按 `registry_version` 分级设闸。以下原文保留备查。
+
 必填字段：`id kind type unit default range values source enters_manifest hot_reload sensitivity note assessment_only`
 （缺 `note`/`assessment_only` 视为**校验失败**，不补默认）。
 - `kind ∈ {structural, physical, stochastic, temporal, boundary, adjudication, resource, presentation}`
@@ -62,6 +70,8 @@ tests/                # pytest，全部可在"无 GPU/无 UE/无席位/无网"�
    同输入 ⇒ 同字节（须有测试证明"字典插入顺序无关"）。
 6. 参数哈希 `sha256(canonical_bytes)`；`manifest.json` 必带 `registry_version`、`spec_version`、
    `params_hash`、`module_digests{}`、`git_sha`、`seed_ctx`、`scenario_sample_seed`、`reps_per_cell`、`batch_class`。
+   > **㉔ 改判见 §7.4**：`kind: presentation` 的参数**不进** `params_hash`；manifest 另必带
+   > `presentation{}` 与 `presentation_hash`。
 7. **`reps_per_cell` 与 `scenario_sample_seed` 分开**（§20.6）；`rep_variance_source ∈
    {rng_streams_and_scenario, rng_streams_only, scenario_only}` 必须写入 manifest。
 
@@ -72,6 +82,9 @@ tests/                # pytest，全部可在"无 GPU/无 UE/无席位/无网"�
 | trace | `trace.jsonl` | 判据相关状态（进结论） | **整 run 作废** |
 | events | `events.jsonl` | 判据输入（事件） | **整 run 作废** |
 | diag | `run.log` | 诊断，不进结论 | 可容忍 |
+
+> **㉔ 改判见 §7.1 / §7.7 / §7.8**：时间字段是 `sim_time_us`(int64 µs) 而非 `sim_time`；
+> `seq` 每流独立从 0；事件名统一 PascalCase。以下原文保留备查。
 
 - 每条 trace/event 必带：`seq`（**单调 +1，跳号即作废**，写盘时即校验）、`sim_time`、`wall_ns`、
   `clock_dev_ms`、`run_id`。
@@ -91,3 +104,157 @@ tests/                # pytest，全部可在"无 GPU/无 UE/无席位/无网"�
 
 `python3 -m pytest tests/ -q` 全绿；另附 `tools/check_testbed.sh` 打印：用例数、注册表参数数、
 public/assessment 是否相交、以及"仅改 presentation 参数 ⇒ `trace`/`events` 字节一致"的**表现无关性**自检。
+
+---
+
+## 7. 裁决记录（spec_version = **1.0.0**，㉔）
+
+> 本节是**唯一有效的接口口径**：§1–§6 里与本节冲突的句子一律以本节为准（原文保留是为了让
+> 旧 run 仍能被解释，不删）。每条给"裁决 / 落地位置 / 证据"，答辩与验收都指到这里，
+> 不接受"代码就是这么写的"这种无证据说法。
+
+### 7.1 `R-TIME-01` 时间字段统一为 `sim_time_us`（int64 微秒）
+
+- **裁决**：trace/events 的时间字段一律 `sim_time_us`，类型 **int64 微秒**；**浮点秒禁止进记录**
+  （连 `sim_time_s` 这个键名也不许出现在记录层）。`sim_time_s` 只允许在**报表层**（人读的 CSV/图表）出现。
+  **位级判等以 `tick`（int）为准**，不以浮点秒为准——这条与 §13/§22 的"位级重放"表述配套。
+- **为什么**：float 秒在 jsonl / parquet / 上游 numpy 三处序列化的末位舍入不同 ⇒ "位级一致"
+  会在最后一位崩；这种崩法最容易被当成噪声手工放过，放过去之后"位级"这个主张就永久废了。
+  整数微秒在 120 Hz 下量化误差 ±0.5 µs，比 `u_tick=2.41 ms` 小三个量级，**不引入新的不确定度**。
+- **落地**：`telemetry/schema.py`（`SIM_TIME_FIELD` 常量 + `REQUIRED_CORE_FIELDS` + `CANONICAL_FIELD_ORDER`
+  + `check_core_fields` 拒非 int，含 `bool`/`float`/`NaN`/`inf`）、`telemetry/runlog.py`
+  （`_derive_clock_dev_ms` 由 `(s−s0)×1e9` 改 `(µs−s0)×1000`）、`modules/m1_channel/channel.py`
+  （`LinkEvent.sim_time_us` / `OperatorViewRecord.sim_time_us`）。
+- **相对量不在此列**：`staleness_ms` / `ctrl_fresh_ms` / `clock_dev_ms` 这类**差值**保留 `_ms` 后缀
+  （单位写在名字里，且不与封套字段同名）。
+- **证据**：`tests/test_telemetry_runlog.py`（含"浮点 `sim_time_us=0.5` 必须被拒"反例）、
+  `tests/test_m1_channel.py`；实测单条 trace 记录 **286 B**（`TRACE_RECORD_BYTES`，改名净 +1 B）。
+
+### 7.2 `R-TIME-02` `dt_s` 必须等于 `1/tick_rate_hz`
+
+- **裁决**：二者是**同一事实的两种写法**。装配后若 `|dt_s − 1/f| > 1e-6·max(1/f, dt_s)`
+  ⇒ `AssemblyError(R-TIME-02)`，**不取任一**、不自动折算、不 clamp。
+- **为什么**：`u_tick=1/(√12·f)`、LOS 最小驻留、停摆阈值全都引用"内核步长"，两处不一致时
+  这些量的取值没有答案，而 manifest 看起来是自洽的——最坏的一类缺陷（错得看不出错了）。
+- **落地**：`testbed/x/assembly.py::assemble()` 收口处（L4 校验之后、生成 `EffectiveConfig` 之前）。
+- **证据**：`tests/test_x_assembly.py::test_dt_s_and_tick_rate_must_agree_r_time_02`。
+
+### 7.3 `R-TIME-03` 控制链时延独立建模（本轮新增）
+
+- **发现**：`m1_channel` 曾把 **ctrl 包的投递时延写成图传链的 `video_latency_ms`**，而注册表里的
+  `ctrl_latency_ms`（`enters_manifest: true`、`sensitivity: high`）**没有任何代码读取** ⇒
+  这是一个"改 `config_hash` 不改 trace"的**空旋钮**：DoE 里它的三个水平会跑出完全相同的数据，
+  事后统计把它写成"无效应因子"。比缺参数更坏。
+- **裁决**：
+  1. ctrl 定时器按 `m1_channel.ctrl_latency_ms` 投递，与图传链各自独立；
+  2. 停摆阈值 `ctrl_stall_ms := max(2·dt_ms, ctrl_latency_ms + dt_ms)`，`dt_ms = 1000·sys.clock.dt_s`
+     （取**声明值**，不取运行时 `dt`，保证清单可反推），登记在 `meta().model_constants`，禁止散写魔数；
+  3. 实际 `dt` 与声明 `dt_s` 偏差 >1e-6（相对）⇒ **diag 留痕一次**（`TC_ASYNC` 追帧允许瞬时偏差，
+     但不许静默）；
+  4. **代价必须写进报表口径**：可探测的最短静默 = 该阈值 ⇒ 报表须同时给出
+     `ctrl_stall_min_detectable_ms`；"控制链停摆率"只能声明到这个粒度，比它短的静默原理上看不见。
+- **通用规矩（由本条抽出，全仓适用）**：`enters_manifest: true` 的参数若装配后**无任何模块消费** ⇒
+  空旋钮。唯一豁免通道是模块 `DECLARED_NOT_CONSUMED` 白名单，且每项须写明"为什么它经注入接口
+  而非标量读取"（现有唯一条目：`p_los`，经 LOS oracle/离线表注入）。
+- **落地**：`modules/m1_channel/{params.py,channel.py}`。
+- **证据**：`tests/test_m1_channel.py` 的 6 条 R-TIME-03 钉子（消费审计 / 两水平字节必须不同 /
+  120 Hz 无假停摆 / 声明时延不算停摆 / 放宽阈值不许吞真停摆 / dt 不符留痕）。
+
+### 7.4 `R-HSH-02` presentation 参数**不进** `params_hash`
+
+- **裁决**：`kind: presentation` 的生效值**不参与** `params_hash`/`config_hash`；改为 manifest 里
+  单独记 `presentation{}` 段 + 单独 `presentation_hash`。**反向控制**：非 presentation 参数改动
+  **必须**改 `params_hash`（否则豁免范围失控）。
+- **为什么**：presentation 按定义不得影响任何判据量（ARCH §14.2 "渲染可平滑、信息不可平滑"）。
+  让它进哈希 ⇒ 同一因子格因操作员手滑调画质而分裂成两个 config，事后合并统计就是
+  **事后选择**（p-hacking 的入口）。"表现无关"的**实证**由 T-B2（trace/events 逐字节一致）承担，
+  哈希层只负责"不把它当试验因子"。
+- **落地**：`assembly.py`（`_split_by_kind` / `to_canonical_bytes` / `presentation_values` /
+  `presentation_hash`）、`manifest.py::build_manifest`。
+- **presentation 参数真源**：注册表 `m3_station` 段的 4 项
+  （`render_tier` / `render_scale_pct` / `hud_enabled` / `postfx_enabled`）；模块侧
+  `PRESENTATION_ID_PREFIXES` 只是**防呆命名约定**，不是参数清单。
+- **证据**：`tests/test_x_assembly.py::test_presentation_excluded_from_params_hash_r_hsh_02`、
+  `tests/test_m1_presentation_invariance.py`（逐字节）、`tools/check_testbed.sh` ④（含反向控制）。
+
+### 7.5 `R-FLD-04` 必填字段集收敛 + 按版本分级设闸
+
+- **必填 9 项**：`id kind type unit default source enters_manifest assessment_only sensitivity`。
+- **可选 5 项**：`note hot_reload levels anchor requires_measured_by`。
+- **改判理由**：原 §2 要求 `note`/`hot_reload` 也必填 ⇒ 只能用**编造的** note 去满足校验器，
+  这比缺字段更坏。`assessment_only` 必填是 A3 评估隔离机检的前提（缺它 `--split` 无从判定 ⇒
+  判据可能泄漏进 public）；`sensitivity` 的 `none` 表示"**不进结论链**"（resource/presentation），
+  **不是**"不重要"。
+- **版本分级闸**：`REQUIRED_FROM_V040 = (assessment_only, sensitivity)` 只对
+  `registry_version >= 0.4.0` 生效；v0.3.0 旧档仍可加载（迁移纪律：**旧 run 必须能被新代码解释**）。
+- **`R-VAL-01`（严格档）值域细化**：`enum` 须 `values`；数值型须 `range`；`bool` 的值域由类型给出
+  = `{true,false}`；`str/struct` 无 `range/values` 时**须以 `note` 或 `verify` 说明合法形态**，
+  缺说明同样拒（禁止"值域不明"的项混进严格档）；`item_values` 计为合法值域。
+- **证据**：`tests/test_x_registry.py`（`test_v040_requires_assessment_only_and_sensitivity` /
+  `test_v030_legacy_still_loadable` / `test_sensitivity_none_is_explicit_not_absent`）。
+
+### 7.6 `R-SRC-01` `source` 规范写法
+
+- 规范值：`(自)` / `(锚)` / `(待核)` / `(derived)`（一律**圆括号**）；`(derived)` = 由其他参数推导，
+  值域继承被推导项，不另立依据（现有唯一条目：`sys.clock.dt_s`）。
+- **方括号 `[锚]` 作历史别名读入即归一**（`SOURCE_ALIASES`），写出时一律圆括号。
+- 自由文本 source **不再放行**：v0.4.0 已把 3 项（`工程纪律(禁全局RNG)` / `版本冻结要求` /
+  `本轮决定`）归一为 `(自)`，**原文移入 `note`**（可追溯性不丢）。
+- **导出四桶**：`tagged`(自/待核) / `anchored`(锚) / `derived` / `untagged`；**`untagged` 必须为 0**，
+  非 0 即说明有人偷懒，CI 该报红（当前 = 0）。
+- **证据**：`tests/test_x_registry.py::test_export_pending_counts`（同时钉住三项原文仍在 note 里）。
+
+### 7.7 记录层书写规范（`seq` / 事件名）
+
+- **`seq` 每流独立、各自从 0 起**：trace 流与 events 流**不共用**计数器（共用会让"丢一条 event"
+  表现为 trace 的跳号，事后无法定位是哪条流坏）。写盘即校验，跳号 ⇒ 该 run 作废（§15.2 第 3 条）。
+- **事件名统一 PascalCase**（`InputTimeout` / `SeatDisconnected` / `StationStall` / `StationCrash` /
+  `KernelAbort` / `ViewCulled` / `LinkDegraded` / `LinkRecovered` …）。
+  `snake_case` **只作读入兼容**（历史数据），新写的事件一律 PascalCase；两种风格之外的写法
+  （空格/连字符/非 ASCII/纯下划线）一律拒。
+  > 本条裁决的是 `telemetry/schema.py` 里标注的"⚠ SPEC 未定义处：任务要求非空 snake_case，
+  > 但 ARCH 既有名是 PascalCase"——**以 PascalCase 为准**，ARCH 集合是真源。
+- 事件名**不硬编码封闭枚举**（新事件先补 ARCH §18.2 再上代码），但必须是合法标识符风格。
+
+### 7.8 `disk_quota_gb` 预检语义
+
+- **裁决**：预检 = 目标目录所在分区的 `shutil.disk_usage().free ≥ disk_quota_gb × GiB`；
+  不足 ⇒ `RunWriter.open()` 直接拒（`DiskQuotaError`），**不降级到"少写点"**。
+  语义写成"free ≥ quota"而不是"已用 + quota ≤ 总"：后者在同盘并跑多 run 时会给出乐观答案。
+- 运行中超配额只允许 `abort_run`；**禁 truncate**（截断的样本量让整批统计失效，是最坏故障）。
+
+### 7.9 `checksums.json` 与 parquet 的 verify 口径
+
+- `checksums.json` **不含自身**（自包含哈希不可能成立），逐条记 `{sha256, records, bytes}`，
+  覆盖 trace / events / run.log / input_lag.json / README.stub 中实际存在者。
+- **parquet 后端的记录数取写入器计数，不重新读文件** ⇒ 它的 verify 是"**账本级**"，
+  比 jsonl 的"回读级"弱一档。申报与报告里**不得**把 parquet 的 verify 说成"逐条回读校验"。
+  回读级校验等 `pyarrow` 可用时再补；**缺依赖必须明确报错，不许降级成 jsonl 校验**。
+
+### 7.10 `world_view` 上游契约（S1→S2 的最小输入形状）
+
+- `world_view` 须为含 `entities` 键的 Mapping（鸭子类型，模块不 import 装配类）。
+- 每个 entity 必需：`entity_id`、`position_m`（3 个有限数）；可选：`video_tx_entity_id`
+  （图传发射端，缺省按 `{entity_id}@drone`）、`rx_position_m`（**该实体自己的接收端坐标**）。
+- `world_view` 顶层必需：`gcs_position_m`（地面站接收端几何句柄，3 个有限数）。
+  解析顺序：`entity["rx_position_m"]` 优先，否则 `world_view["gcs_position_m"]`；两者都缺 ⇒
+  `R-M1-15`（模块**不备缺省坐标**：缺省坐标会让"可见性裁剪"在错误几何上成立）。
+- 遮挡判定不在模块内：`los_oracle` 必须经构造参数注入（判据 6），返回 `p_los ∈ [0,1]` 且有限，
+  越界即拒。
+
+### 7.11 `intended_delta_ms` 不进注册表
+
+- **裁决**：`intended_delta_ms`（"这一格我打算分辨多大的差"）属**判据意图**，归
+  `m4_adjudicator.rule_table` 指向的规则文件，随判据版本走；**不作为 registry 参数**。
+  理由：它与 `reps_per_cell`/`power_target` 一起决定样本量，若散在注册表里，改它不会触发
+  "判据变更=新批次+先预登记"的闸门（§22.4），事后调它就是 HARKing。
+- `rule_table` 是 `assessment_only: true` 的结构项，其**文件内容哈希须随 manifest 一起出证**。
+
+### 7.12 待裁决（v1.1 议题，别在实现里各自发明）
+
+| 议题 | 现状 | 建议 |
+|---|---|---|
+| `clock_dev_ms` 仍是记录里最后一个**浮点**时间量 | R-TIME-01 灭了 `sim_time` 的浮点却留着它 | 改 `clock_dev_us`(int)；改时须同时改 `_derive_clock_dev_ms` 与全部测试，并升 `spec_version` |
+| `m1_channel` 内 `now_ms`/`now_us` 并存 | 记录层用 µs、内部相对量用 ms，正确但读码费劲 | 保留（相对量带单位后缀），在模块 docstring 里写明两套口径的边界 |
+| parquet 回读级 verify | 账本级 | 装 `pyarrow` 后补，并明确"缺依赖不降级" |
+| `input_lag.json` 字段完备性 | 写入器只保证 `applicable`/状态位 | S2 席位层落地时加钉子：须含 `samples`/`p50_ms`/`p95_ms`/`max_ms`/`tick_rate_hz`/`dt_s`/`method`（**本表是本轮新定名**，实现若另取名词须升 `spec_version`） |

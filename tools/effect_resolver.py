@@ -22,7 +22,7 @@ import math
 import sys
 from statistics import NormalDist
 
-SPEC_VERSION = "0.1.0"
+SPEC_VERSION = "1.0.0"      # 与 testbed/x/registry.py 的 SPEC_VERSION 同步(三段式)
 
 # 允许域（(自)，与 registry v0.3.0 的 range 对齐；越界即拒，不夹取）
 F_TICK_RANGE = (1.0, 10000.0)        # Hz

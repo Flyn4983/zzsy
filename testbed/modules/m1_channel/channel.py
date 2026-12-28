@@ -10,7 +10,7 @@ tests/test_m1_presentation_invariance.py 逐字节守住。
 模型要点（全部数值溯源到注册表参数 / 注入表 / 注入接口，无魔法常数，判据 3）：
 - 图传链与控制链**分离建模**（注册表注：ctrl 与图传不得合并）：独立丢包参数、
   独立随机子流、独立事件定时器链（§13.7：到期即处理/发事件，不逐 tick 轮询；
-  事件 sim_time 允许落在 tick 之间）。
+  事件 sim_time_us 允许落在 tick 之间）。
 - 每帧投递成功概率 p_ok = (1 − video_loss_rate) × (1 − insertion_db_t / 满量程)；
   insertion_db_t：LOS 态取 0，NLOS 态查注入的离线表（§18.4）；
   满量程 = m1_channel.insertion_db 注册表值域上界（经 `param_domains` 注入，
@@ -84,12 +84,16 @@ class ModuleMeta:
 
 @dataclass(frozen=True)
 class LinkEvent:
-    """链路事件（§15 事件流口径；seq 由宿主日志层盖章，模块只管 sim_time 与语义）。"""
+    """链路事件（§15 事件流口径；seq 由宿主日志层盖章，模块只管 sim_time_us 与语义）。
+
+    时间字段 R-TIME-01: sim_time_us（int 微秒, 由 round(sim_time_s * 1_000_000) 导出）,
+    与 telemetry 封套同名同单位；相对量（reason 串里的 staleness_ms 等）保留 _ms 后缀。
+    """
 
     name: str  # LinkDegraded / LinkRecovered
     entity_id: str
     link: str  # video / ctrl
-    sim_time_ms: int
+    sim_time_us: int
     reason: str
 
     def canonical_json(self) -> str:
@@ -97,7 +101,7 @@ class LinkEvent:
             "name": self.name,
             "entity_id": self.entity_id,
             "link": self.link,
-            "sim_time_ms": int(self.sim_time_ms),
+            "sim_time_us": int(self.sim_time_us),
             "reason": self.reason,
         }
         return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -107,12 +111,14 @@ class LinkEvent:
 class OperatorViewRecord:
     """单实体单 tick 的信息层视图修饰记录：操作员"此刻能看到什么"的结构化事实。
 
-    字段全为逻辑量：只依赖 sim_time / 注册参数 / 注入接口，**不含墙钟、不含呈现
+    字段全为逻辑量：只依赖 sim_time_us / 注册参数 / 注入接口，**不含墙钟、不含呈现
     参数** ⇒ 可进 trace、可判据、可逐字节比对（I2 的可执行形态）。
+    时间字段 R-TIME-01: sim_time_us（int 微秒）; 相对量 staleness_ms / ctrl_fresh_ms
+    带 _ms 单位后缀且不与封套字段同名。
     """
 
     tick: int
-    sim_time_ms: int
+    sim_time_us: int
     entity_id: str
     observable: bool
     staleness_ms: int
@@ -129,7 +135,7 @@ class OperatorViewRecord:
         """规范序列化：键排序、紧凑分隔符、浮点定标 ⇒ 同值同字节（逐字节断言基础）。"""
         obj = {
             "tick": int(self.tick),
-            "sim_time_ms": int(self.sim_time_ms),
+            "sim_time_us": int(self.sim_time_us),
             "entity_id": str(self.entity_id),
             "observable": bool(self.observable),
             "staleness_ms": int(self.staleness_ms),
@@ -201,6 +207,7 @@ class Module:
         self._seen: set = set()
         self._tick_ctx: Dict[str, dict] = {}
         self._ctrl_ever_ok: Dict[str, bool] = {}
+        self._dt_dev_reported = False
 
     # ---- 契约：meta -------------------------------------------------------
 
@@ -216,7 +223,11 @@ class Module:
             rng_backend=backend,
             model_constants={
                 "video_stall_threshold_ms": ":= m1_channel.video_latency_ms（注册参数导出）",
-                "ctrl_stall_ms": ":= 2 × sys.clock.dt_s×1000（注入值导出；注册表无 ctrl 时延参数，v0 用内核步导出量）",
+                "ctrl_latency_s": ":= m1_channel.ctrl_latency_ms/1000（R-TIME-03：控制链独立时延，"
+                                  "**不再借用图传链**，否则该注册参数是空旋钮）",
+                "ctrl_stall_ms": ":= max(2×dt_ms, ctrl_latency_ms + dt_ms)，dt_ms=1000×sys.clock.dt_s"
+                                 "（R-TIME-03 导出式；下界=两个内核步，上界随声明的控制时延放宽，"
+                                 "禁止散写魔数）",
                 "insertion_full_scale_db": ":= m1_channel.insertion_db 注册表值域上界（param_domains 注入）",
                 "los_dwell_s": ":= m1_channel.video_latency_ms/1000（NLOS 最小驻留 = 一次图传周期）",
                 "ray_jitter_m": "5.0（(自)，仅 SyntheticGeometryLosOracle 采样射线用，UMi UE 散布量级）",
@@ -345,6 +356,7 @@ class Module:
         self._seen = set()
         self._tick_ctx = {}
         self._ctrl_ever_ok = {}
+        self._dt_dev_reported = False     # 每局重新开始计账（diag 不留上一局的痕）
         self._reset_done = True
 
     # ---- 契约：step -------------------------------------------------------
@@ -365,12 +377,26 @@ class Module:
         cfg = self._cfg
         self._tick += 1
         self._sim_time_s = self._tick * dt
-        now_ms = int(round(self._sim_time_s * 1000.0))
+        now_ms = int(round(self._sim_time_s * 1000.0))   # 内部相对量（staleness 等）仍按 ms 口径
+        now_us = int(round(self._sim_time_s * 1_000_000))  # R-TIME-01: 对外记录字段（int µs）
 
         latency_s = cfg["video_latency_ms"] / 1000.0
         latency_ms = cfg["video_latency_ms"]
         stall_gt_ms = latency_ms                 # 判据：staleness_ms > video_latency_ms ⇒ degraded
-        ctrl_stall_gt_ms = 2.0 * cfg["dt_s_declared"] * 1000.0
+        # R-TIME-03（㉔）: 控制链时延由 m1_channel.ctrl_latency_ms 独立建模（此前借用图传链
+        # 时延 ⇒ 那个注册参数是"改了哈希不改行为"的空旋钮，DoE 里三个水平会跑出同一条 trace）。
+        # 停摆阈值 = max(2 个内核步, 声明的控制时延 + 1 个内核步)，内核步取**声明值**
+        # dt_s_declared（清单可反推），不是运行时 dt；实际 dt 与声明不符 ⇒ diag 留痕（TC_ASYNC
+        # 追帧允许瞬时偏差，但偏差必须看得见，不许静默）。
+        ctrl_latency_s = cfg["ctrl_latency_ms"] / 1000.0
+        dt_ms_decl = cfg["dt_s_declared"] * 1000.0
+        ctrl_stall_gt_ms = max(2.0 * dt_ms_decl, cfg["ctrl_latency_ms"] + dt_ms_decl)
+        if (abs(dt - cfg["dt_s_declared"]) > 1e-6 * cfg["dt_s_declared"]
+                and not self._dt_dev_reported):
+            self._dt_dev_reported = True          # 一次留痕即可（追帧期间每 tick 报会淹日志）
+            self._diag.append(
+                f"m1_channel step diag: 实际 dt={dt!r} 与声明 sys.clock.dt_s="
+                f"{cfg['dt_s_declared']!r} 不一致（停摆阈值仍按声明值 {dt_ms_decl:.4f} ms 算）")
         full_scale = cfg["insertion_full_scale_db"]
         events: List[LinkEvent] = []
 
@@ -432,7 +458,8 @@ class Module:
             heapq.heappush(self._timer, _TimerJob(self._sim_time_s + latency_s, self._timer_seq, "video", eid, self._tick,
                                                   {"deliver": video_deliver, "insertion_db": ins_db}))
             self._timer_seq += 1
-            heapq.heappush(self._timer, _TimerJob(self._sim_time_s + latency_s, self._timer_seq, "ctrl", eid, self._tick,
+            # R-TIME-03: 控制链按 ctrl_latency_ms 投递（与图传链各自的定时器, 互不借用）
+            heapq.heappush(self._timer, _TimerJob(self._sim_time_s + ctrl_latency_s, self._timer_seq, "ctrl", eid, self._tick,
                                                   {"deliver": ctrl_deliver}))
 
         # 2) 定时器到期处理（精确 sim_time，非 tick 轮询；§13.7）
@@ -462,7 +489,7 @@ class Module:
                 self._video_degraded[eid] = deg
                 events.append(LinkEvent(
                     name="LinkDegraded" if deg else "LinkRecovered",
-                    entity_id=eid, link="video", sim_time_ms=now_ms,
+                    entity_id=eid, link="video", sim_time_us=now_us,
                     reason=(f"staleness_ms={staleness_ms}>video_latency_ms={int(round(latency_ms))}"
                             if deg else f"staleness_ms={staleness_ms}<=video_latency_ms={int(round(latency_ms))}"),
                 ))
@@ -473,7 +500,7 @@ class Module:
                 self._ctrl_degraded[eid] = ctrl_deg
                 events.append(LinkEvent(
                     name="LinkDegraded" if ctrl_deg else "LinkRecovered",
-                    entity_id=eid, link="ctrl", sim_time_ms=now_ms,
+                    entity_id=eid, link="ctrl", sim_time_us=now_us,
                     reason=(f"ctrl_silence_ms={ctrl_fresh_ms}>ctrl_stall_ms={int(round(ctrl_stall_gt_ms))}"
                             if ctrl_deg else f"ctrl_silence_ms={ctrl_fresh_ms}<=ctrl_stall_ms={int(round(ctrl_stall_gt_ms))}"),
                 ))
@@ -513,7 +540,7 @@ class Module:
 
             ctx = self._tick_ctx[eid]
             records.append(OperatorViewRecord(
-                tick=self._tick, sim_time_ms=now_ms, entity_id=eid,
+                tick=self._tick, sim_time_us=now_us, entity_id=eid,
                 observable=observable, staleness_ms=staleness_ms,
                 confidence=float(ctx["p_ok"]),  # 本帧投递置信度（注册参数+离线表导出）
                 p_los=float(ctx["p_los"]),

@@ -37,10 +37,12 @@ from .errors import IsolationError, ParamError, RegistryVersionError
 # ---------------------------------------------------------------------------
 
 #: 加载器支持的注册表版本（SPEC §2 版本闸；高/低均拒）
-SUPPORTED_REGISTRY_VERSIONS = frozenset({"0.3.0"})
+SUPPORTED_REGISTRY_VERSIONS = frozenset({"0.3.0", "0.4.0"})
 
 #: 本工具链实现所依据的 SPEC 版本
-SPEC_VERSION = "0"
+#  SPEC 接口版本（三段式 X.Y.Z；㉔ SPEC v1 裁决落地 => 1.0.0）。manifest 必带本值，
+#  读到不认识的版本 ⇒ 拒读，不猜字段语义。
+SPEC_VERSION = "1.0.0"
 
 #: 参数八类（种类定死，ARCH §14.2）
 KINDS = ("structural", "physical", "stochastic", "temporal", "boundary",
@@ -49,43 +51,78 @@ KINDS = ("structural", "physical", "stochastic", "temporal", "boundary",
 #: 参数类型（ARCH §14.3）
 TYPES = ("bool", "int", "float", "enum", "str", "vec3", "list", "struct")
 
-#: source 三标签（SPEC §2 字面枚举，仅 validate_strict=True 使用）
-SOURCE_ENUM = ("(自)", "(锚)", "(待核)")
+#: source 规范标签（SPEC v1 R-SRC-01）：一律圆括号；方括号作**别名读入**（历史数据），
+#: 自由文本 source 在 v0.4.0 已全部归一为 "(自)" 并把原文移入 note ⇒ 严格档不再拒我方数据。
+SOURCE_ENUM = ("(自)", "(锚)", "(待核)", "(derived)")
+SOURCE_ALIASES = {"[自]": "(自)", "[锚]": "(锚)", "[待核]": "(待核)"}
 
 #: SPEC §2 的 12 字段 + 条件字段 note/assessment_only（字段词表，未知键即拒 R-FLD-01）
 SPEC_FIELDS = ("id", "kind", "type", "unit", "default", "range", "values",
                "source", "enters_manifest", "hot_reload", "sensitivity",
-               "note", "assessment_only")
+               "note", "assessment_only", "requires_measured_by")
 
 #: 参数级额外允许的遗留键（v0 数据在用，v0 兼容档放行；SPEC 字面档下同样放行，
 #  因为它们不在 12 字段禁令内、且是 §14.3 已出现的 levels/anchor 惯例）
 LEGACY_PARAM_FIELDS = ("levels", "anchor", "item_values", "verify", "on_invalid")
 
 #: 两档都必填的核心字段（缺任一 ⇒ R-FLD-02）。
-#  注: sensitivity 在兼容档仅当 enters_manifest=true 时必填（v0 有 8 个
-#  resource 参数无 sensitivity, 见 SPEC_DEVIATIONS D1）; 严格档一律必填。
+#  注: sensitivity/assessment_only 自 registry v0.4.0 起亦必填（见 REQUIRED_FROM_V040）;
+#  v0.3.0 遗留数据仍可加载——迁移纪律要求"旧 run 能被新代码解释"，故按版本分级设闸。
 ALWAYS_REQUIRED_FIELDS = ("id", "kind", "type", "unit", "default",
                           "source", "enters_manifest")
 
-#: sensitivity 允许域（v0 只用 high/medium；low 为字面预留）
-SENSITIVITIES = ("high", "medium", "low")
+#: 自 registry_version >= 0.4.0 起必填（SPEC v1 R-FLD-04）。
+#  assessment_only 必填是 A3 评估隔离机检的前提：缺它 ⇒ --split 无从判定 ⇒ 判据可能泄漏进 public。
+REQUIRED_FROM_V040 = ("assessment_only", "sensitivity")
 
-#: 与 v0 数据的事实性分歧（只记录、不改数据、不改 SPEC）
+#: SPEC v1 明确列为**可选**（缺省不阻断；CI 只统计条数并打印，不替数据虚构取值）
+OPTIONAL_FIELDS = ("note", "hot_reload", "levels", "anchor", "requires_measured_by")
+
+#: sensitivity 允许域（none = 不进结论链(resource/presentation)，**不是**"不重要"）
+SENSITIVITIES = ("high", "medium", "low", "none")
+
+#: 与 SPEC 的分歧台账（v0 泳道记录 → ㉔ SPEC v1 逐条裁决；**保留不删**，防止同一问题复发）
 SPEC_DEVIATIONS = (
-    "D1: SPEC §2 要求 note/hot_reload/assessment_only/sensitivity 必填(不补默认)，但 "
-    "module_registry_v0.yaml v0.3.0 有 33 项缺 note/hot_reload、52 项缺 assessment_only、"
-    "8 项缺 sensitivity(含 enters_manifest=true 的 m6_harness.strength_per_batch) ⇒ 字面档"
-    "必然全拒、连自身数据都加载不了。故默认=兼容档(放行遗留缺省, 按 False/'' 语义); "
-    "validate_strict=True=SPEC 字面档(由 test 固化这一分歧), 建议 v0.4.0 补齐后再切默认。",
-    "D2: SPEC §2 的 source 枚举是圆括号 '(锚)'，v0 数据用方括号 '[锚]' 并有 3 项自由文本 "
-    "source（工程纪律/版本冻结要求/本轮决定）⇒ 默认档把自由文本归类为 untagged 自定值，"
-    "字面档一律拒绝。",
-    "D3: v0 数据尚无任何 assessment_only: true 项 ⇒ --split 生成的 assessment 文件为空表；"
-    "m4_adjudicator 的 6 个 adjudication 参数按 I3 应标 assessment_only: true（待 v0.4.0）。",
-    "D4: SPEC §3.6 哈希覆盖全部 L1–L3 参数，含 kind=presentation ⇒ presentation 改动会改 "
-    "params_hash。本实现遵 SPEC 字面；SPEC §6/ARCH §14.2 的『presentation 不得影响结论』"
-    "由 T-B2 表现无关性（trace/events 字节一致）另行断言，二者不冲突。",
+    "D1【已裁决·SPEC v1 R-FLD-04】原分歧：SPEC §2 要求 note/hot_reload/assessment_only/"
+    "sensitivity 必填，而 v0.3.0 有 52 项缺 assessment_only、8 项缺 sensitivity ⇒ 字面档连自身"
+    "数据都加载不了。裁决：必填集收敛为 9 项(id/kind/type/unit/default/source/enters_manifest/"
+    "assessment_only/sensitivity)，note 与 hot_reload 降为**可选**——理由是不许用编造的"
+    "note/hot_reload 去满足校验器；v0.4.0 已把 assessment_only 与 sensitivity 逐参数补齐"
+    "(sensitivity: none 明确表示'不进结论链'，不是'不重要')。兼容性按**版本分级设闸**："
+    "REQUIRED_FROM_V040 只对 registry_version>=0.4.0 生效，v0.3.0 旧档仍可解释(迁移纪律)。",
+    "D2【已裁决·SPEC v1 R-SRC-01】规范写法为圆括号 (自)/(锚)/(待核)/(derived)；方括号 [锚] "
+    "作历史别名读入即归一(SOURCE_ALIASES)，自由文本 source 不再放行——v0.4.0 已把 3 项"
+    "(工程纪律/版本冻结要求/本轮决定)归一为 (自) 并将原文移入 note，锚标签 [锚] 改为 (锚)。",
+    "D3【已裁决】v0.4.0 起 6 项 adjudication 类参数全部标 assessment_only: true ⇒ --split 的 "
+    "assessment 侧不再为空。注：这 6 项是**全库计数**(m4_adjudicator 内 5 项 + m6_harness."
+    "power_target 1 项)，m4 段内只有 5 项——原报告写'm4 的 6 个'是把全局计数当成了段内计数。",
+    "D4【已裁决·SPEC v1 R-HSH-02】presentation 参数**不进 params_hash**，改为 manifest 里单独"
+    "记录 + 单独 presentation_hash。理由：kind=presentation 按定义不得影响任何判据量(ARCH §14.2)，"
+    "让它进 config_hash 等于把渲染档当试验因子——同一格会因操作员手滑调画质而分裂成两个 config，"
+    "事后合并统计就是事后选择(p-hacking 的入口)。'表现无关'的**实证**仍由 T-B2(trace/events 逐字节"
+    "一致)承担，哈希层只负责不把它当因子。",
 )
+
+
+def _version_ge(a: str, b: str) -> bool:
+    """点分版本号比较（只用整数段，非数字段按 0；不猜语义：无法解析即拒）。"""
+    def parts(v: str) -> tuple:
+        segs = str(v).split(".")
+        out = []
+        for s in segs:
+            digits = ""
+            for ch in s:
+                if not ch.isdigit():
+                    break
+                digits += ch
+            if not digits:
+                raise ParamError("R-FLD-02", "<root>.registry_version",
+                                 f"版本号段无法解析: {v!r}", s, "点分十进制, 如 0.4.0")
+            out.append(int(digits))
+        return tuple(out)
+    pa, pb = parts(a), parts(b)
+    n = max(len(pa), len(pb))
+    return tuple(list(pa) + [0] * (n - len(pa))) >= tuple(list(pb) + [0] * (n - len(pb)))
 
 # ---------------------------------------------------------------------------
 # 数据结构
@@ -242,15 +279,15 @@ class Registry:
                 raise ParamError("R-FLD-02", key, f"缺少必填字段 {f}",
                                  None, ALWAYS_REQUIRED_FIELDS)
 
-        # R-FLD-03: SPEC 字面档 ⇒ note/hot_reload/assessment_only/sensitivity 亦必填（不补默认）
-        # 兼容档（分歧 D1）: 这四项均放行遗留缺省（v0 连 enters_manifest=true 的
-        # m6_harness.strength_per_batch 也缺 sensitivity，兼容档若强查则 v0 不可加载）。
-        if self.validate_strict:
-            for f in ("note", "hot_reload", "assessment_only", "sensitivity"):
+        # R-FLD-03: 自 v0.4.0 起必填 assessment_only / sensitivity（不补默认）。
+        # v0.3.0 遗留数据走兼容放行——这是**按版本分级的闸**，不是"看情况松口子"：
+        # 版本号不匹配在 load() 里就已经拒了，能走到这里的 0.3.0 是被明确支持的旧档。
+        if _version_ge(self.registry_version, "0.4.0"):
+            for f in REQUIRED_FROM_V040:
                 if f not in p:
                     raise ParamError("R-FLD-03", key,
-                                     f"SPEC 字面档要求必填字段 {f}（不补默认）",
-                                     None, SPEC_FIELDS)
+                                     f"registry v0.4.0 起必填字段 {f}（不补默认）",
+                                     None, ALWAYS_REQUIRED_FIELDS + REQUIRED_FROM_V040)
 
         # R-KIND-01 / R-TYPE-01: 枚举
         if p["kind"] not in KINDS:
@@ -258,8 +295,9 @@ class Registry:
         if p["type"] not in TYPES:
             raise ParamError("R-TYPE-01", key, "type 枚举外", p["type"], TYPES)
 
-        # R-SRC-01: source 枚举/归类
+        # R-SRC-01: source 枚举/归类（方括号是历史别名，读入即归一；自由文本仍拒）
         src = p["source"]
+        src = SOURCE_ALIASES.get(src, src) if isinstance(src, str) else src
         if self.validate_strict:
             if src not in SOURCE_ENUM:
                 raise ParamError("R-SRC-01", key, "source 枚举外", src,
@@ -273,16 +311,32 @@ class Registry:
             raise ParamError("R-AO-01", key, "assessment_only 必须是 bool",
                              p["assessment_only"], (True, False))
 
+        # R-SENS-01: sensitivity 若存在必须落在允许域（none=不进结论链，须是显式声明而非缺失）
+        if "sensitivity" in p and p["sensitivity"] not in SENSITIVITIES:
+            raise ParamError("R-SENS-01", key, "sensitivity 枚举外",
+                             p["sensitivity"], SENSITIVITIES)
+
         # R-VAL-01: enum/list 必须有取值域；数值域与 values 至少一个
         if p["type"] == "enum":
             if not p.get("values"):
                 raise ParamError("R-VAL-01", key, "enum 类型缺 values",
                                  p.get("values"), "非空枚举列表")
         if self.validate_strict and p["type"] != "enum" \
-                and ("range" not in p and "values" not in p):
-            raise ParamError("R-VAL-01", key,
-                             "SPEC 字面档要求 range 与 values 至少其一",
-                             None, ("range", "values"))
+                and not any(k in p for k in ("range", "values", "item_values")):
+            # SPEC v1 R-VAL-01: 只有"有自然值域"的类型强制 range/values；
+            # str/struct 的合法形态是文件路径/映射等结构，改由 note 或 verify 说明，
+            # 缺说明同样拒（禁止"值域不明"的项混进 strict 档）。
+            if p["type"] in ("str", "struct"):
+                if not (str(p.get("note", "")).strip() or p.get("verify")):
+                    raise ParamError("R-VAL-01", key,
+                                     "str/struct 无 range/values 时须以 note 或 verify 说明合法形态",
+                                     None, ("note", "verify"))
+            elif p["type"] == "bool":
+                pass          # bool 的值域由类型本身给出 = {true, false}
+            else:
+                raise ParamError("R-VAL-01", key,
+                                 "SPEC 字面档要求 range 与 values 至少其一",
+                                 None, ("range", "values"))
 
         # R-UNIT-01: 物理量 unit 必填（module_registry_v0.yaml 文件头纪律 ④）
         if p["kind"] == "physical" and not str(p.get("unit", "")).strip():
@@ -393,23 +447,30 @@ class Registry:
     def export_pending(self) -> dict:
         """一键导出 ``source ∈ {"(自)", "(待核)"}`` 的清单（ARCH §14.3 硬规矩③）。
 
-        遗留自由文本 source（如 "工程纪律(禁全局RNG)"）单独列在 ``untagged`` 字段，
-        不混入 tagged，保证申报口径与 SPEC 枚举一致（见 SPEC_DEVIATIONS D2）。
+        ``derived``（由其他参数推导）与 ``untagged``（自由文本，v0.4.0 应恒为空）
+        单列，不混入 tagged，保证申报口径与 SPEC 枚举一致（见 SPEC_DEVIATIONS D2）。
         """
-        tagged, untagged = [], []
+        tagged, untagged, derived, anchored = [], [], [], []
         for key, pd in sorted(self._params.items()):
             row = {"key": key, "kind": pd.kind, "default": pd.default,
                    "source": pd.spec["source"], "enters_manifest": pd.enters_manifest}
-            if pd.source_tag in ("自", "待核"):
+            tag = pd.source_tag
+            if tag in ("自", "待核"):
                 tagged.append(row)
-            elif pd.source_tag == "untagged":
+            elif tag == "锚":
+                anchored.append(row)
+            elif tag == "derived":
+                derived.append(row)
+            else:
                 untagged.append(row)
         by_tag: dict = {}
         for r in tagged:
             by_tag[r["source"]] = by_tag.get(r["source"], 0) + 1
         return {"registry_version": self.registry_version,
-                "counts": {**by_tag, "untagged": len(untagged)},
-                "tagged": tagged, "untagged": untagged}
+                "counts": {**by_tag, "(锚)": len(anchored), "derived": len(derived),
+                           "untagged": len(untagged)},
+                "tagged": tagged, "anchored": anchored,
+                "derived": derived, "untagged": untagged}
 
 
 # ---------------------------------------------------------------------------
@@ -420,10 +481,11 @@ _TAG_RE = re.compile(r"[\[（(](自|锚|待核)[\]）)]")
 
 
 def classify_source(source: object) -> str:
-    """source 归类（R-SRC-01 的归类函数）：``自``/``锚``/``待核``/``untagged``。
+    """source 归类（R-SRC-01 的归类函数）：``自``/``锚``/``待核``/``derived``/``untagged``。
 
     ``"(自)"``/``"(待核)"`` 精确匹配；``"(锚)"`` 与 v0 的 ``"[锚]"`` 同归 ``锚``；
-    其余非空自由文本归 ``untagged``（遗留，见 SPEC_DEVIATIONS D2）。
+    ``"(derived)"``＝由其他参数推导（值域继承被推导项，不另立依据）；
+    其余非空自由文本归 ``untagged``（v0.4.0 已清零，出现即说明有人偷懒，见 SPEC_DEVIATIONS D2）。
     """
     s = str(source).strip()
     if s == "(自)":
@@ -432,6 +494,8 @@ def classify_source(source: object) -> str:
         return "待核"
     if s in ("(锚)", "[锚]"):
         return "锚"
+    if s == "(derived)":
+        return "derived"
     return "untagged"
 
 

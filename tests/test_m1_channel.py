@@ -39,6 +39,7 @@ def eff_base(**over):
         "video_loss_rate": 0.05,
         "ctrl_loss_rate": 0.0,
         "video_latency_ms": 120,
+        "ctrl_latency_ms": 0,
         "video_fail_mode": "none",
         "gnss_mode": "nominal",
         "gnss_noise_m": 2.0,
@@ -99,6 +100,16 @@ def run(m, n_ticks, x=100.0):
     recs, evs = [], []
     for _ in range(n_ticks):
         r, e = m.step(DT, view(x))
+        recs.extend(r)
+        evs.extend(e)
+    return recs, evs
+
+
+def run_at(m, n_ticks, dt, x=100.0):
+    """同 run()，但显式给定 dt（高 tick 率回归用）。"""
+    recs, evs = [], []
+    for _ in range(n_ticks):
+        r, e = m.step(dt, view(x))
         recs.extend(r)
         evs.extend(e)
     return recs, evs
@@ -188,6 +199,7 @@ def test_namespaced_keys_accepted():
     m = build(eff={"m1_channel.video_loss_rate": 0.1,
                    "m1_channel.ctrl_loss_rate": 0.0,
                    "m1_channel.video_latency_ms": 120,
+                   "m1_channel.ctrl_latency_ms": 0,
                    "m1_channel.video_fail_mode": "none",
                    "m1_channel.gnss_mode": "nominal",
                    "m1_channel.gnss_noise_m": 0.0,
@@ -358,7 +370,7 @@ def test_zero_loss_link_stays_fresh():
     recs, evs = run(m, 2000)
     assert all(r.staleness_ms <= 120 for r in recs[10:])
     # 启动瞬态（首帧到手前的一次挂账）允许，热身后不得再有任何 video 退化事件
-    assert [e for e in evs if e.link == "video" and e.sim_time_ms > 500] == []
+    assert [e for e in evs if e.link == "video" and e.sim_time_us > 500_000] == []
 
 
 # --------------------------------------------------------------------------- #
@@ -420,7 +432,7 @@ def test_ctrl_and_video_chains_are_independent():
     ctrl_evs = [e for e in evsB if e.link == "ctrl"]
     assert ctrl_evs, "ctrl_loss 高企必须报出 ctrl 链路事件"
     assert all(e.name in ("LinkDegraded", "LinkRecovered") for e in ctrl_evs)
-    assert [e for e in evsB if e.link == "video" and e.sim_time_ms > 500] == []
+    assert [e for e in evsB if e.link == "video" and e.sim_time_us > 500_000] == []
 
 
 # --------------------------------------------------------------------------- #
@@ -495,3 +507,76 @@ def test_declared_params_never_consumed():
     run(m, 20)
     for pid in DECLARED_NOT_CONSUMED:
         assert pid not in m.used_param_ids()
+
+
+# --------------------------------------------------------------------------- #
+# R-TIME-03（㉔）：控制链时延独立建模（此前 ctrl 借用图传链时延 ⇒ 注册参数是空旋钮）
+# --------------------------------------------------------------------------- #
+
+def test_ctrl_latency_ms_is_consumed():
+    """注册表里 enters_manifest=true 的参数必须真的作用于行为。
+
+    空旋钮（进 config_hash 但不改 trace）比缺参数更坏：DoE 里它的三个水平会跑出
+    一模一样的数据，事后统计把它当成"无效应因子"写进结论。
+    """
+    m = build(eff_base(ctrl_latency_ms=120))
+    run(m, 20)
+    assert "ctrl_latency_ms" in m.used_param_ids()
+
+
+def test_ctrl_latency_ms_changes_trace_bytes():
+    """两个水平 ⇒ 信息层/事件字节必须不同（"是真因子"的最低证据）。"""
+    sig = []
+    for lat in (0, 400):
+        m = build(eff_base(ctrl_loss_rate=0.2, ctrl_latency_ms=lat))
+        recs, evs = run(m, 300)
+        sig.append("".join(r.canonical_json() for r in recs) +
+                   "".join(e.canonical_json() for e in evs))
+    assert sig[0] != sig[1], "ctrl_latency_ms 未作用于记录 ⇒ 退化为空旋钮"
+
+
+def test_ctrl_no_spurious_stall_at_120hz():
+    """回归钉子：120 Hz 基线下干净链路不得报 ctrl 停摆。
+
+    旧实现把 ctrl 投递时延写成图传时延（默认 120 ms），而停摆阈值 = 2×dt：
+    dt=1/120 时阈值 16.7 ms < 借来的 120 ms ⇒ 每局从第二个包起永久 degraded。
+    """
+    dt = 1.0 / 120.0
+    m = build(eff_base(**{"sys.clock.dt_s": dt, "video_loss_rate": 0.0,
+                          "ctrl_loss_rate": 0.0, "ctrl_latency_ms": 0}),
+              oracle=fixed_los(1.0))
+    recs, evs = run_at(m, 3000, dt)
+    assert [e for e in evs if e.link == "ctrl"] == []
+    assert max(r.ctrl_fresh_ms for r in recs[10:]) <= 2 * (1000.0 * dt) + 1
+
+
+def test_declared_ctrl_latency_is_not_mistaken_for_stall():
+    """阈值 = max(2×dt_ms, ctrl_latency_ms + dt_ms)：声明的时延本身不算停摆。"""
+    dt, lat = 1.0 / 120.0, 400
+    m = build(eff_base(**{"sys.clock.dt_s": dt, "ctrl_loss_rate": 0.0,
+                          "ctrl_latency_ms": lat}), oracle=fixed_los(1.0))
+    recs, evs = run_at(m, 3000, dt)
+    assert [e for e in evs if e.link == "ctrl"] == []
+    assert max(r.ctrl_fresh_ms for r in recs[10:]) <= lat + 1000.0 * dt + 1
+
+
+def test_ctrl_stall_detection_survives_widened_threshold():
+    """放宽阈值不许把真停摆一起钝掉（否则"没有误报"是靠漏报换来的）。
+
+    代价要写明白：阈值抬到 max(2×dt_ms, ctrl_latency_ms+dt_ms) 后，**可探测的最短
+    静默**就等于该阈值（约 6 个内核步 @40 ms/120 Hz）。因此"控制链停摆率"只能声明到
+    这个粒度，比它短的静默原理上看不见 ⇒ 报表须同时给出 ctrl_stall_min_detectable_ms。
+    """
+    dt = 1.0 / 120.0
+    m = build(eff_base(**{"sys.clock.dt_s": dt, "ctrl_loss_rate": 0.6,
+                          "ctrl_latency_ms": 40}), oracle=fixed_los(1.0))
+    _, evs = run_at(m, 6000, dt)
+    assert [e for e in evs if e.link == "ctrl" and e.name == "LinkDegraded"], \
+        "ctrl 丢包 0.6 下不存在 >6 tick 的静默？或阈值把真停摆吞了"
+
+
+def test_step_dt_mismatch_is_logged_not_silent():
+    """实际 dt 与声明 sys.clock.dt_s 不符 ⇒ diag 留痕（阈值按声明值算，偏差不静默）。"""
+    m = build(eff_base(**{"sys.clock.dt_s": 0.1}))
+    m.step(0.2, view())
+    assert any("sys.clock.dt_s" in d for d in m.diag()), m.diag()

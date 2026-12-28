@@ -1,12 +1,12 @@
 """m1_channel 参数契约（与 docs/research/params/module_registry_v0.yaml 逐 id 对齐）。
 
-对齐基准：registry_version "0.3.0"（YAML 头部）。本文件的"安全域"仅作**二次
+对齐基准：registry_version "0.4.0"（YAML 头部）。本文件的"安全域"仅作**二次
 兜底拦截**，范围/水平的唯一真源是注册表；若本模块日后需要注册表里没有的参数，
 必须先在 YAML 登记，不得先在代码里出现（判据 3）。
 
-参数 id 对照（m1_channel 段，9 项）：
-  video_loss_rate / ctrl_loss_rate / video_latency_ms / video_fail_mode /
-  gnss_mode / gnss_noise_m / gnss_bias_m / p_los / insertion_db
+参数 id 对照（m1_channel 段，10 项）：
+  video_loss_rate / ctrl_loss_rate / video_latency_ms / ctrl_latency_ms /
+  video_fail_mode / gnss_mode / gnss_noise_m / gnss_bias_m / p_los / insertion_db
 其中 `p_los` 在本实现中是 **oracle 注入的逐查询量**（§18.3/§18.4 拆分后为
 "模型参数 + 离线表插值"），不作为标量 eff 参数读取——见 DECLARED_NOT_CONSUMED。
 """
@@ -16,11 +16,14 @@ from typing import Any, Dict, Tuple
 
 REGISTRY_BASELINE = "0.3.0"
 
-# float 参数：kind + 兜底安全域（与注册表 v0.3.0 的 range 逐项一致）
+# float 参数：kind + 兜底安全域（与注册表 v0.4.0 的 range 逐项一致）
+# 注: ctrl_latency_ms 在注册表里是 type: int（装配层强制整数）；本模块兜底只查
+#     有限性与范围, 故鸭子类型 eff 传 40 或 40.0 都收——整数性由注册表把, 不在这里重复。
 FLOAT_PARAMS: Dict[str, Dict[str, Any]] = {
     "video_loss_rate": {"kind": "stochastic", "range": (0.0, 0.60)},
     "ctrl_loss_rate": {"kind": "stochastic", "range": (0.0, 0.60)},
     "video_latency_ms": {"kind": "temporal", "range": (10.0, 1000.0)},
+    "ctrl_latency_ms": {"kind": "temporal", "range": (0.0, 2000.0)},
     "gnss_noise_m": {"kind": "stochastic", "range": (0.0, 100.0)},
     "insertion_db": {"kind": "physical", "range": (0.0, 25.0)},
 }

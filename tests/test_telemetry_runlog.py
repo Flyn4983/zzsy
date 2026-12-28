@@ -26,9 +26,12 @@ from testbed.telemetry.runlog import (
 RUN_ID = "BA001__deadbeef__r0000"
 
 
-def _rec(sim_time=0.0, wall_ns=1_000_000_000, **extra):
-    """一条最小合法的 trace/event 记录（必带 run_id/sim_time/wall_ns; seq 由写入器校验）。"""
-    rec = {"run_id": RUN_ID, "sim_time": sim_time, "wall_ns": wall_ns}
+def _rec(sim_time_us=0, wall_ns=1_000_000_000, **extra):
+    """一条最小合法的 trace/event 记录（必带 run_id/sim_time_us/wall_ns; seq 由写入器校验）。
+
+    R-TIME-01: sim_time_us 为 int 微秒（由 round(sim_time_s * 1_000_000) 导出）。
+    """
+    rec = {"run_id": RUN_ID, "sim_time_us": sim_time_us, "wall_ns": wall_ns}
     rec.update(extra)
     return rec
 
@@ -57,7 +60,7 @@ def _sha(path):
 def test_three_streams_strictly_separated(tmp_path):
     w = _open(tmp_path)
     for i in range(3):
-        w.trace(_rec(sim_time=i * 0.1, tick=i))
+        w.trace(_rec(sim_time_us=i * 100_000, tick=i))
     w.event("InputTimeout", _rec(seat_id="S1", tick=2))
     w.event("ViewCulled", _rec(seat_id="S2", count=5))
     w.diag("INFO", "module boot")
@@ -87,7 +90,7 @@ def test_three_streams_strictly_separated(tmp_path):
 # ---------------------------------------------------------------------------
 # 2) 必带字段缺失 ⇒ 拒绝写入并抛错（任务点 2）
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize("drop", ["sim_time", "wall_ns", "run_id"])
+@pytest.mark.parametrize("drop", ["sim_time_us", "wall_ns", "run_id"])
 def test_missing_required_field_rejected(tmp_path, drop):
     w = _open(tmp_path)
     bad = _rec()
@@ -106,7 +109,9 @@ def test_bad_field_types_rejected(tmp_path):
     with pytest.raises(schema.RecordValidationError):
         w.trace(_rec(wall_ns=1.5))            # wall_ns 必须是整数纳秒
     with pytest.raises(schema.RecordValidationError):
-        w.trace(_rec(sim_time=float("nan")))  # NaN 不得进判据链
+        w.trace(_rec(sim_time_us=float("nan")))  # NaN 不得进判据链
+    with pytest.raises(schema.RecordValidationError):
+        w.trace(_rec(sim_time_us=0.5))           # R-TIME-01: 浮点秒/非 int 一律拒写
     with pytest.raises(schema.RecordValidationError):
         w.trace(_rec(run_id="BB999__cafebabe__r0001"))  # 跨 run 混写拒绝
     w.close()
@@ -117,7 +122,7 @@ def test_bad_field_types_rejected(tmp_path):
 # ---------------------------------------------------------------------------
 def test_seq_monotonic_from_zero_and_verify_ok(tmp_path):
     w = _open(tmp_path)
-    got = [w.trace(_rec(sim_time=i * 0.1)) for i in range(3)]
+    got = [w.trace(_rec(sim_time_us=i * 100_000)) for i in range(3)]
     got_e = [w.event("TakeoverAttempted", _rec()) for _ in range(2)]
     assert got == [0, 1, 2] and got_e == [0, 1]   # 每流独立从 0（未定义处: 见报告）
     w.flush()
@@ -144,7 +149,7 @@ def test_seq_gap_in_file_detected_by_verify(tmp_path):
     """flush 后中间行被删 ⇒ seq 缺口 ⇒ missing_data（自动检, 不靠人看）。"""
     w = _open(tmp_path)
     for i in range(3):
-        w.trace(_rec(sim_time=i * 0.1))
+        w.trace(_rec(sim_time_us=i * 100_000))
     w.flush()
     p = tmp_path / RUN_ID / "trace.jsonl"
     lines = _lines(p)
@@ -160,9 +165,9 @@ def test_seq_gap_in_file_detected_by_verify(tmp_path):
 # ---------------------------------------------------------------------------
 def test_clock_dev_derived_not_always_zero(tmp_path):
     w = _open(tmp_path)
-    # 锚点：wall 0ns @ sim 0s；第二条：墙钟走了 1.005 s，仿真只走 1.0 s ⇒ 偏差 5 ms
-    w.trace(_rec(sim_time=0.0, wall_ns=0))
-    w.trace(_rec(sim_time=1.0, wall_ns=1_005_000_000))
+    # 锚点：wall 0ns @ sim 0µs；第二条：墙钟走了 1.005 s，仿真只走 1_000_000 µs ⇒ 偏差 5 ms
+    w.trace(_rec(sim_time_us=0, wall_ns=0))
+    w.trace(_rec(sim_time_us=1_000_000, wall_ns=1_005_000_000))
     w.close()
     devs = [r["clock_dev_ms"] for r in _read_jsonl(tmp_path / RUN_ID / "trace.jsonl")]
     assert devs[0] == 0.0                          # 锚点为 0 是定义使然
@@ -192,7 +197,7 @@ def test_clock_dev_bad_type_rejected(tmp_path):
     with pytest.raises(schema.RecordValidationError):
         w.trace(_rec(clock_dev_ms="0"))    # 字符串数字也不行：类型不符即拒
     with pytest.raises(schema.RecordValidationError):
-        w.trace(_rec(clock_dev_ms=0.0, sim_time=float("inf")))
+        w.trace(_rec(clock_dev_ms=0.0, sim_time_us=float("inf")))
 
 
 # ---------------------------------------------------------------------------
@@ -223,7 +228,7 @@ def test_verify_tampered_single_line_edited(tmp_path):
     """篡改一行内容（行数、seq 序列都"看似正常"）⇒ 必须报 tampered。"""
     w = _open(tmp_path)
     for i in range(3):
-        w.trace(_rec(sim_time=i * 0.1, tick=i))
+        w.trace(_rec(sim_time_us=i * 100_000, tick=i))
     w.flush()
     p = tmp_path / RUN_ID / "trace.jsonl"
     lines = _lines(p)
@@ -275,7 +280,7 @@ def test_runtime_overflow_only_abort_and_no_truncate(tmp_path):
     written = 0
     with pytest.raises(DiskQuotaError):
         for _ in range(100):
-            w.trace(_rec(sim_time=written * 0.1, note="x" * 40))
+            w.trace(_rec(sim_time_us=written * 100_000, note="x" * 40))
             written += 1
     p = tmp_path / RUN_ID / "trace.jsonl"
     lines_before = _lines(p)
@@ -314,10 +319,10 @@ def test_append_mode_resumes_seq_cursor(tmp_path):
     """崩溃恢复语义：append 续写 seq 接着尾值走, 不从 0 重来（跨重启仍连续）。"""
     w1 = _open(tmp_path)
     w1.trace(_rec())
-    w1.trace(_rec(sim_time=0.1))
+    w1.trace(_rec(sim_time_us=100_000))
     w1._trace.close(); w1._events.close(); w1._diag_fh.close()   # 模拟进程中断
     w2 = RunWriter.open(RUN_ID, str(tmp_path), on_exists="append")
-    assert w2.trace(_rec(sim_time=0.2)) == 2
+    assert w2.trace(_rec(sim_time_us=200_000)) == 2
     w2.close()
     assert [r["seq"] for r in _read_jsonl(tmp_path / RUN_ID / "trace.jsonl")] == [0, 1, 2]
 
@@ -387,7 +392,7 @@ def test_tc_async_writes_actual_content(tmp_path):
 def test_checksums_record_sha_and_counts(tmp_path):
     w = _open(tmp_path, timing_contract="TC_LOCKSTEP")
     for i in range(4):
-        w.trace(_rec(sim_time=i * 0.1))
+        w.trace(_rec(sim_time_us=i * 100_000))
     w.event("KernelAbort", _rec())
     w.close()
     cs = json.loads((tmp_path / RUN_ID / "checksums.json").read_text(encoding="utf-8"))

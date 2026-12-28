@@ -2,9 +2,10 @@
 
 契约来源:
 - SPEC §0/§4 — telemetry/schema.py 是记录字段的唯一定义处; 三类日志严格分离。
-- ARCH §15.1 — 统一字段前缀: run_id · tick · sim_time_s · wall_ns · clock_src ·
+- ARCH §15.1 — 统一字段前缀: run_id · tick · sim_time_us · wall_ns · clock_src ·
   clock_dev_ms · module · module_version · seq · seat_id · entity_id · kind · payload。
-- ARCH §13.7 — sim_time 与 wall_ns 双时基 + clock_dev_ms 三者必写（量化偏差随结论走）。
+  （R-TIME-01 裁决: §15.1 原写法 sim_time_s 统一改为 sim_time_us, int64 微秒, 见下。）
+- ARCH §13.7 — sim_time_us 与 wall_ns 双时基 + clock_dev_ms 三者必写（量化偏差随结论走）。
 - ARCH §18.2 — 席位超时/掉线/崩溃必须产出的机检事件名。
 - ARCH §18.5 — 存储预算以"单条记录字节数"为输入, 故记录键序固定以便实测稳定。
 
@@ -13,7 +14,6 @@
 
 from __future__ import annotations
 
-import math
 import re
 from collections.abc import Mapping
 
@@ -35,16 +35,24 @@ INPUT_LAG_FILE = "input_lag.json"
 # ---------------------------------------------------------------------------
 # 记录字段（SPEC §4 / ARCH §15.1）
 # ---------------------------------------------------------------------------
-# seq/sim_time/wall_ns/run_id 为"必带"核心字段, 缺任一 => 拒绝写入并抛错（任务点 2）。
-REQUIRED_CORE_FIELDS = ("seq", "sim_time", "wall_ns", "run_id")
+# 时间字段（R-TIME-01 裁决, S0 前灭契约漂移）：
+# - 封套与模块记录统一用 sim_time_us: int64, 单位**微秒**, 由 round(sim_time_s * 1_000_000)
+#   导出；传 float（浮点秒等）一律拒绝写入并抛 RecordValidationError（fail-fast, 不静默 clamp）。
+# - **位级判等以 tick（int）为准, sim_time_us 只是导出量**：120 Hz 下 tick 周期 ≈ 8333.33 µs
+#   非整, round() 带来 ±0.5 µs 量化误差, 相对 tick 周期可忽略, 此处留字据（R-TIME-01 第3条）。
+# - 浮点秒 sim_time_s 不得出现在 trace/events 记录里。
+SIM_TIME_FIELD = "sim_time_us"
+
+# seq/sim_time_us/wall_ns/run_id 为"必带"核心字段, 缺任一 => 拒绝写入并抛错（任务点 2）。
+REQUIRED_CORE_FIELDS = ("seq", SIM_TIME_FIELD, "wall_ns", "run_id")
 
 # clock_dev_ms: 必带"键", 允许显式 null（拿不到时写 null 并记 diag, 任务点 3;
-# 但**不得恒写 0** —— 由调用方传入或按 wall_ns 与 sim_time 推算）。
+# 但**不得恒写 0** —— 由调用方传入或按 wall_ns 与 sim_time_us 推算）。
 CLOCK_DEV_FIELD = "clock_dev_ms"
 
 # ARCH §15.1 统一字段前缀; 写入时按键序重排, 其余键按字典序附后（可复现字节序）。
 CANONICAL_FIELD_ORDER = (
-    "run_id", "tick", "sim_time", "wall_ns", "clock_src", CLOCK_DEV_FIELD,
+    "run_id", "tick", SIM_TIME_FIELD, "wall_ns", "clock_src", CLOCK_DEV_FIELD,
     "module", "module_version", "seq", "event", "seat_id", "entity_id",
     "kind", "payload",
 )
@@ -75,8 +83,8 @@ ARCH_EVENTS = (
 
 # 校验规则: 非空; PascalCase（沿用 ARCH 既有名）或 snake_case（自定义名）;
 # 拒绝空格/连字符/非 ASCII/纯下划线等混写。
-# ⚠ SPEC 未定义处: 任务要求"非空 snake_case"但 ARCH 既有名是 PascalCase,
-#   两者冲突 —— 此处同时接受两种风格, 待 SPEC 升版裁决。
+# ㉔ SPEC v1 §7.7 已裁决: **新写事件一律 PascalCase**(ARCH 集合是真源), snake_case 仅作
+#   读入兼容(历史数据)。两种风格之外(空格/连字符/非 ASCII/纯下划线)一律拒。
 _EVENT_NAME_RE = re.compile(r"^(?:[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*)$")
 
 # run_id 规则（SPEC §1: `{batch_id}__{cell_id}__r{rep:04d}`, 禁止时间戳/UUID）
@@ -152,27 +160,27 @@ def check_record(record) -> dict:
     return dict(record)
 
 
-def _is_finite_number(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-
-
 def check_core_fields(record: Mapping, expect_run_id: str, expect_seq: int) -> None:
-    """校验必带核心字段 `seq sim_time wall_ns run_id`（SPEC §4, 任务点 2）。
+    """校验必带核心字段 `seq sim_time_us wall_ns run_id`（SPEC §4, 任务点 2, R-TIME-01）。
 
-    - sim_time: 数值且有限（单位: 秒, 对应 ARCH §15.1 的 sim_time_s）;
+    - sim_time_us: 整数微秒 int64（R-TIME-01: float 一律拒绝, NaN/inf 随 float 一并出局,
+      由 round(sim_time_s * 1_000_000) 在调用方导出）;
     - wall_ns: 整数且有限;
     - run_id: 与写入器一致（防跨 run 混写）;
     - seq: 与流内期望一致（写入即校验, 不是事后）。
     缺任一/类型不符/值不符 => 抛 RecordValidationError 或 SeqError, 拒绝写入。
     """
-    missing = [f for f in ("sim_time", "wall_ns") if f not in record]
+    missing = [f for f in (SIM_TIME_FIELD, "wall_ns") if f not in record]
     if missing:
         raise RecordValidationError(
             f"trace/event 记录缺必带字段 {missing}（SPEC §4: 缺任一 => 拒绝写入）"
         )
-    if not _is_finite_number(record["sim_time"]):
+    st = record[SIM_TIME_FIELD]
+    if isinstance(st, bool) or not isinstance(st, int):
         raise RecordValidationError(
-            f"sim_time 须为有限数值（秒）, 实得: {record['sim_time']!r}"
+            f"{SIM_TIME_FIELD} 须为 int 微秒（R-TIME-01: 由 round(sim_time_s * 1_000_000) "
+            f"导出, 浮点秒不得进 trace/events, fail-fast 不静默 clamp）, "
+            f"实得: {st!r} ({type(st).__name__})"
         )
     if isinstance(record["wall_ns"], bool) or not isinstance(record["wall_ns"], int):
         raise RecordValidationError(

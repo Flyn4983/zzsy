@@ -23,53 +23,63 @@ python3 -m testbed.x.registry --registry "$REG" | head -n 1
 # ③ --split 派生 + public∩assessment 交集(必须为空)
 python3 -m testbed.x.registry --registry "$REG" --out-dir "$PARAMS_DIR" --split | tail -n +2 | head -n 1
 
-# ④ presentation 参数进哈希与否的判定 + canonical bytes 确定性
+# ④ R-HSH-02 判定：presentation 不进 params_hash、单独出 presentation_hash
 python3 - <<'EOF'
-import tempfile
-from pathlib import Path
 from testbed.x.assembly import assemble
 from testbed.x.registry import Registry
 
-v0 = Registry.load("docs/research/params/module_registry_v0.yaml")
-n_pres = sum(1 for k in v0.keys() if v0.param(k).kind == "presentation")
+# 合订本含 assessment_only 项 ⇒ 管理员视角(side=source)加载；被测侧须读派生的 public 文件
+v0 = Registry.load("docs/research/params/module_registry_v0.yaml", side="source")
+pres = sorted(k for k in v0.keys() if v0.param(k).kind == "presentation")
+c0 = assemble(None, None, None, None, registry=v0)
 
-# v0 暂无 presentation 参数 ⇒ 用合成注册表做判定（钉死实现事实）
-src = Path(tempfile.mkdtemp()) / "r.yaml"
-src.write_text("""
-registry_version: 0.3.0
-modules:
-- id: m9_render
-  version: 0.1.0
-  params:
-  - id: render_quality
-    kind: presentation
-    type: enum
-    unit: ""
-    default: medium
-    values: [low, medium, high]
-    source: (自)
-    enters_manifest: true
-    hot_reload: true
-    sensitivity: low
-""", encoding="utf-8")
-r = Registry.load(src)
-b1 = assemble(None, None, None, None, registry=r).to_canonical_bytes()
-b2 = assemble(None, {"m9_render": {"render_quality": "high"}}, None, None,
-              registry=r).to_canonical_bytes()
-b3 = assemble(None, {"m9_render": {"render_quality": "medium"}}, None, None,
-              registry=r).to_canonical_bytes()  # 只换插入序无意义, 同值参照
+def _hashes(**l2):
+    c = assemble(None, l2, None, None, registry=v0)
+    return c.params_hash(), c.presentation_hash()
 
-same = (b1 == b2)
-print(f"4) presentation 判定: v0 内 presentation 参数数={n_pres}; "
-      f"仅改 presentation ⇒ canonical bytes {'相同' if same else '不同'}")
-print("   判据: SPEC §3.5/§3.6 字面 ⇒ 哈希覆盖全部 L1–L3(含 presentation), "
-      "仅 L4 不进哈希; 故『不同』= SPEC 字面实现(分歧 D4)。")
-print("   『presentation 不得影响结论』(ARCH §14.2)由 T-B2 断言 trace/events "
-      "字节一致承担, 不在 params_hash 层豁免。")
-assert not same and b1 == b3, "canonical bytes 行为与 SPEC 字面不符"
+pk = pres[0] if pres else None
+pkey_mod, pkey_par = (pk.rsplit(".", 1) if pk else (None, None))
+ok_pres = ok_nonpres = False
 
-# 附带: 同输入确定性(字典插入顺序无关)在 pytest 中已断言(T-CAN-ORD)
+
+def _alt_value(pd):
+    """给该参数造一个**合法**的替代值（按类型；造不出就返回 None 并由断言兜住）。"""
+    d, sp = pd.default, pd.spec
+    vals = sp.get("values") or []
+    if vals:
+        return next((v for v in vals if v != d), None)
+    if pd.ptype == "bool" or isinstance(d, bool):
+        return not d
+    lo, hi = (sp.get("range") or [None, None])[:2]
+    step = 1 if pd.ptype == "int" else 1.0
+    for cand in (d + step, d - step):
+        if lo is None or lo <= cand <= hi:
+            return cand
+    return None
+
+
+if pk:
+    alt = _alt_value(v0.param(pk))
+    assert alt is not None, f"{pk} 造不出替代值 ⇒ 该判据无法自证, 须换参数"
+    h_base, ph_base = _hashes()
+    h_alt, ph_alt = _hashes(**{pkey_mod: {pkey_par: alt}})
+    ok_pres = (h_base == h_alt) and (ph_base != ph_alt)
+# 反向控制：非 presentation 参数改动**必须**改 params_hash（否则豁免范围失控）
+h_base = _hashes()[0]
+h_np, _ = _hashes(**{"m3_station": {"n_seats": 4}})
+ok_nonpres = (h_np != h_base)
+
+print(f"4) R-HSH-02 判定: 注册表内 presentation 参数数={len(pres)} {pres}")
+print(f"   仅改 presentation({pk}) ⇒ params_hash 不变 且 presentation_hash 变: {ok_pres}")
+print(f"   反向控制 改 m3_station.n_seats ⇒ params_hash 变: {ok_nonpres}")
+print("   判据(㉔ 裁决 D4/R-HSH-02): presentation 按定义不得影响任何判据量(ARCH §14.2),")
+print("   进 config_hash 会让同一因子格因操作员调画质而分裂, 事后合并即事后选择;")
+print("   『表现无关』的实证由 T-B2(trace/events 逐字节一致)承担, 不在哈希层做。")
+assert ok_pres and ok_nonpres, "presentation 哈希豁免行为与 R-HSH-02 不符"
+
 print("5) canonical 确定性: 由 tests/test_x_assembly.py::test_canonical_bytes_order_independent 保证")
+print(f"6) spec_version={__import__('testbed.x.registry', fromlist=['SPEC_VERSION']).SPEC_VERSION} "
+      "(须与 tools/effect_resolver.py 及 manifest 内三处一致)")
 EOF
 
 echo "== 自检完成 (FAIL=${FAIL}) =="

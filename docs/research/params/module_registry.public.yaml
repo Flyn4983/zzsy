@@ -4,35 +4,40 @@ derived_from: docs/research/params/module_registry_v0.yaml
 modules:
 - id: sys.clock
   params:
-  - default: 10
+  - assessment_only: false
+    default: 120
     enters_manifest: true
     hot_reload: false
     id: tick_rate_hz
     kind: temporal
     levels:
-    - 10
-    - 20
-    - 30
-    range:
-    - 5
     - 60
+    - 120
+    - 240
+    note: '㉔ §22.3: 判据要求档 120 Hz(u_tick=2.41 ms); 60 Hz 只作可运行下限并须在报告里声明粒度降级; 240 Hz 作敏感性检验。降配须连带删依赖它的判据(R-MEAS-01), 不许只改本值'
+    range:
+    - 10
+    - 240
     sensitivity: high
     source: (自)
     type: int
     unit: Hz
-  - default: 0.1
+  - assessment_only: false
+    default: 0.008333333333
     enters_manifest: true
     hot_reload: false
     id: dt_s
     kind: temporal
+    note: '㉔ R-TIME-02: 须等于 1/tick_rate_hz, 二者不一致 ⇒ AssemblyError(不静默取任一); 0.004166666667=1/240'
     range:
-    - 0.0167
+    - 0.004166666667
     - 0.2
     sensitivity: high
-    source: (自)
+    source: (derived)
     type: float
     unit: s
-  - default: internal
+  - assessment_only: false
+    default: internal
     enters_manifest: true
     hot_reload: false
     id: ts_source
@@ -45,7 +50,8 @@ modules:
     - internal
     - ptp
     - pps
-  - default: 1.0
+  - assessment_only: false
+    default: 1.0
     enters_manifest: true
     hot_reload: false
     id: sync_tol_ms
@@ -57,7 +63,8 @@ modules:
     source: (自)
     type: float
     unit: ms
-  - default: 60
+  - assessment_only: false
+    default: 120
     enters_manifest: true
     hot_reload: false
     id: min_tick_rate_human_factors_hz
@@ -70,7 +77,8 @@ modules:
     source: (自)
     type: int
     unit: Hz
-  - default: same_host
+  - assessment_only: false
+    default: same_host
     enters_manifest: true
     hot_reload: false
     id: host_topology
@@ -83,13 +91,15 @@ modules:
     values:
     - same_host
     - cross_host
-  - default: 100
+  - assessment_only: false
+    default: 100
     enters_manifest: false
     id: checksum_every_ticks
     kind: resource
     range:
     - 10
     - 1000
+    sensitivity: none
     source: (自)
     type: int
     unit: ''
@@ -97,7 +107,8 @@ modules:
   version: 0.1.0
 - id: sys.seed
   params:
-  - default: 20261228
+  - assessment_only: false
+    default: 20261228
     enters_manifest: true
     hot_reload: false
     id: master_seed
@@ -109,7 +120,8 @@ modules:
     source: (自)
     type: int
     unit: ''
-  - default:
+  - assessment_only: false
+    default:
       m1_ctrl: 2
       m1_video: 1
       m2_blue: 3
@@ -118,11 +130,13 @@ modules:
     hot_reload: false
     id: stream_map
     kind: structural
+    note: ㉔ 原自由文本 source「工程纪律(禁全局RNG)」按 SPEC v1 R-SRC-01 归 (自) 并移入 note
     sensitivity: high
-    source: 工程纪律(禁全局RNG)
+    source: (自)
     type: struct
     unit: ''
-  - default: fresh
+  - assessment_only: false
+    default: fresh
     enters_manifest: true
     hot_reload: false
     id: replay_mode
@@ -139,10 +153,123 @@ modules:
     - replay_statistical
   stage: X
   version: 0.1.0
+- id: sys.meas
+  note: '㉔ §22.3 测量门: 这些项**不是可省的加分项**, 是相应判据的前提。降配必须连带删判据(R-MEAS-01), 缺件而判据仍在 => 拒绝启动'
+  params:
+  - assessment_only: false
+    default: 120
+    enters_manifest: true
+    id: display_hz_min
+    kind: boundary
+    levels:
+    - 60
+    - 120
+    - 165
+    - 240
+    note: 固定刷新, 禁 adaptive sync/动态 VSync(时基不可解释); u_display 必须由光学触发实测, 厂商标称 ms 一律视为未证
+    range:
+    - 60
+    - 360
+    sensitivity: high
+    source: (自)
+    type: int
+    unit: Hz
+  - assessment_only: false
+    default: true
+    enters_manifest: true
+    id: optical_trigger
+    kind: structural
+    note: '光学触发器: E2(渲染命令->屏幕真亮)唯一可信测法; 每日标定, 标定不过当日 E2 段不可用'
+    sensitivity: high
+    source: (自)
+    type: bool
+    unit: ''
+  - assessment_only: false
+    default: true
+    enters_manifest: true
+    id: sync_check_daily
+    kind: boundary
+    note: 每日开跑前 N=0 时统自检出证(SyncCheckDaily); 不出证 => 当日全部 run 作废, 不得事后补
+    sensitivity: high
+    source: (自)
+    type: bool
+    unit: ''
+  - assessment_only: false
+    default: blind_operator
+    enters_manifest: true
+    id: blinding
+    kind: structural
+    note: 操作员/被试盲于档位; 破盲记 BlindingBroken 并作废该被试本批数据
+    sensitivity: high
+    source: (自)
+    type: enum
+    unit: ''
+    values:
+    - blind_operator
+    - open
+  - assessment_only: false
+    default: 0.1
+    enters_manifest: true
+    id: catch_trial_rate
+    kind: structural
+    note: 'catch trial 占比: 没有它, ''反应快''可能只是预判; 占比须进预登记'
+    range:
+    - 0.0
+    - 0.3
+    sensitivity: medium
+    source: (自)
+    type: float
+    unit: ''
+  - assessment_only: false
+    default: 1.5
+    enters_manifest: true
+    id: gaze_calibration_max_deg
+    kind: boundary
+    note: '眼动校准有效性闸(GazeCalibrationFail): 超阈该段眼动数据不用; 阈值(自)待用我方设备预试收窄'
+    range:
+    - 0.5
+    - 3.0
+    sensitivity: medium
+    source: (自)
+    type: float
+    unit: deg
+  - assessment_only: false
+    default: true
+    enters_manifest: true
+    id: double_annotation
+    kind: structural
+    note: 三路录像 + 双人独立标注; 一致性低于 m4_adjudicator.kappa_min => 相应结论作废
+    sensitivity: high
+    source: (自)
+    type: bool
+    unit: ''
+  - assessment_only: false
+    default: true
+    enters_manifest: true
+    id: rf_reference_link
+    kind: structural
+    note: '>=1 路真 RF 参考链路(同轴 + 程控衰减器, 不接天线): 注入分布必须与其实测分布对拍, 否则 5/15/30/60 s 与误码档全是自造'
+    sensitivity: high
+    source: (自)
+    type: bool
+    unit: ''
+  - assessment_only: false
+    default: true
+    enters_manifest: true
+    id: judge_isolated_host
+    kind: boundary
+    note: 裁判在独立物理机 + 不同 OS 用户; 不满足 => assessment 侧产出不得进结论链(评估隔离 A3)
+    sensitivity: high
+    source: (自)
+    type: bool
+    unit: ''
+  stage: X
+  version: 0.1.0
 - id: m1_channel
   note: 退化注入信息层(I2 唯一实现点); 控制链与图传链必须分离建模
   params:
-  - default: 0.05
+  - assessment_only: false
+    default: 0.05
     enters_manifest: true
     hot_reload: false
     id: video_loss_rate
@@ -159,7 +286,8 @@ modules:
     source: (自)
     type: float
     unit: ''
-  - default: 0.0
+  - assessment_only: false
+    default: 0.0
     enters_manifest: true
     hot_reload: false
     id: ctrl_loss_rate
@@ -175,7 +303,8 @@ modules:
     source: (自)
     type: float
     unit: ''
-  - default: 120
+  - assessment_only: false
+    default: 120
     enters_manifest: true
     hot_reload: false
     id: video_latency_ms
@@ -191,7 +320,26 @@ modules:
     source: (自)
     type: int
     unit: ms
-  - default: none
+  - assessment_only: false
+    default: 0
+    enters_manifest: true
+    hot_reload: false
+    id: ctrl_latency_ms
+    kind: temporal
+    levels:
+    - 0
+    - 40
+    - 120
+    note: '㉔ R-TIME-03 裁决: 控制链时延显式建模(此前借用图传链时延 ⇒ 本参数是【改哈希不改行为】的空旋钮); 停摆阈值由模块导出 = max(2*dt_ms, ctrl_latency_ms + dt_ms), dt_ms=1000*dt_s(取声明值非运行时值), 登记于 meta().model_constants, 禁止散写魔数; 代价须写明: 可探测最短静默=该阈值, 报表须同时给 ctrl_stall_min_detectable_ms'
+    range:
+    - 0
+    - 2000
+    sensitivity: high
+    source: (自)
+    type: int
+    unit: ms
+  - assessment_only: false
+    default: none
     enters_manifest: true
     hot_reload: false
     id: video_fail_mode
@@ -205,7 +353,8 @@ modules:
     - freeze
     - black
     - lowres
-  - default: nominal
+  - assessment_only: false
+    default: nominal
     enters_manifest: true
     hot_reload: false
     id: gnss_mode
@@ -220,7 +369,8 @@ modules:
     - degrade
     - jam
     - spoof
-  - default: 2.0
+  - assessment_only: false
+    default: 2.0
     enters_manifest: true
     hot_reload: false
     id: gnss_noise_m
@@ -232,7 +382,8 @@ modules:
     source: (自)
     type: float
     unit: m
-  - default:
+  - assessment_only: false
+    default:
     - 0
     - 0
     - 0
@@ -248,6 +399,7 @@ modules:
     type: vec3
     unit: m
   - anchor: 3GPP TR 38.901 UMi LOS(≈0.19@100 m); (待核)补版本号与页码
+    assessment_only: false
     default: 0.19
     enters_manifest: true
     hot_reload: false
@@ -257,10 +409,11 @@ modules:
     - 0.0
     - 1.0
     sensitivity: high
-    source: '[锚]'
+    source: (锚)
     type: float
     unit: ''
   - anchor: ITU-R P.2040-4 砖墙≈8 dB; (待核)补表页
+    assessment_only: false
     default: 8.0
     enters_manifest: true
     hot_reload: false
@@ -270,7 +423,7 @@ modules:
     - 0.0
     - 25.0
     sensitivity: medium
-    source: '[锚]'
+    source: (锚)
     type: float
     unit: dB
   stage: S1
@@ -278,7 +431,8 @@ modules:
 - id: m2_blue
   note: 可标定对抗蓝方; 任何比较类结论必须附 opponent_pool_id
   params:
-  - default: rule
+  - assessment_only: false
+    default: rule
     enters_manifest: true
     id: tier
     kind: structural
@@ -290,7 +444,8 @@ modules:
     - scripted
     - rule
     - adaptive
-  - default: G2
+  - assessment_only: false
+    default: G2
     enters_manifest: true
     id: strength_g
     kind: structural
@@ -304,7 +459,8 @@ modules:
     - G2
     - G3
     - G4
-  - default:
+  - assessment_only: false
+    default:
     - maneuver
     enters_manifest: true
     id: family_set
@@ -317,7 +473,8 @@ modules:
     source: (自)
     type: list
     unit: ''
-  - default: 0.0
+  - assessment_only: false
+    default: 0.0
     enters_manifest: true
     id: adapt_rate
     kind: stochastic
@@ -328,19 +485,23 @@ modules:
     source: (自)
     type: float
     unit: ''
-  - default: ''
+  - assessment_only: false
+    default: ''
     enters_manifest: true
     hot_reload: false
     id: policy_hash
     kind: structural
+    note: ㉔ 原自由文本 source「版本冻结要求」按 SPEC v1 R-SRC-01 归 (自) 并移入 note
     sensitivity: high
-    source: 版本冻结要求
+    source: (自)
     type: str
     unit: ''
-  - default: pool-A-base
+  - assessment_only: false
+    default: pool-A-base
     enters_manifest: true
     id: opponent_pool_id
     kind: structural
+    note: 蓝方策略池标识串(非空); 任何比较类结论必须能追溯到该 id 指向的池清单与逐条 policy_hash; 池内容变更=换新 id, 不得复用旧 id(否则'同一池'不可证)
     sensitivity: high
     source: (自)
     type: str
@@ -350,7 +511,8 @@ modules:
 - id: m3_station
   note: 席位是消费者; N 弹性 0..100; 时戳采集在 S2, 解释在 S3
   params:
-  - default: 1
+  - assessment_only: false
+    default: 1
     enters_manifest: true
     id: n_seats
     kind: structural
@@ -368,7 +530,8 @@ modules:
     source: (自)
     type: int
     unit: ''
-  - default: keyboard
+  - assessment_only: false
+    default: keyboard
     enters_manifest: true
     id: device_kind
     kind: structural
@@ -381,7 +544,8 @@ modules:
     - gamepad
     - rc_crsf
     - hmd
-  - default: false
+  - assessment_only: false
+    default: false
     enters_manifest: true
     id: hw_ts_enabled
     kind: structural
@@ -390,7 +554,8 @@ modules:
     source: (自)
     type: bool
     unit: ''
-  - default: button
+  - assessment_only: false
+    default: button
     enters_manifest: true
     id: takeover_trigger
     kind: structural
@@ -402,7 +567,8 @@ modules:
     - switch
     - button
     - rate_threshold
-  - default: 120.0
+  - assessment_only: false
+    default: 120.0
     enters_manifest: true
     id: takeover_threshold
     kind: physical
@@ -414,7 +580,8 @@ modules:
     source: (自)
     type: float
     unit: deg/s
-  - default: 50
+  - assessment_only: false
+    default: 50
     enters_manifest: true
     id: lockstep_timeout_ms
     kind: temporal
@@ -425,7 +592,8 @@ modules:
     source: (自)
     type: int
     unit: ms
-  - default: ''
+  - assessment_only: false
+    default: ''
     enters_manifest: true
     id: sequence_id
     kind: structural
@@ -434,7 +602,8 @@ modules:
     source: (自)
     type: str
     unit: ''
-  - default: ''
+  - assessment_only: false
+    default: ''
     enters_manifest: true
     id: task_profile
     kind: structural
@@ -443,7 +612,8 @@ modules:
     source: (自)
     type: str
     unit: ''
-  - default: v0
+  - assessment_only: false
+    default: v0
     enters_manifest: true
     id: protocol_version
     kind: structural
@@ -452,7 +622,8 @@ modules:
     source: (自)
     type: str
     unit: ''
-  - default: TC_LOCKSTEP
+  - assessment_only: false
+    default: TC_LOCKSTEP
     enters_manifest: true
     id: timing_contract
     kind: structural
@@ -464,96 +635,94 @@ modules:
     values:
     - TC_LOCKSTEP
     - TC_ASYNC
-  stage: S2
-  version: 0.1.0
-- id: m4_adjudicator
-  note: 判据外挂(I3); 本模块参数对 S1/S2 不可见
-  params:
-  - default: rules/v0.yaml
+  - assessment_only: false
+    default: medium
     enters_manifest: true
-    id: rule_table
-    kind: adjudication
-    sensitivity: high
+    hot_reload: true
+    id: render_tier
+    kind: presentation
+    note: 只许影响画面; 渗入 trace/events 即违 I2(T-B2 逐字节断言)。不进 params_hash, 进 presentation_hash(R-HSH-02)
+    sensitivity: none
     source: (自)
-    type: struct
+    type: enum
     unit: ''
-  - default: 0.33
+    values:
+    - low
+    - medium
+    - high
+    - ultra
+  - assessment_only: false
+    default: 100
     enters_manifest: true
-    id: gauge_rr_max
-    kind: adjudication
-    note: 测量不确定度/判据余量 上限, 超则结论自动作废
+    hot_reload: true
+    id: render_scale_pct
+    kind: presentation
+    note: 同上; 帧率变化属表现层, 不得改变任何判据时间戳的解释(时间戳一律取内核 tick 与硬件戳)
     range:
-    - 0.1
-    - 0.5
-    sensitivity: high
+    - 50
+    - 100
+    sensitivity: none
     source: (自)
-    type: float
-    unit: ''
-  - default: 0.75
+    type: int
+    unit: '%'
+  - assessment_only: false
+    default: true
     enters_manifest: true
-    id: kappa_min
-    kind: adjudication
-    range:
-    - 0.4
-    - 0.95
-    sensitivity: medium
-    source: (自)
-    type: float
-    unit: ''
-  - default: 0.95
-    enters_manifest: true
-    id: ci_level
-    kind: adjudication
-    levels:
-    - 0.9
-    - 0.95
-    - 0.99
-    range:
-    - 0.9
-    - 0.99
-    sensitivity: medium
-    source: (自)
-    type: float
-    unit: ''
-  - default: true
-    enters_manifest: true
-    id: mutation_detect_required
-    kind: adjudication
-    note: 裁判灵敏度标定(变异测试)必须通过
-    sensitivity: high
+    hot_reload: true
+    id: hud_enabled
+    kind: presentation
+    note: HUD 是呈现选择; 关掉它不得改变操作员可见的**信息集合**(信息层由 view_policies + m1_channel 决定)
+    sensitivity: none
     source: (自)
     type: bool
     unit: ''
-  stage: S3
+  - assessment_only: false
+    default: true
+    enters_manifest: true
+    hot_reload: true
+    id: postfx_enabled
+    kind: presentation
+    note: '后处理(运动模糊/泛光)只许影响观感; 注意: 若用它来**模拟**图传退化即越界——退化必须走 m1_channel 信息层'
+    sensitivity: none
+    source: (自)
+    type: bool
+    unit: ''
+  stage: S2
   version: 0.1.0
 - id: m5_trace
   params:
-  - default: 10
+  - assessment_only: false
+    default: 10
     enters_manifest: false
     id: trace_sample_hz
     kind: resource
     range:
     - 5
     - 60
+    sensitivity: none
     source: (自)
     type: int
     unit: Hz
-  - default: parquet
+  - assessment_only: false
+    default: parquet
     enters_manifest: false
     id: format
     kind: resource
+    sensitivity: none
     source: (自)
     type: enum
     unit: ''
     values:
     - parquet
     - jsonl
-  - default: abort_run
+  - assessment_only: false
+    default: abort_run
     enters_manifest: false
     id: on_overflow
     kind: resource
-    note: '禁止 truncate: 截断样本量会使整批统计失效'
-    source: 本轮决定
+    note: '㉔ 原自由文本 source「本轮决定」按 SPEC v1 R-SRC-01 归 (自) 并移入 note; 禁止 truncate: 截断样本量会使整批统计失效'
+    sensitivity: none
+    source: (自)
     type: enum
     unit: ''
     values:
@@ -562,38 +731,32 @@ modules:
   version: 0.1.0
 - id: m6_harness
   params:
-  - default: per_cell
+  - assessment_only: false
+    default: per_cell
     enters_manifest: false
     id: resume_policy
     kind: resource
+    sensitivity: none
     source: (自)
     type: enum
     unit: ''
     values:
     - per_cell
     - whole_batch
-  - default: 4
+  - assessment_only: false
+    default: 4
     enters_manifest: false
     id: max_parallel_runs
     kind: resource
     range:
     - 1
     - 64
+    sensitivity: none
     source: (自)
     type: int
     unit: ''
-  - default: 0.8
-    enters_manifest: true
-    id: power_target
-    kind: adjudication
-    range:
-    - 0.7
-    - 0.95
-    sensitivity: high
-    source: (自)
-    type: float
-    unit: ''
-  - default: 30
+  - assessment_only: false
+    default: 30
     enters_manifest: true
     id: reps_per_cell
     kind: structural
@@ -605,7 +768,8 @@ modules:
     source: (自)
     type: int
     unit: ''
-  - default: rng_streams_and_scenario
+  - assessment_only: false
+    default: rng_streams_and_scenario
     enters_manifest: true
     id: rep_variance_source
     kind: structural
@@ -618,7 +782,8 @@ modules:
     - rng_streams_and_scenario
     - rng_streams_only
     - scenario_only
-  - default: 0
+  - assessment_only: false
+    default: 0
     enters_manifest: true
     id: scenario_sample_seed
     kind: stochastic
@@ -630,15 +795,18 @@ modules:
     source: (自)
     type: int
     unit: ''
-  - default: true
+  - assessment_only: false
+    default: true
     enters_manifest: true
     id: strength_per_batch
     kind: structural
     note: '㊳ V1′: 上游 KinematicUgv 强度旋钮为构造期标量, 跨 batch 不独立 ⇒ 一个强度档=一个 batch(档间并行, 不混批); 非缺陷, 是 S0 排产约束'
+    sensitivity: high
     source: (自)
     type: bool
     unit: ''
-  - default: main
+  - assessment_only: false
+    default: main
     enters_manifest: true
     id: batch_class
     kind: structural
@@ -651,7 +819,8 @@ modules:
     - main
     - probe
     - mutation
-  - default: 200
+  - assessment_only: false
+    default: 200
     enters_manifest: false
     id: disk_quota_gb
     kind: resource
@@ -659,11 +828,12 @@ modules:
     range:
     - 10
     - 20000
+    sensitivity: none
     source: (自)
     type: float
     unit: GB
   stage: S0/S3
   version: 0.1.0
 registry_date: '2026-12-28'
-registry_version: 0.3.0
+registry_version: 0.4.0
 side: public

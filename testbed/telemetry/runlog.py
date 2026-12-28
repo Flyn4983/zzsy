@@ -34,6 +34,7 @@ from .schema import (
     INPUT_LAG_PLACEHOLDER,
     README_STUB_FILE,
     RUN_LOG_FILE,
+    SIM_TIME_FIELD,
     STREAM_DIAG,
     STREAM_EVENTS,
     STREAM_TRACE,
@@ -284,7 +285,7 @@ class RunWriter:
         self._diag_fh = open(os.path.join(run_dir, RUN_LOG_FILE), "a",
                              encoding="utf-8", newline="\n")
 
-        self._baseline: Optional[tuple[int, float]] = None   # (wall_ns, sim_time)
+        self._baseline: Optional[tuple[int, int]] = None    # (wall_ns, sim_time_us)
         self._input_lag_stats: Optional[dict] = None
         self._overflow = False
         self._aborted = False
@@ -332,7 +333,7 @@ class RunWriter:
         clock_dev_ms 规则（任务点 3 / ARCH §13.7）：
         - 调用方传入数值 ⇒ 原样采用；
         - 调用方显式传 None ⇒ 写 null，并在 run.log 记一条 diag；
-        - 键缺失 ⇒ 按 wall_ns 与 sim_time 相对首条记录的锚点推算（不恒为 0）。
+        - 键缺失 ⇒ 按 wall_ns 与 sim_time_us 相对首条记录的锚点推算（不恒为 0）。
         """
         rec = check_record(rec_in)
         check_core_fields(rec, self.run_id, expect_seq)
@@ -347,7 +348,7 @@ class RunWriter:
                     f"clock_dev_ms 须为有限数值或显式 None，实得: {dev!r}"
                 )
         else:
-            dev = self._derive_clock_dev_ms(rec["wall_ns"], rec["sim_time"])
+            dev = self._derive_clock_dev_ms(rec["wall_ns"], rec[SIM_TIME_FIELD])
 
         rec.setdefault("run_id", self.run_id)
         rec["seq"] = expect_seq
@@ -359,17 +360,18 @@ class RunWriter:
                           separators=(",", ":"))
         return line, len(line.encode("utf-8")) + 1
 
-    def _derive_clock_dev_ms(self, wall_ns: int, sim_time: float) -> float:
+    def _derive_clock_dev_ms(self, wall_ns: int, sim_time_us: int) -> float:
         """按双时基推算时钟偏差（ARCH §13.7/§15.1：量化偏差须随结论一起交出去）。
 
         dev_ms = (墙钟流逝 ms) − (仿真时间流逝 ms)，锚点取本 run 首条 ①② 记录。
         锚点条为 0.0（定义使然），其余条随漂移非零——绝不"恒写 0"。
+        R-TIME-01: sim_time_us 为 int 微秒, 换算到纳秒是 ×1000（原"秒"口径是 ×1e9, 别混）。
         """
         if self._baseline is None:
-            self._baseline = (int(wall_ns), float(sim_time))
+            self._baseline = (int(wall_ns), int(sim_time_us))
             return 0.0
         w0, s0 = self._baseline
-        return ((wall_ns - w0) - (sim_time - s0) * 1e9) / 1e6
+        return ((wall_ns - w0) - (sim_time_us - s0) * 1000) / 1e6
 
     # --------------------------------------------------------------- trace
     def trace(self, record: Mapping, *, seq: Optional[int] = None) -> int:
@@ -406,7 +408,7 @@ class RunWriter:
         SeatDisconnected / StationStall / StationCrash / KernelAbort / ViewCulled
         （见 schema.ARCH_EVENTS），并允许自定义名（不封闭，须非空且为
         PascalCase/snake_case，schema.check_event_name）。
-        事件记录与 trace 同样必带 sim_time/wall_ns（run_id/seq 由本方法注入，
+        事件记录与 trace 同样必带 sim_time_us/wall_ns（run_id/seq 由本方法注入，
         缺失/跳号 ⇒ 拒绝写入并抛错）。事件只进 events.jsonl，不可能进 trace。
         """
         self._guard_stream()

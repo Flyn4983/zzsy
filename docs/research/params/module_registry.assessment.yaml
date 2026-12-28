@@ -1,7 +1,89 @@
 # 由 `python3 -m testbed.x.registry --split` 自动生成，勿手改。
 banner: 评估侧(S3)专用：本文件只含 assessment_only:true 项；禁止进入被测侧进程（SPEC §2 / I3）。
 derived_from: docs/research/params/module_registry_v0.yaml
-modules: []
+modules:
+- id: m4_adjudicator
+  note: 判据外挂(I3); 本模块参数对 S1/S2 不可见
+  params:
+  - assessment_only: true
+    default: rules/v0.yaml
+    enters_manifest: true
+    id: rule_table
+    kind: adjudication
+    note: 判据规则文件的路径串(相对仓库根, 存在性由装配期校验); 文件内容哈希须随 manifest 一起出证, 改判据=新批次且须先预登记(§22.4), 不许跑完再改规则
+    sensitivity: high
+    source: (自)
+    type: struct
+    unit: ''
+  - assessment_only: true
+    default: 0.33
+    enters_manifest: true
+    id: gauge_rr_max
+    kind: adjudication
+    note: 测量不确定度/判据余量 上限, 超则结论自动作废
+    range:
+    - 0.1
+    - 0.5
+    sensitivity: high
+    source: (自)
+    type: float
+    unit: ''
+  - assessment_only: true
+    default: 0.75
+    enters_manifest: true
+    id: kappa_min
+    kind: adjudication
+    range:
+    - 0.4
+    - 0.95
+    sensitivity: medium
+    source: (自)
+    type: float
+    unit: ''
+  - assessment_only: true
+    default: 0.95
+    enters_manifest: true
+    id: ci_level
+    kind: adjudication
+    levels:
+    - 0.9
+    - 0.95
+    - 0.99
+    range:
+    - 0.9
+    - 0.99
+    sensitivity: medium
+    source: (自)
+    type: float
+    unit: ''
+  - assessment_only: true
+    default: true
+    enters_manifest: true
+    id: mutation_detect_required
+    kind: adjudication
+    note: 裁判灵敏度标定(变异测试)必须通过
+    sensitivity: high
+    source: (自)
+    type: bool
+    unit: ''
+  stage: S3
+  version: 0.1.0
+- id: m6_harness
+  params:
+  - assessment_only: true
+    default: 0.8
+    enters_manifest: true
+    id: power_target
+    kind: adjudication
+    range:
+    - 0.7
+    - 0.95
+    sensitivity: high
+    source: (自)
+    type: float
+    unit: ''
+  stage: S0/S3
+  version: 0.1.0
 registry_date: '2026-12-28'
-registry_version: 0.3.0
+registry_version: 0.4.0
 side: assessment

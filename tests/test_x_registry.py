@@ -23,8 +23,13 @@ V0 = REPO / "docs/research/params/module_registry_v0.yaml"
 
 @pytest.fixture(scope="module")
 def v0() -> Registry:
-    """真实 v0 注册表（8 模块 52 参数）。"""
-    return Registry.load(V0, side="public")
+    """真实注册表（v0.4.0：9 模块 66 参数）。
+
+    这里用 ``side="source"``（管理员视角）：v0.4.0 起本文件内含 assessment_only 项，
+    ``side="public"`` 读合订本**必须**被 R-ISO-01 拒（那正是隔离闸，见
+    ``test_split_assessment_side_cannot_read_public``）；被测侧应读派生的 public 文件。
+    """
+    return Registry.load(V0, side="source")
 
 
 def _registry_from_dict(d: dict, **kw) -> Registry:
@@ -56,9 +61,11 @@ def _one_param(mutate, **kw) -> Registry:
 # 正向：v0 可加载
 # ---------------------------------------------------------------------------
 
-def test_v0_loads_8_modules_52_params(v0):
-    assert v0.module_count() == 8
-    assert v0.param_count() == 52
+def test_v040_loads_9_modules_66_params(v0):
+    """v0.4.0 规模钉子（新增 m4_adjudicator、sys.meas 测量门 ⇒ 9 模块 66 参数）。"""
+    assert v0.module_count() == 9
+    assert v0.param_count() == 66
+    assert v0.registry_version == "0.4.0"
     assert v0.registry_version in SUPPORTED_REGISTRY_VERSIONS
 
 
@@ -87,9 +94,9 @@ def test_out_of_range_default_rejected_not_clamped():
 
 
 def test_registry_check_out_of_range():
-    reg = Registry.load(V0)
+    reg = Registry.load(V0, side="source")
     with pytest.raises(ParamError) as ei:
-        reg.check("sys.clock.tick_rate_hz", 999)               # 999 > 60
+        reg.check("sys.clock.tick_rate_hz", 999)          # 999 > 240（v0.4.0 上界）
     assert ei.value.rule == "R-RANGE-01"
     assert "sys.clock.tick_rate_hz" in str(ei.value)
 
@@ -218,12 +225,17 @@ def test_split_disjoint_and_subset(tmp_path, v0):
     k_asm = {f"{m['id']}.{p['id']}" for m in (asm["modules"] or [])
              for p in m["params"]}
     assert k_pub & k_asm == set()                    # 内容不相交
-    assert len(k_pub) == v0.param_count()            # v0 无 assessment 项 ⇒ 全在 public
-    assert k_asm == set()                            # 见分歧 D3
+    # ㉔ D3 裁决后 assessment 侧**不再为空**：6 项 adjudication 参数全部外置。
+    # 原钉子 `k_asm == set()` 钉的是缺陷（判据泄漏到被测侧），已随 v0.4.0 作废。
+    assert len(k_pub) + len(k_asm) == v0.param_count()
+    assert k_asm == {"m4_adjudicator.rule_table", "m4_adjudicator.gauge_rr_max",
+                     "m4_adjudicator.kappa_min", "m4_adjudicator.ci_level",
+                     "m4_adjudicator.mutation_detect_required",
+                     "m6_harness.power_target"}
     assert split_keys_overlap(info["public"], info["assessment"]) == set()
     # 派生 public 文件本身可被被测侧加载器加载（round-trip）
     reg2 = Registry.load(info["public"], side="public")
-    assert reg2.param_count() == 52
+    assert reg2.param_count() == 60
 
 
 def test_split_assessment_side_cannot_read_public(tmp_path):
@@ -252,12 +264,19 @@ def test_split_assessment_side_cannot_read_public(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_export_pending_counts(v0):
+    """R-SRC-01 落地后的导出口径：自由文本清零，(锚)/(derived) 各归各桶。"""
     out = v0.export_pending()
-    assert out["counts"].get("(自)") == 47
+    assert out["counts"].get("(自)") == 63
     assert out["counts"].get("(待核)", 0) == 0
-    # 遗留自由文本 source 单列（分歧 D2），不混入 tagged
-    assert {"sys.seed.stream_map", "m2_blue.policy_hash",
-            "m5_trace.on_overflow"} <= {r["key"] for r in out["untagged"]}
+    assert out["counts"]["untagged"] == 0            # v0.4.0 已归一，出现即回潮
+    assert out["counts"]["(锚)"] == 2                # p_los / insertion_db
+    assert {"sys.clock.dt_s"} == {r["key"] for r in out["derived"]}
+    # 原 untagged 三项已归 (自) 并把原文移入 note ⇒ 可追溯性没丢
+    reg_note = {k: str(v.spec.get("note", "")) for k, v in v0._params.items()}
+    for key, frag in (("sys.seed.stream_map", "禁全局RNG"),
+                      ("m2_blue.policy_hash", "版本冻结"),
+                      ("m5_trace.on_overflow", "本轮决定")):
+        assert frag in reg_note[key], key
     assert all(r["source"] in ("(自)", "(待核)") for r in out["tagged"])
 
 
@@ -265,10 +284,65 @@ def test_export_pending_counts(v0):
 # SPEC 字面档与 v0 的分歧固化（防止"默默改 SPEC"）
 # ---------------------------------------------------------------------------
 
-def test_strict_mode_rejects_v0_deviation_d1():
-    # SPEC §2 字面档下 v0 必然被拒（缺 note/assessment_only 等）——
-    # 此测试把分歧 D1 钉死：若将来 v0 补齐字段导致此测试失败，须回来改档位默认。
+def test_strict_mode_accepts_registry_v040():
+    """㉔ SPEC v1：v0.4.0 已逐参数补齐必填项 ⇒ 严格档必须能加载自己的数据。
+
+    原钉子 `test_strict_mode_rejects_v0_deviation_d1`（"字面档必拒 v0"）随 D1 裁决作废：
+    那条钉子钉的是"数据不合规"这个**缺陷**，不是契约；数据补齐后它就该翻面。
+    现在反过来钉：谁把必填项删了，严格档立刻拒。
+    """
+    reg = Registry.load(V0, side="source", validate_strict=True)
+    assert reg.registry_version == "0.4.0"
+    assert any("assessment_only" in d for d in SPEC_DEVIATIONS)   # 台账不删，防复发
+
+
+def test_v040_requires_assessment_only_and_sensitivity():
+    """R-FLD-03 按版本分级：registry_version>=0.4.0 缺 assessment_only/sensitivity ⇒ 拒。"""
+    base = {"id": "video_loss_rate", "kind": "stochastic", "type": "float", "unit": "",
+            "default": 0.05, "range": [0.0, 0.60], "source": "(自)",
+            "enters_manifest": True}
+    for missing in ("assessment_only", "sensitivity"):
+        spec = {k: v for k, v in base.items()}
+        d = {"registry_version": "0.4.0", "modules": [
+            {"id": "m1_channel", "version": "0.1.0", "params": [spec]}]}
+        with pytest.raises(ParamError) as ei:
+            _registry_from_dict(d)
+        assert ei.value.rule == "R-FLD-03", missing
+        assert missing in str(ei.value)
+
+
+def test_v030_legacy_still_loadable():
+    """迁移纪律：旧 run 必须能被新代码解释 ⇒ 0.3.0 缺这两项仍放行（闸只对新档生效）。"""
+    d = {"registry_version": "0.3.0", "modules": [
+        {"id": "m1_channel", "version": "0.1.0", "params": [{
+            "id": "video_loss_rate", "kind": "stochastic", "type": "float", "unit": "",
+            "default": 0.05, "range": [0.0, 0.60], "source": "(自)",
+            "enters_manifest": True}]}]}
+    reg = _registry_from_dict(d)
+    assert reg.registry_version == "0.3.0"
+
+
+def test_sensitivity_none_is_explicit_not_absent():
+    """sensitivity: none = 不进结论链（resource/presentation），与"缺失"是两回事。"""
+    spec = {"id": "trace_sample_hz", "kind": "resource", "type": "int", "unit": "Hz",
+            "default": 10, "range": [5, 60], "source": "(自)",
+            "enters_manifest": False, "assessment_only": False, "sensitivity": "none"}
+    d = {"registry_version": "0.4.0",
+         "modules": [{"id": "m5_trace", "version": "0.1.0", "params": [spec]}]}
+    assert _registry_from_dict(d, side="source").param("m5_trace.trace_sample_hz").spec[
+        "sensitivity"] == "none"
+    bad = dict(spec, sensitivity="whatever")
+    d2 = {"registry_version": "0.4.0",
+          "modules": [{"id": "m5_trace", "version": "0.1.0", "params": [bad]}]}
     with pytest.raises(ParamError) as ei:
-        Registry.load(V0, validate_strict=True)
-    assert ei.value.rule == "R-FLD-03"
-    assert any("assessment_only" in d for d in SPEC_DEVIATIONS)
+        _registry_from_dict(d2, side="source")
+    assert ei.value.rule == "R-SENS-01"
+
+
+def test_source_alias_and_derived_are_classified():
+    """[锚] 别名归一；(derived) 单列，不得混进 untagged（否则导出清单少一项依据）。"""
+    reg = Registry.load(V0, side="source")
+    ep = reg.export_pending()
+    assert ep["counts"]["untagged"] == 0          # v0.4.0 已清零
+    keys_derived = {r["key"] for r in ep["derived"]}
+    assert "sys.clock.dt_s" in keys_derived       # 由 tick_rate_hz 推导

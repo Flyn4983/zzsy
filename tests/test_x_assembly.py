@@ -28,7 +28,8 @@ V0 = REPO / "docs/research/params/module_registry_v0.yaml"
 
 @pytest.fixture(scope="module")
 def reg() -> Registry:
-    return Registry.load(V0, side="public")
+    """source 视角（管理员）。v0.4.0 起合订本含 assessment 项，public 侧读它会触发 R-ISO-01。"""
+    return Registry.load(V0, side="source")
 
 
 def _mk(eff, run_id="BA001__00000000__r0000", **kw):
@@ -149,8 +150,10 @@ def test_unknown_param_id_rejected(reg):
 
 def test_canonical_bytes_order_independent(reg):
     # T-CAN-ORD: 字典插入顺序不同 ⇒ canonical bytes 完全一致
-    l2a = {"m3_station": {"n_seats": 8}, "sys.clock": {"tick_rate_hz": 20}}
-    l2b = {"sys.clock": {"tick_rate_hz": 20}, "m3_station": {"n_seats": 8}}
+    # R-TIME-02: tick_rate 与 dt_s 必须成对改，否则装配期直接拒 ⇒ 这里写自洽组合
+    clock = {"tick_rate_hz": 20, "dt_s": 0.05}
+    l2a = {"m3_station": {"n_seats": 8}, "sys.clock": dict(clock)}
+    l2b = {"sys.clock": dict(clock), "m3_station": {"n_seats": 8}}
     ea = assemble(None, l2a, None, None, registry=reg)
     eb = assemble(None, l2b, None, None, registry=reg)
     assert ea.to_canonical_bytes() == eb.to_canonical_bytes()
@@ -169,25 +172,61 @@ def test_canonical_bytes_shape(reg):
     assert all(v is not None for v in doc["values"].values())  # 无 None 字段
 
 
-def test_presentation_change_changes_hash_deviation_d4(tmp_path):
-    # 分歧 D4 固化：SPEC §3.6 哈希覆盖全部 L1–L3 ⇒ presentation 改动会改
-    # params_hash（v0 暂无 presentation 参数，用合成注册表钉死这一实现事实；
-    # "presentation 不得影响结论"由 T-B2 断言 trace/events 字节一致，不冲突）。
-    d = {"registry_version": "0.3.0", "modules": [{
+def test_presentation_excluded_from_params_hash_r_hsh_02(tmp_path):
+    """R-HSH-02（㉔ 裁决 D4）：presentation 档**不进** params_hash，单独留痕+单独哈希。
+
+    翻面说明：原测试 `..._deviation_d4` 钉的是"按 SPEC v0 字面，presentation 进哈希"。
+    裁决后契约变了——若 presentation 进哈希，同一因子格会因操作员手滑调画质而分裂成两个
+    config_hash，事后合并统计即事后选择（p-hacking 入口）。真正的"表现无关"实证由 T-B2
+    （trace/events 逐字节一致）承担，不在哈希层做。
+    """
+    d = {"registry_version": "0.4.0", "modules": [{
         "id": "m9_render", "version": "0.1.0", "params": [
             {"id": "render_quality", "kind": "presentation", "type": "enum",
              "unit": "", "default": "medium", "values": ["low", "medium", "high"],
              "source": "(自)", "enters_manifest": True, "hot_reload": True,
-             "sensitivity": "low", "note": "n", "assessment_only": False}]}]}
+             "sensitivity": "none", "note": "n", "assessment_only": False},
+            {"id": "seed_like", "kind": "stochastic", "type": "int", "unit": "",
+             "default": 7, "range": [0, 100], "source": "(自)",
+             "enters_manifest": True, "assessment_only": False,
+             "sensitivity": "high"}]}]}
     src = tmp_path / "reg.yaml"
     src.write_text(yaml.safe_dump(d, allow_unicode=True), encoding="utf-8")
-    r = Registry.load(src)
-    h1 = assemble(None, None, None, None, registry=r).params_hash()
-    h2 = assemble(None, {"m9_render": {"render_quality": "high"}}, None, None,
-                  registry=r).params_hash()
-    assert h1 != h2                                  # SPEC 字面：进哈希
+    r = Registry.load(src, side="source")
+    c1 = assemble(None, None, None, None, registry=r)
+    c2 = assemble(None, {"m9_render": {"render_quality": "high"}}, None, None, registry=r)
+    assert c1.params_hash() == c2.params_hash()          # 画质改动不改 config 哈希
+    assert c1.presentation_hash() != c2.presentation_hash()   # 但可追溯改了什么
+    assert c1.presentation_values == {"m9_render.render_quality": "medium"}
+    assert c2.presentation_values == {"m9_render.render_quality": "high"}
+    # 非 presentation 参数改动**必须**改哈希（否则豁免范围失控）
+    c3 = assemble(None, {"m9_render": {"seed_like": 8}}, None, None, registry=r)
+    assert c3.params_hash() != c1.params_hash()
 
 
+def test_dt_s_and_tick_rate_must_agree_r_time_02(reg):
+    """R-TIME-02：dt_s 与 tick_rate_hz 是同一事实的两种写法，不一致 ⇒ 拒（不取任一）。"""
+    with pytest.raises(AssemblyError) as ei:
+        assemble(None, {"sys.clock": {"tick_rate_hz": 120, "dt_s": 0.1}},
+                 None, None, registry=reg)
+    assert ei.value.rule == "R-TIME-02"
+    assert "sys.clock.dt_s" in str(ei.value)
+    # 自洽组合必须过
+    ok = assemble(None, {"sys.clock": {"tick_rate_hz": 120,
+                                          "dt_s": 1.0 / 120.0}}, None, None, registry=reg)
+    assert ok.values["sys.clock.tick_rate_hz"] == 120
+
+
+def test_manifest_carries_presentation_and_spec_version(reg):
+    """manifest 必带 spec_version=1.0.0 与 presentation 段（R-HSH-02 的留痕侧）。"""
+    eff = assemble(None, None, None, None, registry=reg)
+    m = build_manifest(eff, run_id="BA001__00000000__r0000", seed_ctx={"master": 1},
+                       scenario_sample_seed=0, reps_per_cell=30,
+                       rep_variance_source="rng_streams_and_scenario",
+                       batch_class="main", git_sha="deadbeef")
+    assert m["spec_version"] == "1.0.0"
+    assert "presentation" in m and "presentation_hash" in m
+    assert m["presentation_hash"] == eff.presentation_hash()
 # ---------------------------------------------------------------------------
 # R-SEP-01 / §20.6: reps_per_cell 与 scenario_sample_seed 独立
 # ---------------------------------------------------------------------------
@@ -239,7 +278,9 @@ def test_manifest_required_fields(reg):
               "reps_per_cell", "batch_class", "rep_variance_source",
               "run_overrides"):
         assert k in man, k
-    assert man["registry_version"] == "0.3.0"
+    assert man["registry_version"] == "0.4.0"
+    assert man["spec_version"] == "1.0.0"            # SPEC v1 接口版本
+    assert "presentation" in man and "presentation_hash" in man
     assert man["module_digests"]["m1_channel"] == "m1_channel@0.1.0"
     # L4 逐条带 reason 落 run_overrides[]（R-L4-02；不进哈希由
     # test_l4_allowed_kinds_and_hash_exclusion 证明）

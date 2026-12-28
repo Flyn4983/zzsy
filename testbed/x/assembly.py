@@ -49,13 +49,42 @@ class EffectiveConfig:
         """确定性序列化（R-CAN-01）：键排序、无注释、无 None 字段、UTF-8、LF。
 
         同输入 ⇒ 同字节；字典插入顺序无关（键排序保证，测试 T-CAN-ORD 证明）。
-        注意（分歧 D4）：SPEC §3.6 哈希覆盖全部 L1–L3 参数，含 presentation；
-        presentation 的"表现无关性"由 T-B2（trace/events 字节一致）断言，不在此处。
+
+        **R-HSH-02（㉔ 裁决 D4）**：``kind == presentation`` 的参数**不进 params_hash**。
+        理由：presentation 按定义不得影响任何判据量（ARCH §14.2 "渲染可平滑、信息不可平滑"），
+        把它当试验因子会让同一格因操作员调画质而分裂成两个 config_hash，事后合并即事后选择。
+        它仍逐键写进 manifest（``presentation`` 段）并单独出 ``presentation_hash``，
+        "表现无关"的**实证**由 T-B2（trace/events 逐字节一致）承担。
         """
-        payload = {"params_hash_scope": "L1-L3", "values": _drop_none(self.values)}
+        hashed, _pres = self._split_by_kind()
+        payload = {"params_hash_scope": "L1-L3-minus-presentation",
+                   "values": _drop_none(hashed)}
         text = yaml.safe_dump(payload, sort_keys=True, allow_unicode=True,
                               default_flow_style=False, width=10**6)
         return text.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")
+
+    def _split_by_kind(self) -> tuple:
+        """按 kind 把生效值分成 (进哈希的, presentation)。未登记的键一律进哈希。"""
+        hashed, pres = {}, {}
+        for key, value in self.values.items():
+            pd = self._registry.param(key) if self._registry.has(key) else None
+            if pd is not None and pd.kind == "presentation":
+                pres[key] = value
+            else:
+                hashed[key] = value
+        return hashed, pres
+
+    @property
+    def presentation_values(self) -> dict:
+        """presentation 档生效值（进 manifest 不进 params_hash，R-HSH-02）。"""
+        return dict(sorted(self._split_by_kind()[1].items()))
+
+    def presentation_hash(self) -> str:
+        """presentation 段单独哈希：换画质可被追溯，但不污染 config_hash。"""
+        text = yaml.safe_dump({"presentation": _drop_none(self.presentation_values),
+                              }, sort_keys=True, allow_unicode=True,
+                              default_flow_style=False, width=10**6)
+        return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()
 
     def params_hash(self) -> str:
         """参数哈希（R-HSH-01）：sha256(canonical_bytes) 的十六进制。"""
@@ -162,6 +191,18 @@ def assemble(l1=None, l2=None, l3=None, l4=None, *,
                                 o.reason, "非空字符串")
         Registry._check_in_domain(o.param, pd.spec, o.value, "L4")
         overrides.append(o)
+    # R-TIME-02（㉔）: dt_s 与 tick_rate_hz 必须自洽。二者是同一事实的两种写法，
+    # 不一致时"接管时延的量化底噪 u=1/(√12·f)"该用哪个数没有答案 ⇒ 直接拒，不取任一。
+    if registry.has("sys.clock.tick_rate_hz") and registry.has("sys.clock.dt_s"):
+        f = eff.get("sys.clock.tick_rate_hz")
+        dt = eff.get("sys.clock.dt_s")
+        if isinstance(f, (int, float)) and not isinstance(f, bool) \
+                and isinstance(dt, (int, float)) and not isinstance(dt, bool) \
+                and f > 0 and abs(dt - 1.0 / f) > 1e-6 * max(1.0 / f, abs(dt)):
+            raise AssemblyError(
+                "R-TIME-02", "sys.clock.dt_s",
+                f"dt_s 须等于 1/tick_rate_hz（二者是同一事实的两种写法，"
+                f"1/{f}={1.0/f!r} vs dt={dt!r}）", (f, dt), "dt_s == 1/tick_rate_hz")
     return EffectiveConfig(registry, eff, tuple(overrides))
 
 

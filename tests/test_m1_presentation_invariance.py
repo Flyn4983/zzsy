@@ -51,6 +51,7 @@ def eff_registered(**over):
         "video_loss_rate": 0.15,
         "ctrl_loss_rate": 0.05,
         "video_latency_ms": 120,
+        "ctrl_latency_ms": 0,
         "video_fail_mode": "freeze",
         "gnss_mode": "degrade",
         "gnss_noise_m": 3.0,
