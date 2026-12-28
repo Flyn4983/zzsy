@@ -1,0 +1,510 @@
+"""m1_channel —— 信道与信息退化模块（I2 唯一实现点：退化落在信息层）。
+
+⚠ 反例参照（勿模仿）：sim_env `simcore/link_degradation.py` 把 packet_loss/latency
+只算成**画面叠加层参数**（"不往 WorldState 塞字段"），操作员可见状态估计本身未被
+退化 ⇒ 按档案口径是"渲染平滑了信息"的反例。本模块的输出是**操作员可见状态估计
+的结构化视图修饰**（observable / staleness_ms / confidence / denied_fields /
+position_est_m），画面档参数（presentation 类）本模块**零读取**，由
+tests/test_m1_presentation_invariance.py 逐字节守住。
+
+模型要点（全部数值溯源到注册表参数 / 注入表 / 注入接口，无魔法常数，判据 3）：
+- 图传链与控制链**分离建模**（注册表注：ctrl 与图传不得合并）：独立丢包参数、
+  独立随机子流、独立事件定时器链（§13.7：到期即处理/发事件，不逐 tick 轮询；
+  事件 sim_time 允许落在 tick 之间）。
+- 每帧投递成功概率 p_ok = (1 − video_loss_rate) × (1 − insertion_db_t / 满量程)；
+  insertion_db_t：LOS 态取 0，NLOS 态查注入的离线表（§18.4）；
+  满量程 = m1_channel.insertion_db 注册表值域上界（经 `param_domains` 注入，
+  缺省回退 registry v0.3.0 同值 25 dB 并记 diag）。
+- LOS/NLOS 状态每 tick 以 oracle 的 p_los 抽签，带最小驻留（驻留 = video_latency_ms，
+  注册参数导出的"一次图传周期"）。
+- 操作员可见态：freeze ⇒ 旧帧挂账（staleness 单调增）；black ⇒ observable=False；
+  lowres ⇒ denied_fields 追加 "video_hi_res"。
+- GNSS：degrade ⇒ 位置估计加 σ=gnss_noise_m 噪声；jam ⇒ 位置字段剥夺
+  （denied_fields，position_est=None）；spoof ⇒ 位置估计 = 真值 + gnss_bias_m + 噪声。
+"""
+from __future__ import annotations
+
+import heapq
+import json
+import math
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from .los_oracle import LosAnswer, LosOracle, LosQuery, horizontal_distance_m
+from .rng import HAS_NUMPY, STREAM_NAMES, StreamRng
+from .tables import Grid2DTable
+
+MODULE_ID = "m1_channel"
+MODULE_VERSION = "0.1.0"
+
+# ---- 注册表对齐（docs/research/params/module_registry_v0.yaml, registry_version 0.3.0）----
+# 下列"安全域"仅与注册表 v0.3.0 对齐做二次拦截；范围的唯一真源是注册表。
+FLOAT_PARAMS: Dict[str, Dict[str, Any]] = {
+    "video_loss_rate": {"kind": "stochastic", "range": (0.0, 1.0)},
+    "ctrl_loss_rate": {"kind": "stochastic", "range": (0.0, 1.0)},
+    "video_latency_ms": {"kind": "temporal", "range": (0.0, 10000.0)},
+    "gnss_noise_m": {"kind": "stochastic", "range": (0.0, 100.0)},
+    "insertion_db": {"kind": "physical", "range": (0.0, 25.0)},
+}
+ENUM_PARAMS: Dict[str, Dict[str, Any]] = {
+    "video_fail_mode": {"kind": "structural", "values": ["none", "freeze", "black", "lowres"]},
+    "gnss_mode": {"kind": "structural", "values": ["nominal", "degrade", "jam", "spoof"]},
+}
+VEC3_PARAMS: Dict[str, Dict[str, Any]] = {
+    "gnss_bias_m": {"kind": "physical", "range": (-500.0, 500.0)},
+}
+# 注册表 id `p_los` 在本实现中是 **oracle 注入的逐查询量**（离线表插值结果），
+# 不作为标量 eff 参数读取；此声明供表现无关性测试审计"未读取"之实。
+DECLARED_NOT_CONSUMED: Tuple[str, ...] = ("p_los",)
+
+# insertion_db 满量程缺省兜底（= registry v0.3.0 insertion_db range 上界；可被 param_domains 覆盖）
+_DEFAULT_INSERTION_FULL_SCALE_DB = 25.0
+
+
+class M1ParamError(ValueError):
+    """m1 参数校验错误；错误串格式：模块id.参数id + 规则号 + 实得值 + 允许域。"""
+
+
+def _fmt_err(param_id: str, rule: str, value: Any, allowed: str) -> str:
+    return f"{MODULE_ID}.{param_id} {rule} value={value!r} allowed={allowed}"
+
+
+@dataclass(frozen=True)
+class ModuleMeta:
+    """模块元数据（§14.1 判据 2：module_id@semver 写进每条日志）。"""
+
+    module_id: str
+    version: str
+    rng_backend: str
+    spec: str = "MODULE_CONTRACT_V0"
+    streams: Tuple[str, ...] = tuple(STREAM_NAMES)
+    # 判据 3：代码里的每个常数都必须可溯源；此处全部溯源到注册表参数 / 注入接口
+    model_constants: Mapping[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class LinkEvent:
+    """链路事件（§15 事件流口径；seq 由宿主日志层盖章，模块只管 sim_time 与语义）。"""
+
+    name: str  # LinkDegraded / LinkRecovered
+    entity_id: str
+    link: str  # video / ctrl
+    sim_time_ms: int
+    reason: str
+
+    def canonical_json(self) -> str:
+        obj = {
+            "name": self.name,
+            "entity_id": self.entity_id,
+            "link": self.link,
+            "sim_time_ms": int(self.sim_time_ms),
+            "reason": self.reason,
+        }
+        return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+@dataclass(frozen=True)
+class OperatorViewRecord:
+    """单实体单 tick 的信息层视图修饰记录：操作员"此刻能看到什么"的结构化事实。
+
+    字段全为逻辑量：只依赖 sim_time / 注册参数 / 注入接口，**不含墙钟、不含呈现
+    参数** ⇒ 可进 trace、可判据、可逐字节比对（I2 的可执行形态）。
+    """
+
+    tick: int
+    sim_time_ms: int
+    entity_id: str
+    observable: bool
+    staleness_ms: int
+    confidence: float
+    p_los: float
+    insertion_db: float
+    nlos_reason: str
+    denied_fields: Tuple[str, ...]
+    position_est_m: Optional[Tuple[float, float, float]]
+    ctrl_fresh_ms: int
+    link: str = "video"
+
+    def canonical_json(self) -> str:
+        """规范序列化：键排序、紧凑分隔符、浮点定标 ⇒ 同值同字节（逐字节断言基础）。"""
+        obj = {
+            "tick": int(self.tick),
+            "sim_time_ms": int(self.sim_time_ms),
+            "entity_id": str(self.entity_id),
+            "observable": bool(self.observable),
+            "staleness_ms": int(self.staleness_ms),
+            "confidence": round(float(self.confidence), 6),
+            "p_los": round(float(self.p_los), 6),
+            "insertion_db": round(float(self.insertion_db), 6),
+            "nlos_reason": str(self.nlos_reason),
+            "denied_fields": list(self.denied_fields),
+            "position_est_m": (
+                None
+                if self.position_est_m is None
+                else [round(float(v), 6) for v in self.position_est_m]
+            ),
+            "ctrl_fresh_ms": int(self.ctrl_fresh_ms),
+            "link": str(self.link),
+        }
+        return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+class _TimerJob:
+    """事件定时器载荷：在 fire_time_s（可落 tick 之间）到期处理的投递任务（§13.7）。"""
+
+    __slots__ = ("fire_time_s", "seq", "kind", "entity_id", "tick", "payload")
+
+    def __init__(self, fire_time_s: float, seq: int, kind: str, entity_id: str, tick: int, payload: dict) -> None:
+        self.fire_time_s = fire_time_s
+        self.seq = seq
+        self.kind = kind  # "video" | "ctrl"
+        self.entity_id = entity_id
+        self.tick = tick
+        self.payload = payload
+
+    def __lt__(self, other: "_TimerJob") -> bool:
+        # 完全确定排序：同刻按登记序号 ⇒ 重放顺序唯一
+        return (self.fire_time_s, self.seq) < (other.fire_time_s, other.seq)
+
+
+class Module:
+    """m1_channel 模块（SPEC §5 契约：meta / configure / self_check / reset / step）。"""
+
+    def __init__(
+        self,
+        los_oracle: Optional[LosOracle] = None,
+        insertion_table: Optional[Grid2DTable] = None,
+        seat_id: str = "SEAT-0",
+    ) -> None:
+        # 外部重资源一律构造注入（判据 6）：几何遮挡查询、离线表都在模块外
+        self._los_oracle = los_oracle
+        self._insertion_table = insertion_table
+        self.seat_id = seat_id
+        self._cfg: Dict[str, Any] = {}
+        self._consumed: set = set()
+        self._diag: List[str] = []
+        self._configured = False
+        self._rng: Optional[StreamRng] = None
+        self._reset_done = False
+        # 运行期状态（全部逻辑量）
+        self._tick = 0
+        self._sim_time_s = 0.0
+        self._timer: List[_TimerJob] = []
+        self._timer_seq = 0
+        self._last_frame_ms: Dict[str, int] = {}     # 最后成功投递帧的 sim 时刻
+        self._ctrl_latest_ms: Dict[str, int] = {}    # 最后成功控制包时刻
+        self._los_state: Dict[str, bool] = {}        # True=LOS
+        self._last_flip_s: Dict[str, float] = {}
+        self._video_degraded: Dict[str, bool] = {}
+        self._ctrl_degraded: Dict[str, bool] = {}
+        self._positions: Dict[str, Tuple[float, float, float]] = {}
+        self._seen: set = set()
+
+    # ---- 契约：meta -------------------------------------------------------
+
+    def meta(self) -> ModuleMeta:
+        backend = (
+            self._rng.backend
+            if self._rng is not None
+            else ("numpy.random.SeedSequence.spawn" if HAS_NUMPY else "random.Random(sha256-key)")
+        )
+        return ModuleMeta(
+            module_id=MODULE_ID,
+            version=MODULE_VERSION,
+            rng_backend=backend,
+            model_constants={
+                "video_stall_threshold_ms": ":= m1_channel.video_latency_ms（注册参数导出）",
+                "ctrl_stall_ms": ":= 2 × sys.clock.dt_s×1000（注入值导出；注册表无 ctrl 时延参数，v0 用内核步导出量）",
+                "insertion_full_scale_db": ":= m1_channel.insertion_db 注册表值域上界（param_domains 注入）",
+                "los_dwell_s": ":= m1_channel.video_latency_ms/1000（NLOS 最小驻留 = 一次图传周期）",
+                "ray_jitter_m": "5.0（(自)，仅 SyntheticGeometryLosOracle 采样射线用，UMi UE 散布量级）",
+            },
+        )
+
+    # ---- 契约：configure --------------------------------------------------
+
+    def used_param_ids(self) -> List[str]:
+        """实际读取过的参数 id（依赖审计；表现无关性测试吃这个）。"""
+        return sorted(self._consumed)
+
+    def diag(self) -> List[str]:
+        """工程诊断（③类，不进结论）。"""
+        return list(self._diag)
+
+    def _get(self, eff: Mapping, param_id: str) -> Any:
+        if param_id in eff:
+            self._consumed.add(param_id)
+            return eff[param_id]
+        namespaced = f"{MODULE_ID}.{param_id}"
+        if namespaced in eff:
+            self._consumed.add(namespaced)
+            return eff[namespaced]
+        return None
+
+    def configure(self, eff: Mapping) -> None:
+        """鸭子类型读 eff（不 import testbed.x）。presentation 类参数一律不读。"""
+        if not isinstance(eff, Mapping):
+            raise TypeError("configure(eff) 需要 Mapping（鸭子类型），不接收具体装配类")
+        cfg: Dict[str, Any] = {}
+        for pid, spec in FLOAT_PARAMS.items():
+            v = self._get(eff, pid)
+            if v is None:
+                raise M1ParamError(_fmt_err(pid, "R-M1-02 缺失必填参数", v, spec["kind"]))
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+                raise M1ParamError(_fmt_err(pid, "R-M1-01 须为有限数值", v, spec["kind"]))
+            lo, hi = spec["range"]
+            if not (lo <= float(v) <= hi):
+                raise M1ParamError(_fmt_err(pid, "R-M1-03 越界（fail-fast，不静默 clamp）", v, f"[{lo}, {hi}]"))
+            cfg[pid] = float(v)
+        for pid, spec in ENUM_PARAMS.items():
+            v = self._get(eff, pid)
+            if v not in spec["values"]:
+                raise M1ParamError(_fmt_err(pid, "R-M1-04 枚举外值", v, f"in {spec['values']}"))
+            cfg[pid] = str(v)
+        for pid, spec in VEC3_PARAMS.items():
+            v = self._get(eff, pid)
+            if (
+                v is None
+                or isinstance(v, (str, bytes))
+                or len(v) != 3
+                or not all(isinstance(c, (int, float)) and not isinstance(c, bool) and math.isfinite(c) for c in v)
+            ):
+                raise M1ParamError(_fmt_err(pid, "R-M1-05 须为 3 个有限数", v, "vec3"))
+            lo, hi = spec["range"]
+            for c in v:
+                if not (lo <= float(c) <= hi):
+                    raise M1ParamError(_fmt_err(pid, "R-M1-06 分量越界", v, f"每分量∈[{lo}, {hi}]"))
+            cfg[pid] = (float(v[0]), float(v[1]), float(v[2]))
+
+        # 满量程溯源：优先装配层注入的值域表；缺省回退并记 diag（不静默——diag 留痕）
+        full_scale = _DEFAULT_INSERTION_FULL_SCALE_DB
+        if "param_domains" in eff:
+            domains = eff["param_domains"]
+            if isinstance(domains, Mapping) and "insertion_db" in domains:
+                d = domains["insertion_db"]
+                try:
+                    full_scale = float(d[1])
+                except (TypeError, ValueError, IndexError, KeyError):
+                    raise M1ParamError(_fmt_err("param_domains.insertion_db", "R-M1-14 值域注入格式非法", d, "(lo, hi) 二元数值"))
+                if not math.isfinite(full_scale) or full_scale <= 0.0:
+                    raise M1ParamError(_fmt_err("param_domains.insertion_db", "R-M1-14 上界须 >0", d, "hi > 0"))
+                self._consumed.add("param_domains")
+        cfg["insertion_full_scale_db"] = full_scale
+
+        # 内核步长（ctrl 停摆阈值的导出量；缺失回退 0.1s 并记 diag）
+        dt_s = eff.get("sys.clock.dt_s", eff.get("dt_s"))
+        if isinstance(dt_s, (int, float)) and not isinstance(dt_s, bool) and math.isfinite(dt_s) and dt_s > 0:
+            cfg["dt_s_declared"] = float(dt_s)
+        else:
+            cfg["dt_s_declared"] = 0.1
+            self._diag.append("m1_channel.configure diag: sys.clock.dt_s 未注入，ctrl 停摆阈值回退 2×0.1s")
+
+        self._cfg = cfg
+        self._configured = True
+
+    # ---- 契约：self_check -------------------------------------------------
+
+    def self_check(self) -> List[str]:
+        """上电自检（判据 4）；返回问题列表，空＝通过。只报告、不抛异常。"""
+        problems: List[str] = []
+        if not self._configured:
+            problems.append("m1_channel R-M1-07 未 configure")
+            return problems
+        if self._los_oracle is None:
+            problems.append("m1_channel R-M1-07 缺少注入的 los_oracle（几何遮挡不得内嵌，§18.3）")
+        elif not isinstance(self._los_oracle, LosOracle):
+            problems.append("m1_channel R-M1-07 los_oracle 不满足 LosOracle 协议（须有 query(LosQuery)->LosAnswer）")
+        if self._insertion_table is None:
+            problems.append("m1_channel R-M1-07 缺少注入的 insertion_table（离线表插值，§18.4）")
+        else:
+            problems.extend(self._insertion_table.check_values_domain())
+        return problems
+
+    # ---- 契约：reset ------------------------------------------------------
+
+    def reset(self, seed_ctx: Mapping) -> None:
+        """派生独立随机子流：同 seed_ctx 两次 reset ⇒ 逐值相同；不同 run ⇒ 流互不污染。"""
+        self._rng = StreamRng(seed_ctx)
+        self._tick = 0
+        self._sim_time_s = 0.0
+        self._timer = []
+        self._timer_seq = 0
+        self._last_frame_ms = {}
+        self._ctrl_latest_ms = {}
+        self._los_state = {}
+        self._last_flip_s = {}
+        self._video_degraded = {}
+        self._ctrl_degraded = {}
+        self._positions = {}
+        self._seen = set()
+        self._reset_done = True
+
+    # ---- 契约：step -------------------------------------------------------
+
+    def step(self, dt: float, world_view: Mapping) -> Tuple[List[OperatorViewRecord], List[LinkEvent]]:
+        """推进一个内核步。返回 (信息层记录列表, 事件列表)，均按 world_view 实体序/定时器序确定。"""
+        if not self._configured:
+            raise RuntimeError("m1_channel 未 configure，禁止 step")
+        if not self._reset_done:
+            raise RuntimeError("m1_channel 未 reset(seed_ctx)，禁止 step（随机流未派生）")
+        if not isinstance(dt, (int, float)) or isinstance(dt, bool) or not math.isfinite(dt) or dt <= 0:
+            raise ValueError(f"dt 须为正有限数，实得 {dt!r}")
+        if not isinstance(world_view, Mapping) or "entities" not in world_view:
+            raise TypeError("world_view 须为含 'entities' 键的 Mapping（鸭子类型上游契约）")
+
+        rng = self._rng
+        assert rng is not None
+        cfg = self._cfg
+        self._tick += 1
+        self._sim_time_s = self._tick * dt
+        now_ms = int(round(self._sim_time_s * 1000.0))
+
+        latency_s = cfg["video_latency_ms"] / 1000.0
+        latency_ms = cfg["video_latency_ms"]
+        stall_gt_ms = latency_ms                 # 判据：staleness_ms > video_latency_ms ⇒ degraded
+        ctrl_stall_gt_ms = 2.0 * cfg["dt_s_declared"] * 1000.0
+        full_scale = cfg["insertion_full_scale_db"]
+        events: List[LinkEvent] = []
+
+        # 1) 喂入 + 抽签 + 登记定时器（图传链与控制链各自独立，含独立子流）
+        for ent in world_view["entities"]:
+            eid = str(ent["entity_id"])
+            pos = tuple(float(c) for c in ent["position_m"])
+            self._positions[eid] = pos
+            if eid not in self._seen:  # 首见实体：会话起点视为链路完好（不发事件）
+                self._seen.add(eid)
+                self._last_frame_ms[eid] = 0
+                self._ctrl_latest_ms[eid] = 0
+                self._los_state[eid] = True
+                self._last_flip_s[eid] = 0.0
+
+            # 几何经注入接口（判据 6：模块本体不算遮挡）
+            tx_ent = str(ent.get("video_tx_entity_id", f"{eid}@drone"))
+            q = LosQuery(tx_entity_id=tx_ent, rx_entity_id=self.seat_id, tx_pos_m=pos, rx_pos_m=pos)
+            ans = self._los_oracle.query(q)
+            if not isinstance(ans, LosAnswer):
+                raise TypeError(f"los_oracle.query 须返回 LosAnswer，实得 {type(ans).__name__}")
+            p_los = float(ans.p_los)
+            if not (0.0 <= p_los <= 1.0) or not math.isfinite(p_los):
+                raise ValueError(f"los_oracle 返回 p_los 越界: value={p_los!r} allowed=[0.0, 1.0]")
+
+            # LOS 状态抽签（最小驻留 = 一次图传周期，防逐 tick 抖动）
+            want_los = rng.random("los_draw") < p_los
+            prev = self._los_state[eid]
+            if want_los == prev:
+                state = prev
+            elif self._sim_time_s - self._last_flip_s[eid] >= latency_s:
+                state = want_los
+                self._last_flip_s[eid] = self._sim_time_s
+            else:
+                state = prev
+            self._los_state[eid] = state
+
+            # 本帧衰减与投递概率（NLOS 才查离线表；表外/缺项 ⇒ TableError 上抛）
+            if state:
+                ins_db = 0.0
+            else:
+                ins_db = float(self._insertion_table.query(horizontal_distance_m(q), pos[2]))
+            p_ok = (1.0 - cfg["video_loss_rate"]) * (1.0 - ins_db / full_scale)
+            p_ok_ctrl = (1.0 - cfg["ctrl_loss_rate"]) * (1.0 if state else (1.0 - ins_db / full_scale))
+            video_deliver = rng.random("video_loss") < p_ok
+            ctrl_deliver = rng.random("ctrl_loss") < p_ok_ctrl
+            # 本 tick 上下文（记录阶段直接引用，避免重复查 oracle/表）
+            self._tick_ctx[eid] = {
+                "p_los": p_los,
+                "insertion_db": ins_db,
+                "nlos_reason": ans.nlos_reason if not state else "los_state",
+                "p_ok": p_ok,
+            }
+
+            self._timer_seq += 1
+            heapq.heappush(self._timer, _TimerJob(self._sim_time_s + latency_s, self._timer_seq, "video", eid, self._tick,
+                                                  {"deliver": video_deliver, "insertion_db": ins_db}))
+            self._timer_seq += 1
+            heapq.heappush(self._timer, _TimerJob(self._sim_time_s + latency_s, self._timer_seq, "ctrl", eid, self._tick,
+                                                  {"deliver": ctrl_deliver}))
+
+        # 2) 定时器到期处理（精确 sim_time，非 tick 轮询；§13.7）
+        eps = 1e-9
+        while self._timer and self._timer[0].fire_time_s <= self._sim_time_s + eps:
+            job = heapq.heappop(self._timer)
+            fire_ms = int(round(job.fire_time_s * 1000.0))
+            if job.kind == "video":
+                if job.payload["deliver"]:
+                    self._last_frame_ms[job.entity_id] = max(fire_ms, self._last_frame_ms.get(job.entity_id, 0))
+            else:
+                if job.payload["deliver"]:
+                    self._ctrl_latest_ms[job.entity_id] = max(fire_ms, self._ctrl_latest_ms.get(job.entity_id, 0))
+
+        # 3) 出记录 + 状态迁移事件（实体序 = world_view 序，确定）
+        records: List[OperatorViewRecord] = []
+        for ent in world_view["entities"]:
+            eid = str(ent["entity_id"])
+            pos = self._positions[eid]
+            staleness_ms = now_ms - self._last_frame_ms[eid]
+            ctrl_fresh_ms = now_ms - self._ctrl_latest_ms[eid]
+
+            # —— 图传链 degraded/recovered（阈值 = video_latency_ms，注册参数导出）
+            deg = staleness_ms > stall_gt_ms
+            if deg != self._video_degraded[eid]:
+                self._video_degraded[eid] = deg
+                events.append(LinkEvent(
+                    name="LinkDegraded" if deg else "LinkRecovered",
+                    entity_id=eid, link="video", sim_time_ms=now_ms,
+                    reason=(f"staleness_ms={staleness_ms}>video_latency_ms={int(round(latency_ms))}"
+                            if deg else f"staleness_ms={staleness_ms}<=video_latency_ms={int(round(latency_ms))}"),
+                ))
+            # —— 控制链 degraded/recovered（阈值 = 2×dt_s，注入值导出）
+            ctrl_deg = ctrl_fresh_ms > ctrl_stall_gt_ms
+            if ctrl_deg != self._ctrl_degraded[eid]:
+                self._ctrl_degraded[eid] = ctrl_deg
+                events.append(LinkEvent(
+                    name="LinkDegraded" if ctrl_deg else "LinkRecovered",
+                    entity_id=eid, link="ctrl", sim_time_ms=now_ms,
+                    reason=(f"ctrl_silence_ms={ctrl_fresh_ms}>ctrl_stall_ms={int(round(ctrl_stall_gt_ms))}"
+                            if ctrl_deg else f"ctrl_silence_ms={ctrl_fresh_ms}<=ctrl_stall_ms={int(round(ctrl_stall_gt_ms))}"),
+                ))
+
+            # —— 可见性（信息层修饰，按 video_fail_mode；画面档不在这里也不该在这里）
+            fresh = staleness_ms <= int(round(latency_ms))
+            fail_mode = cfg["video_fail_mode"]
+            if fail_mode == "black":
+                observable = staleness_ms == 0
+            elif fail_mode in ("freeze", "lowres", "none"):
+                observable = True  # freeze：旧帧挂账（staleness 已表达退化）；none：仅记录挂账
+            else:  # 理论不可达（configure 已枚举校验）
+                observable = False
+
+            denied: List[str] = []
+            if fail_mode == "lowres":
+                denied.append("video_hi_res")
+            if cfg["gnss_mode"] == "jam":
+                denied.append("position")
+
+            # —— GNSS 位置估计（jam 剥夺；spoof 用注册偏差污染；degrade 加噪声）
+            if cfg["gnss_mode"] == "jam":
+                position_est = None
+            else:
+                noise = rng.normal("gnss_noise", cfg["gnss_noise_m"]) if cfg["gnss_noise_m"] > 0.0 else 0.0
+                if cfg["gnss_mode"] == "spoof":
+                    bias = cfg["gnss_bias_m"]
+                    position_est = (pos[0] + bias[0], pos[1] + bias[1], pos[2] + bias[2] + noise)
+                elif cfg["gnss_mode"] == "degrade":
+                    position_est = (pos[0] + noise, pos[1] + noise, pos[2] + noise)
+                else:
+                    position_est = pos  # nominal：估计=真值
+
+            q_now = LosQuery(tx_entity_id=str(ent.get("video_tx_entity_id", f"{eid}@drone")),
+                             rx_entity_id=self.seat_id, tx_pos_m=pos, rx_pos_m=pos)
+            p_los_now = float(self._los_oracle.query(q_now).p_los)  # 审计字段：本 tick 使用的几何概率
+            records.append(OperatorViewRecord(
+                tick=self._tick, sim_time_ms=now_ms, entity_id=eid,
+                observable=observable, staleness_ms=staleness_ms,
+                confidence=1.0 - (1.0 - p_ok),  # p_ok 即本帧投递置信度（注册参数+表导出）
+                p_los=p_los_now,
+                insertion_db=(0.0 if self._los_state[eid] else float(self._insertion_table.query(horizontal_distance_m(q_now), pos[2]))),
+                nlos_reason=(self._los_oracle.query(q_now).nlos_reason if not self._los_state[eid] else "los_state"),
+                denied_fields=tuple(denied), position_est_m=position_est,
+                ctrl_fresh_ms=ctrl_fresh_ms,
+            ))
+        return records, events

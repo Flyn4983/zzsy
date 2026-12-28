@@ -1,0 +1,208 @@
+"""三类日志记录字段常量与校验（**唯一定义处**）。
+
+契约来源:
+- SPEC §0/§4 — telemetry/schema.py 是记录字段的唯一定义处; 三类日志严格分离。
+- ARCH §15.1 — 统一字段前缀: run_id · tick · sim_time_s · wall_ns · clock_src ·
+  clock_dev_ms · module · module_version · seq · seat_id · entity_id · kind · payload。
+- ARCH §13.7 — sim_time 与 wall_ns 双时基 + clock_dev_ms 三者必写（量化偏差随结论走）。
+- ARCH §18.2 — 席位超时/掉线/崩溃必须产出的机检事件名。
+- ARCH §18.5 — 存储预算以"单条记录字节数"为输入, 故记录键序固定以便实测稳定。
+
+纪律: 只用标准库; 不做判定（判定只在 S3, ARCH §15.2-5）。
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Mapping
+
+# ---------------------------------------------------------------------------
+# 流名与文件名（SPEC §4 表: trace / events / diag 三流, 不得互写）
+# ---------------------------------------------------------------------------
+STREAM_TRACE = "trace"          # ① 判据相关状态, 丢一条 = 整 run 作废
+STREAM_EVENTS = "events"        # ② 判据输入事件, 丢一条 = 整 run 作废
+STREAM_DIAG = "diag"            # ③ 诊断, 可容忍丢失
+
+TRACE_FILE = "trace.jsonl"      # backend="parquet" 时替换为 TRACE_FILE_PARQUET (SPEC §1)
+TRACE_FILE_PARQUET = "trace.parquet"
+EVENTS_FILE = "events.jsonl"
+RUN_LOG_FILE = "run.log"
+CHECKSUMS_FILE = "checksums.json"
+README_STUB_FILE = "README.stub"
+INPUT_LAG_FILE = "input_lag.json"
+
+# ---------------------------------------------------------------------------
+# 记录字段（SPEC §4 / ARCH §15.1）
+# ---------------------------------------------------------------------------
+# seq/sim_time/wall_ns/run_id 为"必带"核心字段, 缺任一 => 拒绝写入并抛错（任务点 2）。
+REQUIRED_CORE_FIELDS = ("seq", "sim_time", "wall_ns", "run_id")
+
+# clock_dev_ms: 必带"键", 允许显式 null（拿不到时写 null 并记 diag, 任务点 3;
+# 但**不得恒写 0** —— 由调用方传入或按 wall_ns 与 sim_time 推算）。
+CLOCK_DEV_FIELD = "clock_dev_ms"
+
+# ARCH §15.1 统一字段前缀; 写入时按键序重排, 其余键按字典序附后（可复现字节序）。
+CANONICAL_FIELD_ORDER = (
+    "run_id", "tick", "sim_time", "wall_ns", "clock_src", CLOCK_DEV_FIELD,
+    "module", "module_version", "seq", "event", "seat_id", "entity_id",
+    "kind", "payload",
+)
+
+# diag 级别集（ARCH §15.1 ③: 分级 DEBUG/INFO/WARN/ERROR）
+DIAG_LEVELS = ("DEBUG", "INFO", "WARN", "ERROR")
+
+# 时序契约两值（ARCH §13.4 / §18.1; SPEC §1 input_lag.json 条件产物据此判定）
+TIMING_CONTRACTS = ("TC_ASYNC", "TC_LOCKSTEP")
+
+# TC_LOCKSTEP 占位内容（SPEC §1: 写 {"applicable": false} 占位; 缺占位 = run 不完整,
+# ARCH §15.3 ㊾ A5。比较只看 applicable 键, reason 允许附带说明。）
+INPUT_LAG_PLACEHOLDER = {"applicable": False, "reason": "TC_LOCKSTEP"}
+
+# ---------------------------------------------------------------------------
+# 事件名（SPEC §4: 沿用 ARCH 集合, 不硬编码封闭枚举; 须非空且为合法标识符风格）
+# ARCH §18.2 机检事件 + §18.5 裁剪留痕事件。
+# ---------------------------------------------------------------------------
+ARCH_EVENTS = (
+    "InputTimeout",        # §18.2 席位超 lockstep_timeout_ms
+    "SeatDisconnected",    # §18.2 席位掉线
+    "StationStall",        # §18.2 S2 呈现层卡死
+    "StationCrash",        # §18.2 S2 呈现层崩溃
+    "KernelAbort",         # §18.2 S1 内核崩溃
+    "ViewCulled",          # §18.5 可见实体超限裁剪留痕
+)
+# 另沿用 ARCH §15.1 的中性事件示例: VideoLinkDown / TakeoverAttempted / ReachedPoint。
+
+# 校验规则: 非空; PascalCase（沿用 ARCH 既有名）或 snake_case（自定义名）;
+# 拒绝空格/连字符/非 ASCII/纯下划线等混写。
+# ⚠ SPEC 未定义处: 任务要求"非空 snake_case"但 ARCH 既有名是 PascalCase,
+#   两者冲突 —— 此处同时接受两种风格, 待 SPEC 升版裁决。
+_EVENT_NAME_RE = re.compile(r"^(?:[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*)$")
+
+# run_id 规则（SPEC §1: `{batch_id}__{cell_id}__r{rep:04d}`, 禁止时间戳/UUID）
+_RUN_ID_RE = re.compile(r"^B[A-Z]\d{3}__[0-9a-f]{8}__r\d{4}$")
+
+_GB = 1024 ** 3
+
+
+# ---------------------------------------------------------------------------
+# 异常（SPEC §4 fail-fast, 不静默）
+# ---------------------------------------------------------------------------
+class RunLogError(Exception):
+    """本模块全部异常的基类。"""
+
+
+class RecordValidationError(RunLogError):
+    """记录缺必带字段/字段类型非法/事件名非法 => 拒绝写入（SPEC §4, 任务点 2/4）。"""
+
+
+class SeqError(RunLogError):
+    """seq 不满足"从 0 单调 +1" => 跳号即作废（SPEC §4, ARCH §15.2-3, 任务点 2）。"""
+
+
+class DiskQuotaError(RunLogError):
+    """磁盘配额不足。open() 预检不足 => 拒绝启动; 运行中 => 仅允许 abort_run。
+
+    SPEC §4 / ARCH §18.5。**禁 truncate**: 任何路径都不截断已有文件。
+    """
+
+
+class BackendUnavailableError(RunLogError):
+    """可选后端依赖缺失（如 parquet 缺 pyarrow）=> 明确报错, 不降级不假装（SPEC §4, 任务点 7）。"""
+
+
+class StreamSeparationError(RunLogError):
+    """三流互写（往 trace 流写事件记录等）=> 混用即缺陷（ARCH §15.1, 任务点 1）。"""
+
+
+# ---------------------------------------------------------------------------
+# 校验函数（SPEC §0: schema.py 是校验逻辑的唯一定义处）
+# ---------------------------------------------------------------------------
+def check_event_name(name) -> str:
+    """校验事件名: 非空、PascalCase/snake_case、无非法字符（SPEC §4, ARCH §18.2）。
+
+    不硬编码封闭枚举: ARCH_EVENTS 之外的自定义名同样放行。
+    返回原名; 不合法抛 RecordValidationError。
+    """
+    if not isinstance(name, str) or not name:
+        raise RecordValidationError(f"事件名必须为非空字符串, 实得: {name!r}")
+    if not _EVENT_NAME_RE.match(name):
+        raise RecordValidationError(
+            f"事件名须为 PascalCase 或 snake_case（非空、无空格/连字符/非 ASCII）, 实得: {name!r}"
+        )
+    return name
+
+
+def check_run_id(run_id) -> str:
+    """校验 run_id 符合 SPEC §1 规则 `B<组><序号>__<哈希8位>__r<rep:04d>`（禁时间戳/UUID）。"""
+    if not isinstance(run_id, str) or not _RUN_ID_RE.match(run_id):
+        raise RecordValidationError(
+            f"run_id 须符合 {{batch_id}}__{{cell_id}}__r{{rep:04d}}（如 BA001__deadbeef__r0000）, "
+            f"实得: {run_id!r}"
+        )
+    return run_id
+
+
+def check_record(record) -> dict:
+    """把入参记录规整为 dict 并做浅校验（SPEC §4 fail-fast）。"""
+    if not isinstance(record, Mapping):
+        raise RecordValidationError(
+            f"记录须为 Mapping（dict 鸭子类型, 不依赖 testbed.x）, 实得类型: {type(record).__name__}"
+        )
+    return dict(record)
+
+
+def _is_finite_number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def check_core_fields(record: Mapping, expect_run_id: str, expect_seq: int) -> None:
+    """校验必带核心字段 `seq sim_time wall_ns run_id`（SPEC §4, 任务点 2）。
+
+    - sim_time: 数值且有限（单位: 秒, 对应 ARCH §15.1 的 sim_time_s）;
+    - wall_ns: 整数且有限;
+    - run_id: 与写入器一致（防跨 run 混写）;
+    - seq: 与流内期望一致（写入即校验, 不是事后）。
+    缺任一/类型不符/值不符 => 抛 RecordValidationError 或 SeqError, 拒绝写入。
+    """
+    missing = [f for f in ("sim_time", "wall_ns") if f not in record]
+    if missing:
+        raise RecordValidationError(
+            f"trace/event 记录缺必带字段 {missing}（SPEC §4: 缺任一 => 拒绝写入）"
+        )
+    if not _is_finite_number(record["sim_time"]):
+        raise RecordValidationError(
+            f"sim_time 须为有限数值（秒）, 实得: {record['sim_time']!r}"
+        )
+    if isinstance(record["wall_ns"], bool) or not isinstance(record["wall_ns"], int):
+        raise RecordValidationError(
+            f"wall_ns 须为整数（纳秒）, 实得: {record['wall_ns']!r} ({type(record['wall_ns']).__name__})"
+        )
+    rid = record.get("run_id")
+    if rid is None:
+        raise RecordValidationError(
+            f"记录缺必带字段 run_id（SPEC §4: 缺任一 => 拒绝写入）; 期望 {expect_run_id!r}"
+        )
+    if rid != expect_run_id:
+        raise RecordValidationError(
+            f"记录 run_id={rid!r} 与写入器 {expect_run_id!r} 不一致（防跨 run 混写）"
+        )
+    if "seq" in record and record["seq"] is not None and record["seq"] != expect_seq:
+        raise SeqError(
+            f"seq 跳号: 流内期望 {expect_seq}, 实得 {record['seq']!r}"
+            f"（ARCH §15.2-3: 跳号即判该 run 作废, 写入时即校验）"
+        )
+
+
+def canonicalize(record: Mapping) -> dict:
+    """按 ARCH §15.1 统一前缀键序重排（同输入 => 同字节, 供 §18.5 字节估算与表现无关性对比）。
+
+    CANONICAL_FIELD_ORDER 之外的键按字典序附在尾部。
+    """
+    ordered: dict = {}
+    for key in CANONICAL_FIELD_ORDER:
+        if key in record:
+            ordered[key] = record[key]
+    for key in sorted(k for k in record if k not in CANONICAL_FIELD_ORDER):
+        ordered[key] = record[key]
+    return ordered
