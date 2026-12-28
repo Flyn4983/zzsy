@@ -102,5 +102,11 @@ print(f"7) S0 DoE 编译: {r.batch_id} 格数={r.n_cells} 试次数={r.n_runs} "
 print(f"   plan_hash={r.plan_hash} doe_hash={r.doe_hash}")
 EOF
 
+# ⑧ 事件名契约机检（SPEC §7.13；真源 = ARCH §18.6）
+# 为什么值得进 CI: telemetry 的校验器只校形状不校名单, 两模块各造一个同义名不会报错,
+# 只在事后统计里表现为"同类事件被切成两类"。这个闸把该类漂移从"事后发现"挪到"退出码非 0"。
+# 三态退出码: 0 一致 / 1 发现漂移 / 2 读不到真源（2 与 0 必须可区分, 否则是假绿）。
+python3 tools/check_event_names.py
+
 echo "== 自检完成 (FAIL=${FAIL}) =="
 exit "$FAIL"
