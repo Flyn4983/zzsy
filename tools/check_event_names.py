@@ -123,19 +123,77 @@ def load_code_events(schema_path: Path = SCHEMA):
     die("schema.py 未找到 ARCH_EVENTS 赋值")
 
 
-def _emits_in_file(py: Path):
-    """从一个 .py 里取所有事件发射点 (lineno, name)。只认 AST 里的调用。"""
-    tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
+def _callee_name(func: ast.expr):
+    """取被调对象的末级标识符（`a.b.C(...)` → "C"）。"""
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    if isinstance(func, ast.Name):
+        return func.id
+    return None
+
+
+def _first_str(node: ast.Call):
+    """取事件名实参：位置首参，或关键字 `name=`（席位层用 dataclass, 名字可能走关键字）。"""
+    if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+        return node.args[0].value
+    for kw in node.keywords:
+        if kw.arg == "name" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+            return kw.value.value
+    return None
+
+
+# 发射的两种写法都必须认（本轮实测教训）:
+#   (1) `w.event("Name", record)`            —— telemetry/runlog 的写入 API
+#   (2) `SeatEvent("Name", sim_time_us, ...)` —— 席位层**自己造 dataclass 再交给宿主写**
+# 只认 (1) 会让 m3_station 的 6 个事件全部漏检: 闸照样绿, 但它根本没在看这些代码。
+EMITTING_SUFFIXES = (".event", ".emit")
+
+# "构造式发射点"必须比"名字里带 Event"更严。本轮实测教训：m3 的**输入**替身类型
+# `ScriptedEvent(seat_id, generated_tick, arrival_us, ...)`（inputs.py:124）首参是**席位号**，
+# 于是 17 条测试桩被误判成"发射了非法事件名 S-001"。天天误报的闸门等于没有闸门。
+# 判据改为**结构**：把 `XEvent(...)` 当发射点的前提是"它确实有一个 `name` 字段做首参"。
+# 解析不到定义时**保守地当作发射点**（新模块不许靠"类定义在别处"绕过本闸）。
+
+
+def _first_annot_field(cls):
+    for st in cls.body:
+        if isinstance(st, ast.AnnAssign) and isinstance(st.target, ast.Name):
+            return st.target.id
+    return None
+
+
+def build_record_index(trees):
+    """类名 -> 该类第一个带注解字段名（跨全部被扫文件；同名不同形状记 None=不可判定）。"""
+    idx = {}
+    for tree in trees:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ClassDef):
+                f = _first_annot_field(node)
+                if node.name in idx and idx[node.name] != f:
+                    idx[node.name] = None
+                else:
+                    idx[node.name] = f
+    return idx
+
+
+def _emits_in_file(tree, record_index):
+    """从一个已解析的 AST 里取所有事件发射点 (lineno, name)。只认 AST 里的调用。"""
     out = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
-        f = node.func
-        if not (isinstance(f, ast.Attribute) and f.attr == "event") or not node.args:
+        fname = _callee_name(node.func)
+        if fname is None:
             continue
-        first = node.args[0]
-        if isinstance(first, ast.Constant) and isinstance(first.value, str):
-            out.append((node.lineno, first.value))
+        is_writer = isinstance(node.func, ast.Attribute) and node.func.attr in ("event", "emit")
+        is_ctor = fname.endswith("Event") and not fname.endswith("Events")
+        if is_ctor and record_index.get(fname, None) not in (None, "name"):
+            continue  # 首参不是 name 的 *Event 类型 ⇒ 输入/记录桩，不是发射点
+        if not (is_writer or is_ctor):
+            continue
+        name = _first_str(node)
+        if name is not None:
+            out.append((node.lineno, name))
     return out
 
 
@@ -146,7 +204,7 @@ def scan_emits(scan_dirs: tuple = SCAN_DIRS, root: Path = ROOT):
     写的 `tests/xxx.py` 不会因为扫描根不同而失效(曾经的真实 bug: 相对 base 算出
     `test_telemetry_runlog.py`, 豁免判定随即落空)。
     """
-    hits, scanned = [], set()
+    trees, scanned = [], set()
     for d in scan_dirs:
         base = Path(d)
         if not base.is_absolute():
@@ -161,8 +219,12 @@ def scan_emits(scan_dirs: tuple = SCAN_DIRS, root: Path = ROOT):
             except ValueError:
                 rel = str(py.relative_to(base))
             scanned.add(rel)
-            for lineno, name in _emits_in_file(py):
-                hits.append((rel, lineno, name))
+            trees.append((rel, ast.parse(py.read_text(encoding="utf-8"), filename=str(py))))
+    # 先建全量"记录类型索引"再取发射点：*Event 的首参语义可能在**另一个文件**里定义
+    # （ScriptedEvent 定义在 testbed/、使用在 tests/，只在本文件内找定义会退回保守分支而误报）
+    index = build_record_index([t for _, t in trees])
+    hits = [(rel, lineno, name) for rel, tree in trees
+            for lineno, name in _emits_in_file(tree, index)]
     return hits, scanned
 
 

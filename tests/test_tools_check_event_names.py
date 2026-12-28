@@ -202,3 +202,98 @@ def test_missing_truth_source_is_error_not_pass(argv, expect_rc):
     out = subprocess.run([sys.executable, str(CHECKER)] + argv, capture_output=True, text=True,
                          cwd=str(ROOT))
     assert out.returncode == expect_rc
+
+
+# --------------------------------------------------------------------------- #
+# [G] 构造式发射点的**结构**判据（m3 收口时撞出来的假绿/假红双向教训）
+#     第一轮只认 `w.event("X")` ⇒ m3 用 `SeatEvent("Name", ...)` 造的 6 个事件全漏检
+#     （闸照样绿，但它根本没在看这些代码）；第二轮改成"任何 *Event(...) 都算"⇒
+#     m3 的输入替身 `ScriptedEvent(seat_id, ...)` 首参是席位号，17 条测试桩被判成
+#     "发射非法事件名 S-001"。两头都错过，所以现在钉**双向**。
+# --------------------------------------------------------------------------- #
+
+INPUT_TYPE_STUB = '''
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class ScriptedEvent:
+    seat_id: str
+    generated_tick: int
+    arrival_us: int
+
+
+def timeline():
+    return [ScriptedEvent("S-001", 0, 70000), ScriptedEvent("S-002", 3, 90000)]
+'''
+
+RECORD_TYPE_STUB = '''
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class SeatEvent:
+    name: str
+    sim_time_us: int
+    seat_id: str
+
+
+def run():
+    return [SeatEvent("BogusNotInTable", 1000, "S-001")]
+'''
+
+UNRESOLVED_STUB = '''
+from elsewhere import PacketEvent
+
+
+def run():
+    return [PacketEvent("another_fake_name", 1)]
+'''
+
+
+def _write(tmp_path, mods, name, body):
+    (mods / name).write_text(body, encoding="utf-8")
+
+
+def test_ctor_input_type_is_not_an_emission(tmp_path, monkeypatch, capsys):
+    """[G1] 首参不是 `name` 的 *Event 类型 = 输入/记录桩 ⇒ 不判（否则天天误报）。"""
+    mod = _load_checker()
+    arch, schema, scan = _mk_tree(tmp_path, table_rows=TABLE_OK, outside_mentions=MENTIONS,
+                                  arch_events=EVENTS_OK, emit_lines=[])
+    _write(tmp_path, scan, "inputs.py", INPUT_TYPE_STUB)
+    assert _rc(monkeypatch, mod, arch, schema, scan) == 0, capsys.readouterr().out
+
+
+def test_ctor_record_type_flagged(tmp_path, monkeypatch, capsys):
+    """[G2] 首参是 `name` 的 *Event 构造 ⇒ 必须当发射点并校验（假绿的反面）。"""
+    mod = _load_checker()
+    arch, schema, scan = _mk_tree(tmp_path, table_rows=TABLE_OK, outside_mentions=MENTIONS,
+                                  arch_events=EVENTS_OK, emit_lines=[])
+    _write(tmp_path, scan, "station.py", RECORD_TYPE_STUB)
+    assert _rc(monkeypatch, mod, arch, schema, scan) == 1
+    out = capsys.readouterr().out
+    assert "BogusNotInTable" in out or "bogus_not_in_table" in out.lower()
+
+
+def test_ctor_unresolvable_type_is_conservative(tmp_path, monkeypatch, capsys):
+    """[G3] 类定义在扫描集外 ⇒ 保守当发射点（不许靠"类在别处"绕过本闸）。"""
+    mod = _load_checker()
+    arch, schema, scan = _mk_tree(tmp_path, table_rows=TABLE_OK, outside_mentions=MENTIONS,
+                                  arch_events=EVENTS_OK, emit_lines=[])
+    _write(tmp_path, scan, "wire.py", UNRESOLVED_STUB)
+    assert _rc(monkeypatch, mod, arch, schema, scan) == 1
+    assert "another_fake_name" in capsys.readouterr().out
+
+
+def test_record_index_spans_files(tmp_path):
+    """索引必须跨文件建：定义在 A、使用在 B 时若只看 B 会退回保守分支而误报。"""
+    import ast
+
+    mod = _load_checker()
+    a = ast.parse(INPUT_TYPE_STUB)
+    b = ast.parse(RECORD_TYPE_STUB)
+    idx = mod.build_record_index([a, b])
+    assert idx["ScriptedEvent"] == "seat_id" and idx["SeatEvent"] == "name"
+    # 首参非 name ⇒ 该构造点一条都不该算发射点
+    assert mod._emits_in_file(a, idx) == []
+    assert [n for _, n in mod._emits_in_file(b, idx)] == ["BogusNotInTable"]

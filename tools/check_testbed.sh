@@ -108,5 +108,13 @@ EOF
 # 三态退出码: 0 一致 / 1 发现漂移 / 2 读不到真源（2 与 0 必须可区分, 否则是假绿）。
 python3 tools/check_event_names.py
 
+# ⑨ 申报口径机检（SPEC §7.14）: 位级绝对句 / 蓝方无漏洞 / Gauge R&R 谱系误挂 / 窄式台账防腐
+# 作用域是**申报面文本**（*TITLES* *PACKAGE* *TOPICS* *USE_CASES* *SCENARIO_PACKS* *CHANNELS* 与 submission/），
+# 研究笔记里的同类句只作信息量——它们必须能引用禁令、记录已撤回的错误, 那正是防复发的载体。
+python3 tools/check_claim_wording.py
+
+# ⑩ 注册表↔实现清单对拍（SPEC §7.3 的"静默空旋钮"通道；见 tests/test_registry_impl_parity.py）
+python3 -m pytest tests/test_registry_impl_parity.py -o addopts="" -p no:cacheprovider -q
+
 echo "== 自检完成 (FAIL=${FAIL}) =="
 exit "$FAIL"
