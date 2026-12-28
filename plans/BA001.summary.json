@@ -1,0 +1,73 @@
+{
+  "batch_id": "BA001",
+  "batch_class": "main",
+  "timing_contract": "TC_ASYNC",
+  "strength_level": 2,
+  "strength_g_生效值": "G2",
+  "pins": {
+    "m3_station.n_seats": 8
+  },
+  "measurement_set": [
+    "sys.meas.display_hz_min",
+    "sys.meas.optical_trigger",
+    "sys.meas.sync_check_daily"
+  ],
+  "doe_hash": "ca4c0b1957b108edf57598fba822f349c07c7f379cd9a17f857ed3a6203f5197",
+  "plan_hash": "64f37f78ef8b431b15b2f50983ae1e9e5c70b3156616922bf3b9cf2d97fad27c",
+  "registry_version": "0.4.0",
+  "格数": 3,
+  "试次数": 90,
+  "钉住参数数": 58,
+  "其中 pins 覆盖数": 1,
+  "reps_per_cell": 30,
+  "scenario_sample_seed": 77001,
+  "rep_variance_source": "rng_streams_and_scenario",
+  "factors": [
+    {
+      "param": "m1_channel.video_loss_rate",
+      "levels": [
+        0.0,
+        0.2,
+        0.4
+      ],
+      "enters_manifest": true,
+      "non_conclusive": false
+    },
+    {
+      "param": "m2_blue.strength_g",
+      "levels": [
+        "G2"
+      ],
+      "enters_manifest": true,
+      "non_conclusive": false
+    }
+  ],
+  "non_conclusive_factor": [],
+  "预计字节": 1544400000,
+  "budget": {
+    "disk_quota_gb": 400,
+    "entity_count": 20,
+    "trace_sample_hz": 10,
+    "run_duration_s": 300.0,
+    "reps_floor_main": null,
+    "reps_cap_probe": null,
+    "trace_bytes_per_record": 286
+  },
+  "budget_unknown_dims": [],
+  "字节估算口径": "records/run = trace_sample_hz × run_duration_s × entity_count；总量 = records × trace_bytes_per_record × 试次数（entity_count 乘算依据：trace 记录为逐实体记录，见 telemetry/runlog 实测样本含 entity_id/seat_id）。两句必须一起说（§8.6⑥）：① 286 B/条是 telemetry 封套记录的实测值，信息层记录（m1 单条）与之不同量级；② T1 期须用真 run 的 checksums.json 替换本估算——本数字不得当成已证结论（与 ARCH §18.5 同一口径）。",
+  "钉住口径": "全部非 assessment_only 注册表参数 − 因子 = 钉住（判据/真值不入被测侧 plan，A3 隔离）；覆盖次序：注册表 default → pins（R-DOE-10）→ batch 级声明字段。pins 计入 cell_id 与 pinned_by_doe",
+  "代理闸": {
+    "reps_floor_main": {
+      "值": 30,
+      "来源": "(自) S0 默认常量"
+    },
+    "reps_cap_probe": {
+      "值": 10,
+      "来源": "(自) S0 默认常量"
+    },
+    "备注": "§8.6⑤：二者均为 S0 显式代理闸，不是统计结论；(自)=自设。规则文件落地后改读 intended_delta_ms+power_target 真算（§7.11）。禁止把代理闸写成方法论结论。"
+  },
+  "拒项列表": [],
+  "拒项数": 0,
+  "plan_lines": 90
+}

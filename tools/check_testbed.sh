@@ -82,5 +82,25 @@ print(f"6) spec_version={__import__('testbed.x.registry', fromlist=['SPEC_VERSIO
       "(须与 tools/effect_resolver.py 及 manifest 内三处一致)")
 EOF
 
+# ⑦ S0 DoE 编译自检（SPEC §8.5）: 格数/试次数/钉住参数数/预计字节/拒项数
+python3 - <<'EOF'
+import sys
+from testbed.s0.doe import compile_doe
+from testbed.s0.errors import DoeError
+from testbed.x.registry import Registry
+
+DOE = "docs/research/doe/BA001.doe.yaml"
+reg = Registry.load("docs/research/params/module_registry_v0.yaml", side="source")
+try:
+    r = compile_doe(DOE, registry=reg)  # 不写盘: 自检不得改动 plans/ 交付产物
+except DoeError as e:
+    print(f"7) S0 DoE 编译: 拒绝 {e}")
+    sys.exit(1)
+est = "unknown" if r.estimated_bytes is None else r.estimated_bytes
+print(f"7) S0 DoE 编译: {r.batch_id} 格数={r.n_cells} 试次数={r.n_runs} "
+      f"钉住参数数={r.pinned_param_count} 预计字节={est} 拒项数={r.rejected_count}")
+print(f"   plan_hash={r.plan_hash} doe_hash={r.doe_hash}")
+EOF
+
 echo "== 自检完成 (FAIL=${FAIL}) =="
 exit "$FAIL"

@@ -28,9 +28,9 @@ modules:
     hot_reload: false
     id: dt_s
     kind: temporal
-    note: '㉔ R-TIME-02: 须等于 1/tick_rate_hz, 二者不一致 ⇒ AssemblyError(不静默取任一); 0.004166666667=1/240'
+    note: '㉔ R-TIME-02: 须等于 1/tick_rate_hz, 二者不一致 ⇒ AssemblyError(不静默取任一); 精确性由 R-TIME-02 保证, 不靠值域末位。㉖ 修值域末位陷阱: 原下界写字面 0.004166666667 是【向上】截断, 严格大于 1/240=0.004166666666666667, 后果是 tick 提到 240 Hz 档时连精确配对值都进不了值域(只有同样截断的字面能过); 现取 0.004166 留余量。default 0.008333333333 同为 1/120 的截断字面, 由 R-TIME-02 相对容差 1e-6 放行, 不改以免旧档哈希漂移'
     range:
-    - 0.004166666667
+    - 0.004166
     - 0.2
     sensitivity: high
     source: (derived)

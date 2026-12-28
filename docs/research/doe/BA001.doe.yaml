@@ -1,0 +1,32 @@
+# BA001.doe.yaml —— B 组难度标定批（§8.1 口径 + §8.6 ㉖ 收口裁决的合法样例）
+# 口径：8 席（走 pins，§8.6④）/ 单强度档 strength_level=2（§8.6③）/ TC_ASYNC /
+#       reps_per_cell=30 / measurement_set 全限定参数 id（§8.6⑦）。
+# 纪律：本文件是"正例钉子"——任何让它编译失败的改动都要先改 §8 再改这里。
+doe_version: "1"
+batch_id: BA001              # B<组别字母><序号>（§1）
+batch_class: main            # 枚举以注册表为准 [main, probe, mutation]（§8.6②；体检/预试归 probe）
+timing_contract: TC_ASYNC    # 逐 batch 声明；TC_LOCKSTEP 只许 N≤4（8 席 ⇒ 只能 ASYNC）
+strength_level: 2            # ㉔/㉖③: 一档=一batch；须与 m2_blue.strength_g 生效值 G2 一致（R-DOE-05）
+reps_per_cell: 30            # 格数 × 30 = 试次数；与 scenario_sample_seed 分开（§20.6）
+scenario_sample_seed: 77001  # 场景实例抽样种子（管"哪些场景"，不管随机流分叉）
+rep_variance_source: rng_streams_and_scenario
+measurement_set:             # 本批真的有的测量件，一律全限定参数 id（§8.6⑦；R-DOE-06 对账基础）
+  - sys.meas.display_hz_min
+  - sys.meas.optical_trigger
+  - sys.meas.sync_check_daily
+pins:                        # 批次常量通道（§8.6④：非默认批条件不再借单水平因子表达）
+  m3_station.n_seats: 8      # 8 席；计入 cell_id 与 pinned_by_doe；不得与 factors 重叠
+factors:                     # 因子表（全因子笛卡尔积 ⇒ 格数 = 3×1 = 3）
+  - {param: m1_channel.video_loss_rate, levels: [0.0, 0.2, 0.4]}  # 标定主梯度
+  - {param: m2_blue.strength_g,         levels: [G2]}             # 单强度档：恰一水平且 = G{strength_level}
+# batch 级字段 timing_contract / reps_per_cell / scenario_sample_seed /
+# rep_variance_source / batch_class 由编译器写进对应注册表参数的钉住值
+# （pinned_by_doe 呈现最终生效值；不得列为因子，也不得进 pins，防双写打架）。
+budget:                      # 对账用（缺项 ⇒ 该维度不校，summary 标 unknown）
+  disk_quota_gb: 400
+  entity_count: 20
+  trace_sample_hz: 10
+  run_duration_s: 300
+  # trace_bytes_per_record 缺省 ⇒ 取实测默认 286（§8.6⑥：telemetry 封套记录实测值；
+  # 信息层记录不同量级，T1 期用真 run checksums.json 替换——见 summary 两句口径）。
+  # 预计字节 = 10×300×20×286 B/试次 × 90 试次 = 1,544,400,000 B
