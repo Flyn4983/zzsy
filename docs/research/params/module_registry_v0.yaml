@@ -2,9 +2,15 @@
 # 用法: S0(前处理/DoE 编译)读它做 fail-fast 校验与因子矩阵生成; S3 按 enters_manifest 过滤参与结论的参数。
 # 纪律: ①fail-fast(越界拒绝启动, 不静默 clamp) ②只有 enters_manifest:true 的参数可进结论
 #       ③source 三标签 [锚]/(自)/(待核) 必须可一键导出清单 ④物理量 unit 必填
-# 状态: v0 草案, 与 docs/research/TESTBED_SW_HW_ARCH.md §14.4 同步; T1 期迁入 Config/ 并接 CI。
+# 状态: v0.2 草案, 与 docs/research/TESTBED_SW_HW_ARCH.md §14.4 同步; T1 期迁入 Config/ 并接 CI。
+# ㊲ 待办(自审): 按 A3 把本文件物理拆为 public / assessment 两份, 后者仅 S3 的 OS 用户可读。
 schema_version: 0
 registry_date: "2026-12-28"
+registry_version: "0.2.0"
+changelog:                        # ㊲ 自审 D2: 旧 run 必须能被新 registry 解释
+  - {version: "0.1.0", date: "2026-12-28", change: "初版 8 模块 41 参数", supersedes: null}
+  - {version: "0.2.0", date: "2026-12-28", change: "补 C 组三参数(sequence_id/task_profile/protocol_version)、A 组 reps_per_cell/batch_class、disk_quota_gb、min_tick_rate_human_factors_hz、host_topology; replay_mode 增 statistical", supersedes: "0.1.0"}
+# 迁移纪律: manifest 必带 registry_version; 读到高于自身的版本 ⇒ S0 拒绝启动并提示升级(不猜测语义)
 
 kinds:                       # 参数八类(种类定死)
   structural:   "结构/拓扑; 变更=新 run"
@@ -25,6 +31,8 @@ modules:
       - {id: dt_s,          kind: temporal,  type: float, unit: s,    default: 0.1, range: [0.0167, 0.2], source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: high}
       - {id: ts_source,     kind: structural, type: enum, unit: "",   default: internal, values: [internal, ptp, pps], source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: high}
       - {id: sync_tol_ms,   kind: boundary,  type: float, unit: ms,   default: 1.0, range: [0.1, 5.0], source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: high}
+      - {id: min_tick_rate_human_factors_hz, kind: boundary, type: int, unit: Hz, default: 60, range: [60, 240], source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: high, note: "㊲ A6: 人在环 run 强制下限(10Hz 会把接管时延量化到±100ms, 远大于时统精度); 量化底噪 u=1/(sqrt(12)f) 计入 Gauge R&R"}
+      - {id: host_topology, kind: structural, type: enum, unit: "", default: same_host, values: [same_host, cross_host], source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: high, note: "㊲ D6: 本期只承诺 same_host(内核与 S2 同机); cross_host 为预留, 启用须三戳齐送 S3 并重做时统标定"}
       - {id: checksum_every_ticks, kind: resource, type: int, unit: "", default: 100, range: [10, 1000], source: "(自)", enters_manifest: false}
 
   - id: sys.seed
@@ -33,7 +41,7 @@ modules:
     params:
       - {id: master_seed,   kind: stochastic, type: int,   unit: "",   default: 20261228, range: [0, 18446744073709551615], source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: high}
       - {id: stream_map,    kind: structural, type: struct, unit: "",  default: {m1_video: 1, m1_ctrl: 2, m2_blue: 3, sensors: 4}, source: "工程纪律(禁全局RNG)", enters_manifest: true, hot_reload: false, sensitivity: high}
-      - {id: replay_mode,   kind: structural, type: enum,  unit: "",   default: fresh, values: [fresh, replay_bitwise, replay_eventwise], source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: high}
+      - {id: replay_mode,   kind: structural, type: enum,  unit: "",   default: fresh, values: [fresh, replay_bitwise, replay_eventwise, replay_statistical], source: "(自)", enters_manifest: true, hot_reload: false, sensitivity: high, note: "三级口径见 ARCH §13.6; bitwise 只允许与『同机+同版本+同后端+无异步加载』四条件同时出现"}
 
   - id: m1_channel
     version: 0.1.0
@@ -73,6 +81,9 @@ modules:
       - {id: takeover_trigger, kind: structural, type: enum, unit: "", default: button, values: [switch, button, rate_threshold], source: "(自)", enters_manifest: true, sensitivity: high}
       - {id: takeover_threshold, kind: physical, type: float, unit: "deg/s", default: 120.0, range: [10.0, 720.0], source: "(自)", enters_manifest: true, sensitivity: medium, note: "仅 trigger=rate_threshold 时生效; 阈值须写入被试手册"}
       - {id: lockstep_timeout_ms, kind: temporal, type: int, unit: ms, default: 50, range: [10, 500], source: "(自)", enters_manifest: true, sensitivity: medium}
+      - {id: sequence_id,   kind: structural, type: str, unit: "", default: "", source: "(自)", enters_manifest: true, sensitivity: high, note: "㊲ E-C组: 被试内设计的条件顺序(拉丁方编号); 丢了就解释不了学习/疲劳效应, 而人因数据不可重采"}
+      - {id: task_profile,  kind: structural, type: str, unit: "", default: "", source: "(自)", enters_manifest: true, sensitivity: high, note: "㊲ E-C组: 任务剖面名(指向场景+难度档+退化条件的具名组合); 规程版本引用它"}
+      - {id: protocol_version, kind: structural, type: str, unit: "", default: "v0", source: "(自)", enters_manifest: true, sensitivity: high, note: "㊲ E-C组: 被试手册/指导语/接管触发阈值所在规程的版本; 规程改动=新批次, 不得与旧批次合并统计"}
       - {id: timing_contract, kind: structural, type: enum, unit: "", default: TC_LOCKSTEP, values: [TC_LOCKSTEP, TC_ASYNC], source: "(自)", enters_manifest: true, sensitivity: high, note: "TC_ASYNC 不承诺位级重放, 且必须随结论报 input_lag 分布"}
 
   - id: m4_adjudicator
@@ -101,6 +112,9 @@ modules:
       - {id: resume_policy,   kind: resource, type: enum, unit: "", default: per_cell, values: [per_cell, whole_batch], source: "(自)", enters_manifest: false}
       - {id: max_parallel_runs, kind: resource, type: int, unit: "", default: 4, range: [1, 64], source: "(自)", enters_manifest: false}
       - {id: power_target,    kind: adjudication, type: float, unit: "", default: 0.8, range: [0.7, 0.95], source: "(自)", enters_manifest: true, sensitivity: high}
+      - {id: reps_per_cell,   kind: structural, type: int, unit: "", default: 30, range: [1, 1000], source: "(自)", enters_manifest: true, sensitivity: high, note: "㊲ E-A组: 因子格内重复数; A 组『≥2000 局』须能由 场景×强度档×reps 机读还原, 否则规模无法验收"}
+      - {id: batch_class,     kind: structural, type: enum, unit: "", default: main, values: [main, probe, mutation], source: "(自)", enters_manifest: true, sensitivity: high, note: "㊲ 批类别: 主批(进结论)/体检批(exploit 搜索, 须报体检集规模)/变异批(裁判灵敏度标定, 不进结论)"}
+      - {id: disk_quota_gb,   kind: resource, type: float, unit: GB, default: 200, range: [10, 20000], source: "(自)", enters_manifest: false, note: "㊲ A5/D5: S0 启动前预检余量; 不足即拒绝启动, 不等跑到一半 abort_run 烧算力"}
 
 view_policies:                # 可见性裁剪(一举解决带宽+评估隔离+百人扩展)
   - {id: VP_LINE_OF_SIGHT, applies_to: [red_operator, blue_operator], gives: "视锥+遮挡+链路可达内的**估计**(含置信度与滞后)"}

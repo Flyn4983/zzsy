@@ -234,5 +234,14 @@
 | **JSBSim-Team/JSBSim.jl** | `LGPL-2.1`、7★、2026-06-28 `[一手]` | Julia 绑定，与栈无关，登记备查 |
 | **PteroLabsAI/PteroSim-UAV-Simulator** | 仅在 JSBSim `README.md` 的"被谁使用"一节见到，原文：`PteroSim … is an Unreal Engine 5 UAV simulator that runs every vehicle (multirotors, helicopters, VTOLs` `[一手(引文) / 本体待核]` | **撞车预警（高优先）**：UE5 + 多旋翼 + JSBSim 生态的现成仿真器 ⇒ 已把线索转 `L21d`（UE 生态）核许可证、实现程度、**有没有人在环量测与信道退化**（若无，则差异点在"试验属性"而非"平台"，正是我们的立论） |
 
+### F.1 与 `L21a`（同题调研栏）的口径合并——**以此为准，避免两处真相**
+
+| 争点 | 我 §F 初稿 | L21a 取证 | **合并结论（写申报用这句）** |
+|---|---|---|---|
+| **JSBSim 能否飞多旋翼** | "`aircraft/` 61 机型未检索到多旋翼样例" | JSBSim 原生固定翼向；直升机有 `<rotor>` 部件；**四旋翼无官方成品配型**，现役路线是 **PX4 官方 JSBSIM 插件** `make px4_sitl jsbsim_quadrotor_x / jsbsim_hexarotor_x`（docs.px4.io Supported Vehicles 明列 Plane/Quadrotor/Hexarotor）`[一手]`，旋翼气动由 PX4 侧简化模型 + JSBSim 通用部件拼装 | **JSBSim 本身不带多旋翼配型；能飞起来靠 PX4 简化模型，"精度到可飞、不到可标定对抗包线"** ⇒ ㊽ "不替 `QuadSim.h` acro 速率环内核、只作固定翼/靶机 + 三源交叉校验"的裁定**不变且更硬**（我方初稿的"未检索到"表述过弱，已按此收紧） |
+| **LGPL 到底怎么链** | "动态链接或进程隔离" | 引 FSF 官方 FAQ 原文（`gnu.org/licenses/gpl-faq.html#LGPLStaticVsDynamic`）：**静态链入=须随附目标文件(object)供用户重链接（合规成本高，黄）**；动态链接=绿偏黄；**独立子进程 + socket/共享内存=最干净，主程序不被传染（绿）**，且 PX4 官方 JSBSim 插件即此形态 | **JSBSim 一律子进程化**（官方姿势 + 许可最干净 + UE EULA 不打架），**不再考虑任何形式的链接**；此结论同时适用于其它 LGPL 件（`sacred` 等按需复核） |
+| **JSBSim 定性版本** | LGPL-2.1 | `COPYING` 与 FSF 官方 `lgpl-2.1.txt` 逐词一致，模板语含"or (at your option) any later version" ⇒ **LGPL-2.1-or-later**；conda-forge 同标 | 登记为 **LGPL-2.1-or-later**（比"2.1"更准，影响"能否按更新版义务履行"的判断）；PyPI `jsbsim` **1.3.3**（2026-10-16 上传），运行依赖仅 `numpy>=1.20` |
+| **M1 信道/穿透的数据来源（新）** | 未涉及 | **`NVlabs/sionna-rt`（Apache-2.0，Mitsuba3 GPU 射线追踪：城市建筑网格 + 材料穿透 + 天线方向图 → 时延-角度功率谱）**；`ns-3` `ThreeGpp*UMi/UMa` 传播与 LOS/NLOS/O2I 状态机（Table 7.4.1-1 / 7.4.2-1，**但 ns-3 为 GPLv2**）；`nvlabs/sionna` Apache-2.0 | **许可干净者优先用 Sionna-RT 生成"建筑级 NLOS/穿透"参数表**；**ns-3 只离线跑数出表、不链接不嵌入**（GPLv2 传染边界）；`p_los`/`insertion_db` 由**常量**改为"**模型参数 + 由离线表插值**"，这正是自审 B6 要求的改法 |
+
 **取证口径**：`api.github.com/repos/...` 与 `/contents/<path>`（base64 解码后逐字读），2026-12-28 当日；星数/日期均当日值。
 **已知限制**：`raw.githubusercontent.com` 本机连续超时（60 s / 90 s 各一次），故原文一律走 `/contents/` 端点取回，未影响逐字核对。
