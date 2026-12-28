@@ -258,6 +258,30 @@ public/assessment 是否相交、以及"仅改 presentation 参数 ⇒ `trace`/`
 | `m1_channel` 内 `now_ms`/`now_us` 并存 | 记录层用 µs、内部相对量用 ms，正确但读码费劲 | 保留（相对量带单位后缀），在模块 docstring 里写明两套口径的边界 |
 | parquet 回读级 verify | 账本级 | 装 `pyarrow` 后补，并明确"缺依赖不降级" |
 | `input_lag.json` 字段完备性 | 写入器只保证 `applicable`/状态位 | S2 席位层落地时加钉子：须含 `samples`/`p50_ms`/`p95_ms`/`max_ms`/`tick_rate_hz`/`dt_s`/`method`（**本表是本轮新定名**，实现若另取名词须升 `spec_version`） |
+| **⑧（㉖ 新增）** `gauge_rr_max` 与 `kappa_min` 缺 `note` | 两者是判据闸的阈值，但注册表里没有口径与出处；m4 若在实现里各写一句，就会出现"同一个 0.33 有两种解释" | 注册表 **v0.5.0** 同批补 note：`gauge_rr_max` 写死口径 **`u_meas / 判据余量`** 并明写"**不得挂 AIAG %GRR**（其分母＝公差或过程变差，是另一统计量）；guard band 谱系（ISO 14253-1 / JCGM 106 / TUR ≥ 4:1）未逐字核实 ⇒ 出处仍 `(自)`"；`kappa_min` 挂 L&K(1977) p.165 **无编号表** + 原作者自称 "clearly arbitrary" 的免责句 + "0.75 由预试验双人标注实测 κ 反验"。原则：**m4 只消费数值，口径与出处归注册表 note** |
+| **⑨（㉖ 新增）** 事件名此前散在四处 | 并行造模块会各自发明同义名（`SeatDisconnected`/`seat_dropped`），而 `check_event_name()` 是非封闭枚举 ⇒ **不报错**，只在事后统计里表现为"同类事件被切成两类" | 真源收编为 **ARCH §18.6**，机检 `tools/check_event_names.py`（已进 `check_testbed.sh` 第 ⑧ 步）；详见 §7.13 |
+
+### 7.13 ㉖ 事件名真源表与机检（新增接口约束，所有模块适用）
+
+**裁决**：事件名的唯一真源是 **ARCH §18.6**，不再是"散在 §18.2/§18.5/M4 卡/§22 的各处"。
+配套机检 `tools/check_event_names.py`（纯标准库，`--json` 可给 CI）。
+
+**为什么要立这条**：`telemetry.check_event_name()` 是**非封闭枚举**——只校形状、不校名单。
+所以两个模块各写一个同义名（`SeatDisconnected` / `seat_dropped`）**不会报错**，
+只在事后统计时表现为"同一类事件被切成两类"，而这种切法最容易被当噪声放过。
+本闸把这类分裂从"事后发现"挪到"退出码非 0"。
+
+**模块方要守的三条**：
+1. **新增事件名必须先改 §18.6 再写代码**；表里只有名字、没有"唯一发出方 + 载荷必需键"的行不接受。
+2. 新写事件一律 **PascalCase**（§7.7 已裁决）；`snake_case` 只作读入兼容，且**按文件限定豁免**
+   （`SNAKE_EXEMPT` 里每条带 `file`，跨文件复用即违规；台账空转本身也违规——同 `DECLARED_NOT_CONSUMED` 的防腐烂规矩）。
+3. 发射点识别用 **AST**（`obj.event("Name", ...)`），**文档字符串与注释里举的例子不算发射点**。
+
+**检查器自己也被反向对照钉住**（`tests/test_tools_check_event_names.py`，11 例）：编造事件名、
+表与代码登记单向缺失、表外 PascalCase 发射、snake_case 发射、豁免空转、载荷空、
+prose 误报、以及 **rc=2（读不到真源）与 rc=0（无漂移）必须可区分**——
+把"读不到真源"算成"没有漂移"是最危险的一类假绿。这条是被自己的测试当场抓出来的：
+原实现 `die()` 只 `return 2`，调用方继续跑，真源缺失会变成 traceback。
 
 ## 8. S0 前处理／DoE 编译器（v1.1 新增，建造泳道按此实现）
 
@@ -350,29 +374,5 @@ budget:                      # 对账用（缺项 ⇒ 该维度不校，但 summ
 | ⑥ | 字节估算式 §8 未定义 | **定为口径**：`records_per_run = trace_sample_hz × run_duration_s × entity_count`，`bytes ≈ records_per_run × trace_bytes_per_record`（默认 **286 B**，实测）。**须同时声明**：286 B 是 telemetry **封套记录**实测值，信息层记录（m1 单条）与之不同量级，T1 期用真 run 的 `checksums.json` 替换——两句话一起说，与 ARCH §18.5 同一口径 | 防止"1.44 GiB"被当成已证数字 |
 | ⑦ | `R-DOE-06` 恒不触发（真注册表 v0.4.0 **0/66** 参数声明 `requires_measured_by`）+ 元素形式两义（§8.1 样例里 `display_120hz` 既非 id 也非注册表项） | 元素形式**定为全限定参数 id**：`requires_measured_by: [sys.meas.optical_trigger, sys.meas.sync_check_daily]`，`measurement_set` 同形式；被要求项须 `assessment_only` 为 false（判据真值不能当测量件，否则 A3 隔离漏气），越界 ⇒ 拒。挂载由收口方在 **registry v0.5.0** 做（本轮不做：v0.4.0 正被三条泳道读取，版本抬走会让它们的 `SUPPORTED_REGISTRY_VERSIONS` 断言半途翻红）| S0 那条"如实钉缺口"的测试保留（挂上时会红，提醒复核），另加一条"元素形式不合规即拒"的钉子 |
 
-| ⑧ | `gauge_rr_max` 与 `kappa_min` 缺 `note`（㉖ `L26` 核实后新增） | 注册表 **v0.5.0** 同批补：`gauge_rr_max` 的 note 必须写死口径 **`u_meas / 判据余量`** 并明写"**不得挂 AIAG %GRR**（分母＝公差或过程变差，另一统计量）；guard band 谱系（ISO 14253-1 / JCGM 106 / TUR≥4:1）本轮未核 ⇒ 出处仍 `(自)`"；`kappa_min` 的 note 挂 L&K(1977) p.165 **无编号表** + 原作者"clearly arbitrary"免责句 + "0.75 由预试验实测 κ 反验" | **不在实现里各自发明**：m4 只管消费数值，口径与出处归注册表 note（单一真源） |
-| ⑨ | 事件名此前散在四处 ⇒ 并行造模块会各自发明同义名，而校验器放行 | 真源收编为 **ARCH §18.6**，机检 `tools/check_event_names.py`；详见 §7.13 | 模块方只需守"先改表再写代码" |
 
 **一句总则（从①抽出，全仓适用）**：值域末位是浮点陷阱的高发地——**值域不许用来表达"必须精确等于某表达式"**，精确性归等式闸（`R-TIME-02` 那一类），值域只表达"量级合理范围"。写值域字面量时，边界一律往**外**侧留余量。
-
-### 7.13 ㉖ 事件名真源表与机检（新增接口约束，所有模块适用）
-
-**裁决**：事件名的唯一真源是 **ARCH §18.6**，不再是"散在 §18.2/§18.5/M4 卡/§22 的各处"。
-配套机检 `tools/check_event_names.py`（纯标准库，`--json` 可给 CI）。
-
-**为什么要立这条**：`telemetry.check_event_name()` 是**非封闭枚举**——只校形状、不校名单。
-所以两个模块各写一个同义名（`SeatDisconnected` / `seat_dropped`）**不会报错**，
-只在事后统计时表现为"同一类事件被切成两类"，而这种切法最容易被当噪声放过。
-本闸把这类分裂从"事后发现"挪到"退出码非 0"。
-
-**模块方要守的三条**：
-1. **新增事件名必须先改 §18.6 再写代码**；表里只有名字、没有"唯一发出方 + 载荷必需键"的行不接受。
-2. 新写事件一律 **PascalCase**（§7.7 已裁决）；`snake_case` 只作读入兼容，且**按文件限定豁免**
-   （`SNAKE_EXEMPT` 里每条带 `file`，跨文件复用即违规；台账空转本身也违规——同 `DECLARED_NOT_CONSUMED` 的防腐烂规矩）。
-3. 发射点识别用 **AST**（`obj.event("Name", ...)`），**文档字符串与注释里举的例子不算发射点**。
-
-**检查器自己也被反向对照钉住**（`tests/test_tools_check_event_names.py`，11 例）：编造事件名、
-表与代码登记单向缺失、表外 PascalCase 发射、snake_case 发射、豁免空转、载荷空、
-prose 误报、以及 **rc=2（读不到真源）与 rc=0（无漂移）必须可区分**——
-把"读不到真源"算成"没有漂移"是最危险的一类假绿。这条是被自己的测试当场抓出来的：
-原实现 `die()` 只 `return 2`，调用方继续跑，真源缺失会变成 traceback。
