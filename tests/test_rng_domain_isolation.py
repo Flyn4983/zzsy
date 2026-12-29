@@ -287,7 +287,7 @@ def test_backend_declaration_matches_actual_seeding() -> None:
     # 口径范围也钉一下：谁新增了出证声明、或哪个可插拔模块丢了这行，本条都会红
     assert {p.parent.name for p in declaration_files()} == {"m1_channel", "m3_station",
                                                             "m4_adjudicator",
-                                                            "m6_harness"}, (
+                                                            "m6_harness", "m7_ote"}, (
         "testbed.s1 是内核（走装配面、无 ModuleMeta），它的后端串在 KernelRng.backend；"
         "新增可插拔模块必须补 rng_backend 声明，否则出证缺一角")
 

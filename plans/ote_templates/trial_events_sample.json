@@ -1,0 +1,67 @@
+[
+  {
+    "timestamp_us": 1000000,
+    "platform_id": "DRONE_001",
+    "event_kind": "FramePresent",
+    "payload": {
+      "pin_id": "R-TIME-01",
+      "frame_index": 1,
+      "latency_ms": 8.3
+    },
+    "source_trial_id": "OT_20261229_001"
+  },
+  {
+    "timestamp_us": 2000000,
+    "platform_id": "DRONE_001",
+    "event_kind": "OpticalTrigger",
+    "payload": {
+      "pin_id": "R-TIME-02",
+      "trigger_latency_ms": 12.5
+    },
+    "source_trial_id": "OT_20261229_001"
+  },
+  {
+    "timestamp_us": 3000000,
+    "platform_id": "DRONE_001",
+    "event_kind": "BlastDetonation",
+    "payload": {
+      "pin_id": "R-M4-34",
+      "detonation_delay_ms": 45.0,
+      "impact_valid": true
+    },
+    "source_trial_id": "OT_20261229_001"
+  },
+  {
+    "timestamp_us": 4000000,
+    "platform_id": "UGV_001",
+    "event_kind": "TakeoverAttempted",
+    "payload": {
+      "pin_id": "R-TAKE-01",
+      "takeover_latency_ms": 220.0,
+      "success": true
+    },
+    "source_trial_id": "OT_20261229_001"
+  },
+  {
+    "timestamp_us": 5000000,
+    "platform_id": "QUAD_001",
+    "event_kind": "ImpactMetal",
+    "payload": {
+      "pin_id": "R-M4-34",
+      "impact_velocity_ms": 35.0,
+      "armor_penetrated": false
+    },
+    "source_trial_id": "OT_20261229_001"
+  },
+  {
+    "timestamp_us": 6000000,
+    "platform_id": "DRONE_001",
+    "event_kind": "TerminalEnter",
+    "payload": {
+      "pin_id": "R-M4-34",
+      "terminal_range_m": 118.0,
+      "closing_speed_ms": 45.0
+    },
+    "source_trial_id": "OT_20261229_001"
+  }
+]

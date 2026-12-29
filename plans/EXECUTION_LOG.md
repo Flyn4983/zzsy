@@ -16,6 +16,30 @@
 7. 路线规划文档：`plans/UNMANNED_PLATFORM_ROADMAP.md`。
 8. 代码提交：`b38e284 feat(platform): 多平台无人装备抽象层(PAL)与SOP使用过程复刻引擎`。
 
+## 已完成 (Phase 4: 作战试验闭环与标准化)
+- [x] m7_ote 模块：testbed/modules/m7_ote/（8 个文件）
+  * __init__.py：模块导出，MODULE_ID="m7_ote", CONTRACT="ote-evaluator@1"
+  * errors.py：OTEError/OTEImportError/OTEmapError/OTETraceError，固定错误格式 R-OTE-xxx
+  * params.py：12 个参数契约（11 消费 + 1 声明不消费 calibration_confidence），fail-fast 不 clamp
+  * plan.py：TrialEvent/SimEvent/PinSpec/TrialPlan/CalibrationResult/DiffEntry/DiffReport/CalibrationReport
+  * importer.py：CSV/JSON 试验数据导入，必需字段校验（R-OTE-22/23），事件名验证
+  * pin_mapper.py：试验事件 → SPEC §7/§9 钉子映射（直接命中/模块前缀/payload pin_id），unmatched 通道不拒
+  * calibrator.py：pin_based/threshold_based/diff_report 三模式标定，原子写（R-OTE-26）
+  * diff_report.py：仿真-试验差异报告，delta_ms 计算，in_tolerance/out_of_tolerance 标记
+  * module.py：Module 核心（configure→import→map→calibrate→diff_report 四段状态机），fail-fast 门禁
+- [x] 测试：tests/test_m7_ote_*.py（5 个文件，54 条 pytest 全通过）
+  * test_m7_ote_importer.py：JSON/CSV 导入、缺失文件/字段/扩展名拒绝、事件名验证
+  * test_m7_ote_pin_mapper.py：钉子规范加载、直接命中/前缀匹配/payload 匹配、unmatched 通道、容差判定
+  * test_m7_ote_calibrator.py：三模式标定、试次不足/阈值超限失败、原子写 JSON 格式
+  * test_m7_ote_diff_report.py：事件对拍、delta_ms 计算、tolerance 标记、未匹配统计、JSON 格式
+  * test_m7_ote_module.py：meta()、configure/import/map/calibrate/diff_report 状态机、全链路
+- [x] 试验数据模板：plans/ote_templates/（3 个文件）
+  * trial_events_sample.json：6 条试验事件样本
+  * pin_spec_sample.json：5 条 SPEC 钉子规范（R-TIME-01/02, R-M4-34, R-TAKE-01, R-MEAS-01）
+  * sim_events_sample.jsonl：6 条仿真 events 样本（供 diff_report 对拍）
+- [x] 全量回归：765 条测试全部通过（711 原有 + 54 新增），无回归
+- [x] 代码提交并推送至 GitHub 远程 main
+
 ## 已完成 (Phase 3: 高保真多维度补齐与多平台同场景仿真)
 - [x] 场景管理器：FpvSceneManager.h/.cpp，多平台同场景，距离/相对位置/视线计算
 - [x] 环境模块：FpvEnvironment.h/.cpp，天气/昼夜/电磁干扰/温度，影响能见度/链路/电池

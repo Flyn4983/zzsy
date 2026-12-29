@@ -1,0 +1,6 @@
+{"timestamp_us": 1005000, "platform_id": "DRONE_001", "event_kind": "FramePresent", "payload": {"frame_index": 1, "latency_ms": 8.5}}
+{"timestamp_us": 2001000, "platform_id": "DRONE_001", "event_kind": "OpticalTrigger", "payload": {"trigger_latency_ms": 12.8}}
+{"timestamp_us": 3002000, "platform_id": "DRONE_001", "event_kind": "BlastDetonation", "payload": {"detonation_delay_ms": 46.0, "impact_valid": true}}
+{"timestamp_us": 4001500, "platform_id": "UGV_001", "event_kind": "TakeoverAttempted", "payload": {"takeover_latency_ms": 225.0, "success": true}}
+{"timestamp_us": 5000500, "platform_id": "QUAD_001", "event_kind": "ImpactMetal", "payload": {"impact_velocity_ms": 34.5, "armor_penetrated": false}}
+{"timestamp_us": 6000800, "platform_id": "DRONE_001", "event_kind": "TerminalEnter", "payload": {"terminal_range_m": 119.0, "closing_speed_ms": 44.5}}
