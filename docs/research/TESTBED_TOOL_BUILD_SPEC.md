@@ -51,6 +51,14 @@ tests/                # pytest，全部可在"无 GPU/无 UE/无席位/无网"�
 - `source ∈ {"(自)", "(锚)", "(待核)"}`；**`(待核)` 不允许出现在 `enters_manifest: true` 的判据链上** ⇒ 加载即报 `IsolationError`。
 - `assessment_only: true` ⇒ 该参数**只进 `assessment` 注册表**；被测侧加载器读到即 `IsolationError`。
 - 版本闸：`registry_version` 低于加载器支持版本 ⇒ 拒绝；**高于** ⇒ 同样拒绝并提示升级（不猜语义）。
+- **㉛ 新增可选键 `required_no_default`（只认布尔字面量）**：用来表达"必填但**没有**默认值"。
+  唯一合法写法是三件套 `default: null` + `required_no_default: true` + **非空** `note`（写明为什么不许给默认值）；
+  其余组合一律 `R-FLD-05`：只写 `default: null` 不声明（漏写默认值不许伪装成"无默认"）、声明了却给了
+  `default`（口径自相矛盾）、`true/false` 写成 `"true"`/`1`（字符串 `"false"` 会为真）。
+  **故意不放宽 `default` 必填**：编辑器里漏写的 `default:` 会被 YAML 读成 `null`，若那也算"无默认"，
+  R-RANGE-01（默认值必须落在合法域内）就被整个掏空。后果是行为层的，不是一句声明：
+  `Registry.l1_defaults()` 为此类参数**整键缺席**（不是塞 `None`），装配产物里根本没有这个键
+  ⇒ 消费者必须自己注入，没注入就在 `configure()` fail-fast。现仅 `m3_station.render_clock_hz` 用得到（§7.20）。
 - 派生文件：`params/module_registry.public.yaml` 与 `...assessment.yaml` 由 `registry.py --split` 生成，
   两份文件**内容不相交**，且 assessment 侧只留 `assessment_only: true` 项（CI 断言"判据/真值/种子不在 public 文件里"）。
 
@@ -435,7 +443,7 @@ assessment_only 均未变）。改的原因不是审美：它执行的是 `u_mea
 |---|---|---|---|---|
 | `m3_station.seat_disconnect_ms` | `temporal` | 2000 / [500, 10000] | ms | 掉线静默推断阈值。它决定 run 作废，属于"影响重放与稳定性"。`assessment_only: false`（席位层运行时要用），`enters_manifest: true`，`hot_reload: false`。与 m4 `R-M4-21` 的人因 run 作废链是同一件事的两端，note 里互指 |
 | `m3_station.render_clock_hz` | `temporal` | **无 default（必填）** / [30, 360] | Hz | 本 run 的**渲染/呈现**帧率声明，是 `station_stall_ms` 的分母。**必填的含义**：未注入 ⇒ 不许回退，`configure()` 直接拒（见下条）。与 `sys.meas.display_hz_min`（判据闸）**不得互相顶替**：一个是"本 run 实际用了多少"，一个是"申报要求至少多少" |
-| `m3_station.max_visible_entities` | `structural` | 0 / [0, 4096] | — | 可见性裁剪上限（`0` = 不裁剪）。它改变**信息可见集** ⇒ 影响 A1 对称性与隔离 ⇒ 变更必须新 run；>0 时被裁项必须发 `ViewCulled` 留痕。批级唯一默认；**逐席位偏离**只能走既有 L4 `run_overrides`（带 reason），不许在 `BandwidthBudget` 里私配 |
+| `m3_station.max_visible_entities` | `structural` | 0 / [0, 4096] | — | 可见性裁剪上限（`0` = 不裁剪）。它改变**信息可见集** ⇒ 影响 A1 对称性与隔离 ⇒ 变更必须新 run；>0 时被裁项必须发 `ViewCulled` 留痕。批级唯一默认。~~**逐席位偏离**只能走既有 L4 `run_overrides`（带 reason）~~ **【㉛ 更正：这句是我自己写错的，见 §7.20③——`L4_ALLOWED_KINDS = (resource, presentation)`，而该参数必须 `structural` ⇒ 本批不支持逐席位偏离，只能开新 run】**；不许在 `BandwidthBudget` 里私配（私配 ≠ 批级值 ⇒ `R-M3-16` 拒） |
 
 **同时灭掉两处静默回退**（`station.py`）：
 1. `render_clock_hz` 缺失 ⇒ **不再回退设备表**，改 `M3ParamError(R-M3-14)`；错误串写"渲染帧率是停摆阈值分母，
@@ -508,6 +516,68 @@ ARCH §18.5。要点：旧值 286 是**锚点条**（run 第 1 条，`seq`/`tick
 `trace_byte_sizes()`（尺取 36 000 条 = §8 预算算式自身的 run 时长）+ 断言
 `DEFAULT_TRACE_BYTES_PER_RECORD == 实测 max`，把"实测"与"消费方常数"焊死；
 两处 doe 夹具与两处 summary 断言的字面 286 全部改为引用常量（手抄必漂移）。
+
+### 7.20 ㉛ §7.18 落地记录（registry **v0.6.0**）：三条"不进哈希的旋钮"入册 + 一处我写错的口径
+
+**读数**：`registry_version` 0.5.0 → **0.6.0**，参数 **66 → 69**（三条全在 `m3_station` 段，
+`--split` 派生两半同步重生成：public 63 / assessment 6）。基线 **573 → 592 passed**（+19 条，全部是本批新增钉子与其反向对照）；
+`check_event_names.py` rc=0、`check_claim_wording.py` rc=0、`check_testbed.sh` FAIL=0。
+升版当天三处版本钉**同时红**（设计行为，就是要一次性点名）：`test_registry_impl_parity.REGISTRY_VERSION`、
+`test_x_registry`（规模钉子 + strict 档）、`m4_adjudicator/params.REGISTRY_BASELINE`（另有 `m3_station/params.REGISTRY_BASELINE`）。
+
+**代码侧改了什么（全部可反查规则号）**：
+
+| 位置 | 改动 | 规则号 |
+|---|---|---|
+| `x/registry.py` | `required_no_default` 进 `SPEC_FIELDS`/`OPTIONAL_FIELDS`，`R-FLD-05` 三向把守（在 R-RANGE-01 **之前**）；`l1_defaults()` 为此类参数**整键过滤** | `R-FLD-05` |
+| `m3_station/params.py` | 三条参数入 `INT_PARAMS`/`FLOAT_PARAMS`；`MECHANISM_KEYS` 只剩 `param_domains`（`render_clock_hz` 不再是机制量）；`MISSING_HINTS` 把"为什么不许代配"写进错误串；`DEVICE_NOMINAL_HZ` → **`E4_DEVICE_POLL_HZ`** | — |
+| `m3_station/station.py` | 灭两处静默回退（渲染帧率、`dt_s`）；取消 `seat_disconnect_ms` 构造参数与 `DEFAULT_SEAT_DISCONNECT_MS`（唯一真源在注册表）；裁剪上限取批级参数值 | `R-M3-02`/`R-M3-14`/`R-M3-16` |
+| `s0/doe.py` | 计划必须显式钉住所有 `required_no_default` 参数，否则编译不过 | `R-DOE-11` |
+
+**对 §7.18 字面的四条偏离（都记在这里，不改原文，防"默默改口径"）**：
+
+1. **缺失的报错规则号**：§7.18 写的是 `R-M3-14`，落地走 **`R-M3-02`（"缺失必填参数"）+ `MISSING_HINTS` 补语**。
+   理由：`R-M3-14` 已有语义是"读数非法"，一条规则只管一件事；"缺失"与"非法"混在一个号里，
+   以后按规则号统计就分不清是没给值还是给错值。非法读数仍走 `R-M3-14`
+   （钉子：`test_dt_s_illegal_reading_rejected_r_m3_14`）。
+2. **`sys.clock.dt_s` 的缺失口径升级**：§7.18 只说"不再回退 0.1 s"，落地是**整条 fail-fast**——
+   原来的"回退 + 记 diag"有一条**绿测试**在守（`test_dt_fallback_diag`），已删并在原位写明理由：
+   留一个"守住回退"的绿测试等于给下一次把回退加回来的人发通行证。`diag` 通道从此只留给
+   "读了但按语义不生效"这类真信息。
+3. **逐席位裁剪偏离本批不支持**（上面表格那句的更正）：`assembly.L4_ALLOWED_KINDS = ("resource", "presentation")`，
+   而可见性裁剪改变**信息可见集**（A1 对称性 / 评估隔离）⇒ 必须是 `structural` ⇒ 按定义不能走
+   `run_overrides`。所以 `R-M3-16` 的处理是"私配非零且不等 ⇒ 拒"，**不是**"以注入为准"也不是"取较小者"：
+   两种折中都让行为偏离 manifest 里写的那个数，而 manifest 是结论的身份证。真要逐席位不同 ⇒ 开新 run。
+4. **`R-DOE-11` 只管"整键缺席"**：写了但写成 `null` 或越界，`R-DOE-10` 的注册表真域校验先拦
+   （实测 `DoeError[R-DOE-10]`）⇒ 这里再判一次 `is not None` 就是一条进不去的支路，删。
+   新增的 `R-DOE-11` 补的是 S0 侧的洞：钉住循环按 `default` 取值，而无默认参数的 `default` 是 `null`
+   ⇒ 不拦就会把 `null` 写进 plan，**拖到第 1 个 run 的 `configure()` 才炸**；A 组是 2000 局，
+   这种错必须在编译期停。
+
+**§7.18 钉子①–④ 对账**（① parity 台账 m3 清单 17 项逐项相等——由 `test_registry_impl_parity` 的集合比对自动承担；
+② 两处版本常量同步，已红过一次；③④ 见下）：
+
+- ③ 反向对照：`test_render_clock_hz_missing_is_rejected_not_fallback`（不注入必红，且错误串须含
+  `station_stall_ms`/`E4_DEVICE_POLL_HZ`/`轮询` 三个关键词，逼后来人读到"不许代配"）、
+  `test_dt_s_missing_is_rejected_not_fallback`、`test_bandwidth_private_cap_mismatch_rejected`（+ 正例
+  `test_bandwidth_private_cap_matched_or_zero_accepted` 防误伤）。另加一条**行为钉**
+  `test_stall_threshold_uses_declared_frame_rate_not_poll_table`：设备档故意选 `rc_crsf`（轮询 400 Hz）、
+  声明 60 Hz ⇒ 阈值必须是 33.33 ms 而不是 5 ms——这条是那个 8 倍错的正面证据，比只测"报错了"更硬。
+- ④ `test_x_assembly.py::test_formerly_silent_knobs_now_change_params_hash`：
+  `max_visible_entities` 0 vs 32、`seat_disconnect_ms` 500 vs 8000 ⇒ `params_hash` **与 manifest 里的哈希**都必变；
+  配套 `test_required_no_default_param_absent_from_assembled_values` 钉整键缺席那条链。
+- 新增闸的自证（每条都有反向）：`R-FLD-05` 四条反向 + 一条正向；`R-DOE-11` 三条（缺键红、null 归 R-DOE-10、
+  越界归注册表）+ 一条敏感性（钉住值 120→240 ⇒ `plan_hash` 必变，防它变成又一个不进哈希的旋钮）。
+
+**连带抓到的一处陈旧口径**（同 ㉚ 的"凡 A 处实测、B 处硬编码消费必须断言 `B == A`"）：
+`docs/research/doe/BA001.doe.yaml` 注释仍写 `trace_bytes_per_record` 缺省 **286 B**、预计字节
+1,544,400,000 B —— ㉚ 已把实测默认改成 **308 B**，注释与算式忘了跟。已更正为 308 B /
+1,663,200,000 B（数随 `DEFAULT_TRACE_BYTES_PER_RECORD` 走，注释只是给人看的，但人就看注释）。
+
+**仍不在本批**（欠账，下一批）：`m6_harness` 落地（`render_clock_hz` 的**实测值**由它注入，否则这个必填项
+只是把人坑在装配层）；`measurement_waivers`（§7.16）；m2_blue G0–G4；RNG 流域号跨模块机检。
+另记一条待办：`E4_DEVICE_POLL_HZ` 依旧只做文字声明、不参与算式 ⇒ 申报前须以实测标定值替换，
+但不升为注册参数（不参与算式的参数就是空旋钮）。
 
 ## 8. S0 前处理／DoE 编译器（v1.1 新增，建造泳道按此实现）
 

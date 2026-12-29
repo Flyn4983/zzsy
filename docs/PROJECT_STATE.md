@@ -2076,3 +2076,92 @@ S0 的 `DEFAULT_TRACE_BYTES_PER_RECORD = 286` 喂的是 `R-DOE-07` **磁盘配�
    才能抬 `intended_delta`；在那之前 ms 类粒度主张一律不进申报正文。
 4. `measurement_waivers`（SPEC §7.16 v1.1 设计）、m2_blue G0–G4、RNG 流域号跨模块机检未做。
 5. **0 个远端**（现 196 个提交（`git rev-list --count HEAD` 实测）只在一台机器；bundle 已给且还原验证过）与 **R10 披露口径**待用户拍。
+
+---
+
+# 2026-12-29 · ㉛ 三个"不进哈希的行为旋钮"入册（registry v0.6.0）+ 我自己写错的一句口径
+
+## 一、读数
+
+- `registry_version` 0.5.0 → **0.6.0**，参数 **66 → 69**（三条全在 `m3_station` 段）；
+  `--split` 派生两半同步重生成：public 63 / assessment 6。
+- 基线 **573 → 592 passed**（+19 条，全部是本批新增钉子及其反向对照）；
+  `check_event_names.py` rc=0、`check_claim_wording.py` rc=0、`check_testbed.sh` FAIL=0。
+- 本批拆两个提交：实现提交 **`8690d76`**（代码+数据+测试）与本条文档提交；每个都单独验绿
+  （前者验绿时把未提交的文档改动 `git stash push` 挪开再跑全量）。
+  `8690d76` 落库后全仓 **198** 个提交（`git rev-list --count HEAD` 实测，全未 push、**0 远端**）。
+
+## 二、最重要的一条：**"必填但没有默认值"要么三件套说清，要么根本不成立**
+
+`default` 是注册表必填字段（`ALWAYS_REQUIRED_FIELDS`）。最省事的"修法"是把它从必填里摘掉，
+我没有那么做，理由是那正好掏空另一条闸：**编辑器里漏写的一行 `default:` 会被 YAML 读成 `null`**，
+如果"缺 default"也算"无默认"，那 R-RANGE-01（默认值必须落在合法域内）对所有漏写的人自动失效——
+一条保护闸被用来给缺陷开门。所以只认显式三件套，由 **`R-FLD-05`** 三向把守：
+
+- `default: null` 而不声明 `required_no_default` ⇒ 红（漏写默认值不许伪装成"无默认"）；
+- 声明了却给了 `default` ⇒ 红（口径自相矛盾）；
+- `required_no_default` 写成 `"true"` / `1` / `""` ⇒ 红（字符串 `"false"` 会为真）；
+- 声明了但 `note` 空 ⇒ 红（不写理由，下一个读表的人会顺手补一个好看的数）。
+
+**关键是后果落在行为上，不是一句声明**：`Registry.l1_defaults()` 为此类参数**整键缺席**。
+中途我先写的是"塞 `None`"，被自己抓回来了——装配层有 `_drop_none()`，`None` 会被悄悄丢掉，
+于是"必填"降级成"看不见"，链条在这里断掉。现在的链是：注册表标 `required_no_default` →
+`l1_defaults()` 跳过 → `assemble()` 的 values 里没这个键 → m3 `configure()` 撞 `R-M3-02` 拒。
+`test_x_assembly.py::test_required_no_default_param_absent_from_assembled_values` 钉的就是这条链。
+
+**并且失败要早**：S0 的钉住循环按 `default` 取值，无默认参数的 `default` 是 `null` ⇒ 不拦就把
+`null` 写进 plan，**拖到第 1 个 run 的 `configure()` 才炸**。A 组是 2000 局，这种错必须停在编译期，
+所以新增 **`R-DOE-11`**（计划必须显式钉住所有 `required_no_default` 参数）。
+它的反向之一顺手钉了顺序与责任划分：写成 `null` 是被 **`R-DOE-10`**（注册表真域）先拦的，
+不是 R-DOE-11 ⇒ 我把 R-DOE-11 里那句 `is not None` 删了，**不留进不去的支路**。
+
+## 三、两处静默回退的共性：**两个不同的时钟共用一个数**
+
+- `render_clock_hz` 缺失时回退 `DEVICE_NOMINAL_HZ[device_kind]`——那张表是**输入设备轮询率**
+  （rc_crsf 400），却被当**渲染帧率**喂给 `station_stall_ms = 2×1000/render_clock_hz`
+  ⇒ 阈值算成 5 ms，真实 60 Hz 两帧是 33.3 ms，**差 8 倍，而且只记 diag 不拒**。
+  表改名 **`E4_DEVICE_POLL_HZ`**：把用途钉死在标识符上，谁再当帧率表读就是明知故犯。
+- `sys.clock.dt_s` 缺失时回退 **0.1 s**（10 Hz 时代的数），要求档 120 Hz ⇒ 12 倍误差直接进
+  `input_lag` 换算与 `tick_rate` 判定。`dt_s` 是注册表参数且有 `R-TIME-02` 看着，m3 无权自造。
+
+两处的共同生存条件是**测试全绿**：`dt_s` 那条甚至有一条**绿测试** `test_dt_fallback_diag`
+在正面守护"回退 + 记 diag"这个行为。已删，并在原位写明理由：**留一个"守住回退"的绿测试，
+等于给下一次把回退加回来的人发通行证**。`diag` 通道从此只留给"读了但按语义不生效"这类真信息。
+替代钉子是行为层的：`test_stall_threshold_uses_declared_frame_rate_not_poll_table` 故意选
+`rc_crsf`（轮询 400）+ 声明 60 Hz，断言阈值 = 33.33 ms 且 **≠ 5 ms**——那条 8 倍错的正面证据，
+比只测"它报错了"更硬。
+
+另立了一条**唯一真源**规矩：`seat_disconnect_ms` 的构造参数与 `DEFAULT_SEAT_DISCONNECT_MS` 取消，
+裁剪上限的唯一真源是批级参数，机制对象 `BandwidthBudget` 私配非零且不等 ⇒ **`R-M3-16` 拒**。
+不折中（不"以注入为准"、不"取较小者"）：任何折中都让行为偏离 manifest 里写的那个数，
+而 manifest 是结论的身份证。私配 `0` = 不表态 ⇒ 放行，配套正例防误伤。
+
+## 四、我自己写错的一句，和它的教训
+
+SPEC §7.18 原文里我写过：`max_visible_entities` 的**逐席位偏离**"只能走既有 L4 `run_overrides`（带 reason）"。
+这句是错的：`assembly.L4_ALLOWED_KINDS = ("resource", "presentation")`，而可见性裁剪改变的是
+**信息可见集**（A1 对称性、评估隔离）⇒ 按定义必须是 `structural` ⇒ 进不了 L4。本批因此
+**不支持**逐席位裁剪，只能开新 run。原文没删，就地加了 `~~划掉~~【㉛ 更正】` 并指向 §7.20③。
+
+教训只有一条：**写口径时把枚举真值抄到眼前，不凭记忆**。"既有 L4 通道"听起来太像正确答案了。
+
+## 五、升版的"一次性红"按设计发生
+
+版本升到 0.6.0 当天同时红的四处（就是要一次性点名，而不是留到某个模块跑到一半）：
+`test_registry_impl_parity.REGISTRY_VERSION`、`test_x_registry`（规模钉子 + strict 档）、
+`m4_adjudicator/params.REGISTRY_BASELINE`、`m3_station/params.REGISTRY_BASELINE`。
+parity 台账按集合比对自动接管了 §7.18 钉子①（m3 段 17 个 id 逐项相等），无需手写清单。
+
+顺手抓到一处 ㉚ 的漏网：`docs/research/doe/BA001.doe.yaml` 注释仍写 `trace_bytes_per_record`
+缺省 **286 B**、预计 1,544,400,000 B——㉚ 已按实测把默认改成 **308 B**，注释与算式忘了跟。
+数本身走 `DEFAULT_TRACE_BYTES_PER_RECORD`（测试早就是动态断言），但**人读的是注释**。
+
+## 六、未收口（本条目结束时）
+
+1. **`render_clock_hz` 现在是必填，但它的值还没人真正测**——真源要在 `m6_harness` 落地时由
+   宿主实测注入。在那之前这个必填项只是把人挡在装配层，不产生测量证据。
+2. `m6_harness` 未落地 ⇒ "要求档 120 Hz"与全部重放等级主张仍只是文档承诺；它同时是
+   `plan_ref` 真值、`σ_within` 注入、`R-M3-10` 条件放行的共同前置。
+3. `intended_delta` 仍无定数（要等预试量出 `σ_within`）；在那之前 **ms 级分辨率主张一个字不进申报正文**。
+4. `measurement_waivers`（§7.16 v1.1 设计）、m2_blue G0–G4、RNG 流域号跨模块机检未做。
+5. **0 个远端**、**R10 披露口径**待用户拍（既有毁伤/破片能力：不提 vs 写"具备扩展能力、本期主动收窄"）。
