@@ -1,0 +1,174 @@
+{
+  "platform_type": "MultiRotor",
+  "platform_type_name": "多旋翼无人机",
+  "version": "1.0.0",
+  "description": "多旋翼无人机标准使用过程 SOP 模板，涵盖预检→解锁→启动→任务→交战→返航→回收→维护全流程。",
+  "fidelity_default": "L3",
+  "steps": [
+    {
+      "step": "PreCheck",
+      "step_name": "预检",
+      "precondition_desc": "桨叶完好、电量>=20%、链路正常、GPS 锁定、惯导自检通过",
+      "max_duration_sec": 120.0,
+      "target_platform_state": "Standby",
+      "required_elements": [
+        "桨叶完整性检查",
+        "电池电量检查 (>=20%)",
+        "遥控器/数据链路连通性检查",
+        "GPS 卫星数 >= 6",
+        "惯导(IMU)自检通过",
+        "电调(ESC)自检通过"
+      ]
+    },
+    {
+      "step": "Unlock",
+      "step_name": "解锁",
+      "precondition_desc": "预检全部通过，武器安全开关关闭，电池锁解除",
+      "max_duration_sec": 30.0,
+      "target_platform_state": "Unlocked",
+      "required_elements": [
+        "武器安全开关 -> OFF",
+        "电池锁解除",
+        "电机解锁指令发送",
+        "地面站确认解锁状态"
+      ]
+    },
+    {
+      "step": "Start",
+      "step_name": "启动",
+      "precondition_desc": "已解锁，电机怠速，飞控自检通过，姿态稳定",
+      "max_duration_sec": 60.0,
+      "target_platform_state": "Started",
+      "required_elements": [
+        "电机怠速启动",
+        "飞控姿态稳定性确认",
+        "高度计/气压计零点校准",
+        "指南针偏差检查 (<5度)"
+      ]
+    },
+    {
+      "step": "MissionPlan",
+      "step_name": "任务规划",
+      "precondition_desc": "已启动，航点下发，任务区域确认，返回点(Home)设定",
+      "max_duration_sec": 180.0,
+      "target_platform_state": "Started",
+      "required_elements": [
+        "航点文件上传",
+        "任务区域几何确认",
+        "返航点(Home)坐标设定",
+        "紧急返航电量阈值设定 (>=15%)",
+        "失联自动返航超时设定"
+      ]
+    },
+    {
+      "step": "TaxiTakeoff",
+      "step_name": "滑行/起飞",
+      "precondition_desc": "任务规划确认，起飞场地清障，垂直起飞至设定高度",
+      "max_duration_sec": 60.0,
+      "target_platform_state": "Missioning",
+      "required_elements": [
+        "起飞场地清障确认",
+        "垂直起飞执行",
+        "达到设定巡航高度",
+        "姿态稳定，无异常振动"
+      ]
+    },
+    {
+      "step": "Transit",
+      "step_name": "前往任务区",
+      "precondition_desc": "已起飞，沿航线前往任务区，保持编队/高度/速度",
+      "max_duration_sec": 600.0,
+      "target_platform_state": "Missioning",
+      "required_elements": [
+        "沿预设航线飞行",
+        "保持巡航高度 ±5m",
+        "链路质量 >= 0.7",
+        "电量监控，剩余电量 >= 30%"
+      ]
+    },
+    {
+      "step": "Engage",
+      "step_name": "交战/侦察/载荷投放",
+      "precondition_desc": "到达任务区，目标锁定，武器安全开关按规则开启/关闭",
+      "max_duration_sec": 300.0,
+      "target_platform_state": "Engaging",
+      "required_elements": [
+        "到达任务区中心点",
+        "目标搜索与锁定",
+        "载荷(相机/武器)就绪",
+        "交战规则(ROE)确认",
+        "武器安全开关状态设定",
+        "投放/打击动作执行",
+        "战损评估(BDA)"
+      ]
+    },
+    {
+      "step": "Loiter",
+      "step_name": "盘旋/待命",
+      "precondition_desc": "交战/侦察完成，盘旋于任务区上空，等待进一步指令",
+      "max_duration_sec": 600.0,
+      "target_platform_state": "Missioning",
+      "required_elements": [
+        "进入盘旋模式",
+        "保持高度和位置",
+        "链路保持连通",
+        "电量监控，准备返航"
+      ]
+    },
+    {
+      "step": "Return",
+      "step_name": "返航",
+      "precondition_desc": "任务完成或电量低于阈值，开始返航至 Home 点",
+      "max_duration_sec": 600.0,
+      "target_platform_state": "Returning",
+      "required_elements": [
+        "返航指令触发(手动/自动)",
+        "航线规划至 Home 点",
+        "保持返航高度/速度",
+        "链路保持连通"
+      ]
+    },
+    {
+      "step": "LandingStop",
+      "step_name": "降落/停止",
+      "precondition_desc": "到达 Home 点上空，垂直降落，电机停止",
+      "max_duration_sec": 120.0,
+      "target_platform_state": "Recovered",
+      "required_elements": [
+        "到达 Home 点上空",
+        "垂直降落执行",
+        "触地确认",
+        "电机停止/怠速",
+        "解锁状态复位"
+      ]
+    },
+    {
+      "step": "Recover",
+      "step_name": "回收",
+      "precondition_desc": "已降落，无人机回收至装载/维护区",
+      "max_duration_sec": 300.0,
+      "target_platform_state": "Recovered",
+      "required_elements": [
+        "无人机回收至指定区域",
+        "电池拆卸/充电",
+        "载荷卸载与检查",
+        "飞行日志导出"
+      ]
+    },
+    {
+      "step": "PostCheck",
+      "step_name": "事后检查/维护",
+      "precondition_desc": "回收完成，桨叶/机身/电池检查，记录故障与维护需求",
+      "max_duration_sec": 600.0,
+      "target_platform_state": "Maintenance",
+      "required_elements": [
+        "桨叶磨损/损伤检查",
+        "机身结构检查",
+        "电池循环次数记录",
+        "故障日志记录",
+        "维护需求登记",
+        "下一飞行准备就绪评估"
+      ]
+    }
+  ]
+}
