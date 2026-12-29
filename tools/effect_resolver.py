@@ -218,7 +218,9 @@ def _self_test() -> int:
     rc |= must(g["verdict"] == "GRANULARITY_FAIL", "底噪吃掉要分辨的档位差 ⇒ GRANULARITY_FAIL")
     g2 = report(120, 0.5, 1.0, 1.0, 80.0, intended_delta=200.0)
     rc |= must(g2["verdict"] == "RESOLVABLE", "粒度与功效双过 ⇒ RESOLVABLE")
-    # 8) 性质：以 δ_min 自身为效应时 n_required 恒为 4（与 σ_within 无关）⇒ 功效闸不是主闸
+    # 8) 性质：以 δ_min 自身为效应时 n_required 只由底噪自比决定、与 intended_delta 无关
+    #    ⇒ 功效闸不是主闸。⚠ ㉜：本探针网格（三支 u 分量取 0、u/σ≲0.12）上恒为 4，
+    #    但 4 **不是普适常数**：σ-dominant 且 u/σ≳0.5 会升到 5~6，u-dominant 只有 2。
     ns = {sw: report(120, 0.0, 0.0, 0.0, sw)["n_required"] for sw in (20.0, 80.0, 200.0)}
     rc |= must(set(ns.values()) == {4}, f"以 δ_min 为效应时 n 恒为 4（实得 {ns}）")
     # 9) 观测变差含测量分量：σ_obs > σ_within

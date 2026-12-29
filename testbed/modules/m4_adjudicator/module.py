@@ -530,8 +530,11 @@ class Module:
                      "intended_delta_key": r.intended_delta_key or None,
                      "delta_source": r.delta_source or None,
                      "delta_divergence_reason": r.delta_divergence_reason or None,
+                     # ㉜：两条上限一起出。u 侧那条才是"这个 ms 主张要配多少 f_tick"的依据
                      "sigma_within_ceiling_ms": (r.intended_delta / 2.0
-                                                 if r.unit == "ms" and r.intended_delta else None)}
+                                                 if r.unit == "ms" and r.intended_delta else None),
+                     "u_meas_ceiling_ms": (r.intended_delta / 3.0
+                                           if r.unit == "ms" and r.intended_delta else None)}
                     for r in self._rule_table.rules
                 ],
                 "note": "本哈希只锁判据文件原始字节（SPEC §7.11 出证要求）；它与 manifest 的 "
@@ -1028,7 +1031,12 @@ class Module:
         return sum(c for run, c in idx.event_counts[r.rule_id].items() if run not in excluded)
 
     def _invariant_block(self, prm: Mapping[str, Any]) -> Dict[str, Any]:
-        """把"以 δ_min 自身为效应 ⇒ n 恒 ≈4"这条固化事实随报表出（§22.2 不变量）。"""
+        """把"以 δ_min 自身为效应 ⇒ 功效闸不构成约束"这条固化事实随报表出（ARCH §22.2 不变量）。
+
+        ㉜ 更正：过去这里写"n 恒 ≈4"，那是把闸门误记成 `2·hypot(σ_within,u_meas)` 推出来的。
+        出货闸门是 `max(2σ_within, 3·u_meas)`（R-RES-01）⇒ n 不是常数（实算 2~6），
+        但**与 intended_delta 无关**这一点不变，所以"功效闸单独用不成闸"的结论也不变。
+        """
         demo = None
         for info in prm["per_rule"].values():
             gran = info.get("granularity") or {}
@@ -1036,10 +1044,14 @@ class Module:
                 demo = gran
                 break
         return {
-            "pinned_fact": "配对设计下若以 δ_min 自身为效应，δ_min/σ_d = 2σ_obs/(√2·σ_obs) = √2 "
-                           "与 σ_within 无关 ⇒ n_required 恒 ≈4，功效闸几乎必然通过；"
-                           "因此唯一有约束力的是粒度闸 R-GRAN-01，'格间差 ≥ 2×SD' 不构成独立闸门",
-            "authority": "SPEC §22.2 + tools/effect_resolver.py 自检不变量 8（同一事实的两处收口）",
+            "pinned_fact": "配对设计下若以 δ_min 自身为效应，比值只由底噪内部结构决定、与 intended_delta 无关："
+                           "变差主导（δ_min=2σ_within）时 δ_min/σ_d = √2·σ_within/hypot(σ_within,u_meas) ≤ √2 "
+                           "⇒ n ≥ 4（u_meas ≪ σ_within 时收到 4，u_meas = 2σ_within/3 时到 6）；"
+                           "测量主导（δ_min=3u_meas）时 n 只有 2~4 ⇒ 功效闸几乎必然通过；"
+                           "因此唯一有约束力的是粒度闸 R-GRAN-01（max(2σ_within,3·u_meas) ≤ intended_delta），"
+                           "'格间差 ≥ 2×SD' 不构成独立闸门",
+            "authority": "ARCH §22.2 + tools/effect_resolver.py 自检不变量 8（同一事实的两处收口；"
+                         "㉜ 注：该不变量在其探针网格上为 n=4，非普适常数）",
             "numeric_demo_from_this_batch": demo,
             "requires_measured_data": demo is None,
         }

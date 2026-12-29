@@ -537,3 +537,169 @@ def test_abs01_is_placeholder_not_capability_claim() -> None:
     assert src.startswith("(待核→占位)")
     for kw in ("不参与任何算式", "不得进申报"):
         assert kw in src, kw
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# ㉜ 粒度闸"及格线"更正：出货闸门是 max(2σ_within, 3·u_meas)，不是 2·hypot
+#
+#   ㉚ 我在三处（rules/v0.yaml 注释、SPEC §7.19③、stats.py 注释）把闸门公式记成
+#   `2·hypot(σ_within, u_meas) ≤ δ`，于是"反解"出 sqrt((δ/2)²−u_meas²) 的**伪预算**
+#   （24.8/19.3/49.4/9.7，其中两个数连自己那套公式都没算对）。真账（ARCH §22.2，
+#   两套实现 + tests 都按它跑）是 max() ⇒ 每个 δ 同时给出**两条**独立上限：
+#       σ_within ≤ δ/2（变差侧）  且  u_meas ≤ δ/3（测量侧）⇒ 反解 f_tick 下限
+#   伪预算比真要求更严（δ=20 ms：9.71 vs 10），危害却相反——它把 u 侧整个吞掉，
+#   "这条 ms 级主张到底要配多少 f_tick"从此没人算过；而它承诺的出证字段名
+#   sigma_within_budget_ms 在代码里**从来没存在过**（全仓 grep 只命中注释自己）。
+#   ⇒ 本节的机器价值是 _audit_granularity_comment：注释里写死的数必须 == 代码输出。
+# ══════════════════════════════════════════════════════════════════════════
+
+_COMMENT_ROW = re.compile(
+    r"δ = ([\d.]+) ms ⇒ σ_within ≤ ([\d.]+) ms\s+u_meas ≤ ([\d.]+) ms（仅 tick 项时 f_tick ≥ ([\d.]+) Hz）")
+
+#: 已作废口径出现在规则文件里即红（防把 ㉚ 的公式或幽灵字段抄回来）
+_BANNED_IN_RULES = ("2·hypot(σ_within, u_meas) ≤", "sigma_within_budget_ms")
+#: 允许引用作废口径的唯一场合：标注了批次号的更正/历史行
+_HISTORY_MARK = "㉚"
+
+
+def _audit_granularity_comment(text: str, deltas) -> list:
+    """规则文件注释里的及格线 ↔ `granularity_report` 输出对拍，返回问题清单（空=通过）。
+
+    写成**纯函数**是刻意的：反向对照必须走同一段逻辑，否则"红"只是我手搓的第二份断言。
+    """
+    from testbed.modules.m4_adjudicator import stats as S
+    problems: list = []
+    rows = {float(m.group(1)): tuple(float(m.group(i)) for i in (2, 3, 4))
+            for m in _COMMENT_ROW.finditer(text)}
+    if not rows:
+        return ["注释里一条及格线都没解析到 ⇒ 机器检空转（格式被改坏也算违规）"]
+    for d, (sig, u, fmin) in sorted(rows.items()):
+        rep = S.granularity_report(None, None, d)
+        for label, written, actual in (("σ_within", sig, rep["sigma_within_ceiling_ms"]),
+                                       ("u_meas", u, rep["u_meas_ceiling_ms"]),
+                                       ("f_tick_min_hz", fmin, rep["f_tick_min_hz"])):
+            if written != pytest.approx(actual, abs=1e-3):
+                problems.append(f"δ={d}: 注释写 {label}={written}，代码出 {actual}")
+    for d in sorted(deltas):                       # 覆盖方向：新判据忘了算账 ⇒ 红
+        if float(d) not in rows:
+            problems.append(f"δ={d} ms 在规则里存在，但注释没算它的两条上限")
+    for ln, raw in enumerate(text.splitlines(), 1):
+        flat = raw.replace(" ", "")        # 空格差异不该成为漏检理由
+        for kw in _BANNED_IN_RULES:
+            if kw.replace(" ", "") in flat and _HISTORY_MARK not in raw:
+                problems.append(f"第 {ln} 行复述已作废口径 {kw!r}（只有标注 {_HISTORY_MARK} 的"
+                                "历史行可以引用它，且须同时说明它错在哪）")
+    return problems
+
+
+def _ms_intended_deltas() -> list:
+    rt = load_rule_table(_shipped_rules_path())
+    return sorted({r.intended_delta for r in rt.rules
+                   if r.unit == "ms" and r.intended_delta is not None})
+
+
+def test_rules_file_granularity_comment_matches_code() -> None:
+    """注释里那 4 行"及格线"必须与 granularity_report 的输出逐字相等（A 实测↔B 抄写）。"""
+    text = _shipped_rules_path().read_text(encoding="utf-8")
+    deltas = _ms_intended_deltas()
+    assert len(deltas) >= 4, deltas                 # 别把 ms 判据删空让本检空转
+    assert _audit_granularity_comment(text, deltas) == []
+
+
+def test_comment_audit_redlights_wrong_number_and_ghost_field() -> None:
+    """反向对照：数字错一个、口径抄回来、整段删掉——三种都必须红。"""
+    text = _shipped_rules_path().read_text(encoding="utf-8")
+    deltas = _ms_intended_deltas()
+    assert _audit_granularity_comment(text, deltas) == []      # 正例先立住
+
+    # ① 抄错一个数（就是 ㉚ 当年那个 24.8）
+    bad = text.replace("δ = 50 ms ⇒ σ_within ≤ 25.0 ms", "δ = 50 ms ⇒ σ_within ≤ 24.8 ms")
+    assert bad != text and any("δ=50.0" in p for p in _audit_granularity_comment(bad, deltas))
+    # ② 把误记的闸门公式抄回来（不带 ㉚ ⇒ 红；带 ㉚ ⇒ 算历史，不再报）
+    bad2 = text + "\n# 2·hypot(σ_within, u_meas) ≤ δ\n"
+    assert any("hypot" in p for p in _audit_granularity_comment(bad2, deltas))
+    assert not any("hypot" in p for p
+                   in _audit_granularity_comment(text + "\n# ㉚ 曾误记 2·hypot(σ_within, u_meas) ≤ δ\n", deltas))
+    # ③ 把不存在的出证字段名抄回来（空格差异也不许漏检）
+    assert any("sigma_within_budget_ms" in p for p
+               in _audit_granularity_comment(text + "\n# sigma _within _budget_ms\n", deltas))
+    # ④ 整段删掉 ⇒ 不许"没解析到"当成通过
+    assert _audit_granularity_comment("# 空文件\n", deltas) != []
+    # ⑤ 规则里多一条 δ=30 而注释没跟上 ⇒ 覆盖方向也要红
+    assert any("δ=30.0" in p for p in _audit_granularity_comment(text, deltas + [30.0]))
+
+
+def test_u_meas_ceiling_and_f_tick_floor_are_emitted_without_measurements() -> None:
+    """缺的那条测量侧上限补上：NOT_ASSESSED 状态也要出，且 δ 越小要求的 f_tick 越高。"""
+    from testbed.modules.m4_adjudicator import stats as S
+    for d in (50.0, 40.0, 100.0, 20.0):
+        g = S.granularity_report(None, None, d)
+        assert g["granularity_gate_pass"] is None                    # 闸还没动
+        assert g["u_meas_ceiling_ms"] == pytest.approx(d / 3.0)
+        assert g["f_tick_min_hz"] == pytest.approx(3000.0 / (math.sqrt(12.0) * d), abs=1e-3)
+    # 单调性：主张越细，要求的采样率越高（这条才是 20 ms 主张真正欠的账）
+    assert S.granularity_report(None, None, 20.0)["f_tick_min_hz"] > \
+        S.granularity_report(None, None, 50.0)["f_tick_min_hz"]
+    assert "最佳情形" in S.granularity_report(None, None, 20.0)["u_meas_ceiling_note"]
+
+
+def test_delta_third_is_the_exact_gate_boundary_not_just_a_proportion() -> None:
+    """δ/3 不是"约等于"：它正好是 max(2σ,3u) ≤ δ 里 u 那支的边界（σ→0 时）。"""
+    from testbed.modules.m4_adjudicator import delta_min_ms, granularity_gate
+    tiny = 0.01                       # SIGMA_RANGE_MS 下界；σ 取到下界＝把 u 那支单独拎出来
+    for d in (50.0, 40.0, 100.0, 20.0):
+        assert delta_min_ms(tiny, d / 3.0) == pytest.approx(d)      # 刚好过
+        assert granularity_gate(delta_min_ms(tiny, d / 3.0), d) is True
+        over = d / 3.0 * 1.001                                     # 越过一点点就该拒
+        assert granularity_gate(delta_min_ms(tiny, over), d) is False
+    # 另一半：σ 那支的边界是 δ/2（两支各自独立，缺一即不过）
+    assert delta_min_ms(25.0, 1e-6) == pytest.approx(50.0)
+    assert granularity_gate(delta_min_ms(25.01, 1e-6), 50.0) is False
+
+
+def test_n_at_delta_min_is_not_a_constant_four() -> None:
+    """把"n 恒 ≈4"这句过头话钉成实算区间：结论不变（功效闸不成闸），但 4 不是常数。
+
+    为什么值得单立一条：这句话在 ARCH §22.2、出证 pinned_fact、两套实现的注释里都出现过，
+    而 `power_gate_passes_when_effect_is_delta_min` 写的是 `n <= 4`——交叉区它会给 False，
+    工具没骗人，是文案骗人。这里把三个分支的实算值钉住，防止有人拿"恒为 4"去申报。
+    """
+    from testbed.modules.m4_adjudicator import stats as S
+    got = {}
+    for sig, u in ((20.0, 2.4056), (80.0, 2.4056), (20.0, 10.0), (20.0, 40.0 / 3.0), (1.0, 10.0)):
+        rep = S.granularity_report(sig, u, max(2.0 * sig, 3.0 * u))
+        got[(sig, u)] = rep["n_required_at_delta_min"]
+    assert got[(20.0, 2.4056)] == 4          # u ≪ σ：实测档，就是那批文档引用的 4
+    assert got[(80.0, 2.4056)] == 4
+    assert got[(20.0, 10.0)] == 5            # 交叉区
+    assert got[(20.0, 40.0 / 3.0)] == 6      # 分支边界上最松的一档
+    assert got[(1.0, 10.0)] == 2             # 测量主导：比 4 还松
+    assert max(got.values()) <= 6 and min(got.values()) >= 2
+    # 工具本身不掩饰：交叉区那条 power_gate 会是 False（诊断，不撤证）
+    assert S.granularity_report(20.0, 40.0 / 3.0, 40.0)["power_gate_passes_when_effect_is_delta_min"] is False
+    assert "2~6" in S.granularity_report(20.0, 10.0, 50.0)["note"]
+
+
+def test_u_meas_ceiling_reaches_the_report_for_every_ms_rule() -> None:
+    """出证侧同步：每条 ms 判据都带 u 侧上限，winprob 那条不许混进 ms 口径。"""
+    rep = adjudicated(eff_happy())
+    trace = {t["rule_id"]: t for t in rep["rule_table"]["traceability"]}
+    assert trace, "traceability 空了"
+    for rid, t in trace.items():
+        if t["unit"] == "ms" and t["intended_delta"] is not None:
+            assert t["u_meas_ceiling_ms"] == pytest.approx(t["intended_delta"] / 3.0), rid
+        else:
+            assert t["u_meas_ceiling_ms"] is None, rid
+
+
+def test_guard_band_is_the_binding_u_limit_not_the_gate_third() -> None:
+    """u 侧其实有两条闸：默认 0.33（R-M4-19）比 δ/3（1/3）更严 ⇒ 注释那句"由它先卡"得成立。
+
+    若有人把 u_margin_ratio_max 抬到 ≥ 1/3，本条红：那时 u 侧改由 R-RES-01 的 δ/3 卡，
+    rules/v0.yaml 注释里那句"实际由 R-M4-19 先卡"就得跟着改——两处口径不许各说各话。
+    """
+    # 取"本次实际生效值"而不是再抄一遍注册表默认（A 处实测、B 处硬编码 ⇒ 断言 B == A）
+    limit = adjudicated(eff_happy())["measurement_system"]["u_margin_ratio_max"]
+    assert float(limit) < 1.0 / 3.0, (
+        f"u_margin_ratio_max 已升到 {limit} ≥ 1/3 ⇒ u 侧改由 R-RES-01 的 δ/3 卡，"
+        "须同步改 rules/v0.yaml 注释与 SPEC 相应口径")

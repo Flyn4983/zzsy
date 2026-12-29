@@ -130,27 +130,47 @@ def granularity_report(sigma_within_ms: Optional[float], u_meas_ms: Optional[flo
 
     返回里两条 n 并列：
     - ``n_required_at_intended_delta``：以"本格打算分辨的差"为效应 ⇒ 真正的功效需求；
-    - ``n_required_at_delta_min``：以底噪算出的 δ_min **自身**为效应 ⇒ 数学上恒 ≈4：
-      配对差的标准差 σ_d = √2·σ_obs，而 δ_min = 2·σ_obs（噪声主导分支时），
-      比值 δ/σ_d = √2 与 σ_within 无关 ⇒ n 与 σ_within 无关、几乎必然通过。
+    - ``n_required_at_delta_min``：以底噪算出的 δ_min **自身**为效应 ⇒ 它跟"本格要看多大
+      差"无关，只由底噪自己跟自己比，所以几乎必然通过。⚠ **㉜ 更正：不是"恒为 4"**。
+      出货闸门是 ``δ_min = max(2·σ_within, 3·u_meas)``（R-RES-01，ARCH §22.2），
+      σ_d = √2·hypot(σ_within, u_meas)，于是
+      · 变差主导（2σ ≥ 3u）：δ_min/σ_d = √2·σ/hypot(σ,u) ≤ √2 ⇒ n **≥ 4**；u ≪ σ 时收到 4，
+        u/σ ≈ 0.5 升到 5、到分支边界（u = 2σ/3）升到 6；
+      · 测量主导（3u > 2σ）：n 只有 2~4。
+      ⇒ 两支都远小于任何真实批量，"以 δ_min 自身当效应"永远不构成约束——但 **4 不是常数**，
+      别把它当数抄进申报（tests 钉的是上面这几档实算值）。
 
     ⇒ **结论**：``power_gate_passes_when_effect_is_delta_min`` 几乎恒为真，功效闸
     单独使用是自证的；**真闸是粒度闸 R-GRAN-01**；"格间差 ≥ 2×SD"因此**不是**独立闸门
-    （它等价于把 δ_min 的定义重说一遍）。tests 用 σ_within ∈ {20, 80, 200} ms 钉住这条。
+    （它等价于把 δ_min 的定义重说一遍）。
     """
     i = _chk("intended_delta", intended_delta, 1e-9, 1e9, "R-GRAN-01")
     out: Dict[str, object] = {
         "intended_delta": i,
-        # ㉚ σ-free 天花板（预试前就能算，不依赖任何实测注入）：
-        #   闸要过需 2·hypot(σ_within, u_meas) ≤ δ ⇒ σ_within ≤ sqrt((δ/2)² − u_meas²) ≤ δ/2。
-        # 右边那步把 u_meas 整个丢掉也不失一般性（hypot ≥ 任一支），所以 **δ/2 是与测量系统
-        # 无关的硬上限**：一旦实测 σ_within > δ/2，这把闸在任何 f_tick、任何打戳精度下都过不了。
-        # 用途是**提前显形**，不是闸门（据此不撤证、不拒载）：R-GRAN-01 仍是唯一有约束力的闸，
-        # 它需要真 σ_within 才动。申报/预试的人据此判断"这个粒度主张是否可能成立"。
+        # ── ㉚ 立、㉜ 更正：预试前就能算的上限有**两条**，不是一条 ──────────────────
+        # 出货闸门（R-RES-01，ARCH §22.2；两套实现 + tests 都按它跑）：
+        #     δ_min = max(2·σ_within, 3·u_meas) ≤ intended_delta = δ
+        # max() 取的是"两条件都得过"，所以 δ 同时给出两条**互相独立**的上限：
+        #     ① σ_within ≤ δ/2          （变差侧，与测量系统无关）
+        #     ② u_meas   ≤ δ/3          （测量侧，与 σ_within 无关）⇒ 反解 tick 率下限
+        # ㉚ 当时把闸门误记成 2·hypot(σ_within, u_meas) ≤ δ，于是"反解"出一条
+        # sqrt((δ/2)² − u_meas²) 的**伪预算**：它比真要求更严（δ=20 ms：9.71 vs 10），
+        # 更糟的是把 u 侧那条上限整个吞了——"这个 ms 级主张要配多少 f_tick"没人算过。
+        # 两条都只由 δ 决定 ⇒ 恒出（NOT_ASSESSED 也出）。用途是**提前显形**，不是闸门：
+        # 据此不撤证、不拒载，R-GRAN-01 仍是唯一有约束力的闸，它要真 σ_within/u_meas 才动。
         "sigma_within_ceiling_ms": i / 2.0,
-        "sigma_within_ceiling_note": ("格内散布上限 = intended_delta/2（与测量系统无关的硬上限）；"
+        "sigma_within_ceiling_note": ("格内散布上限 = intended_delta/2（变差侧，与测量系统无关的硬上限）；"
                                       "实测 σ_within 超过它 ⇒ 该粒度主张在构造上不可能成立，"
                                       "只能抬 intended_delta 或不写这个粒度"),
+        "u_meas_ceiling_ms": i / 3.0,
+        # 由 u_tick = 1000/(√12·f) 反解 f：u_meas ≤ δ/3 ⇒ f ≥ 3000/(√12·δ)
+        "f_tick_min_hz": round(3000.0 / (math.sqrt(12.0) * i), 3),
+        "u_meas_ceiling_note": ("测量侧上限 = intended_delta/3（R-RES-01 的 3·u_meas 项，与 σ_within 无关）；"
+                                "f_tick_min_hz 是**最佳情形**下限——它假设 u_meas 只含 tick 项，"
+                                "真实 u_meas = √(u_tick²+u_sync²+u_display²+u_inject²) 只会更大 "
+                                "⇒ 要求的 f_tick 只会更高（R-UNC-01）。另注：资格闸 R-M4-19 的 "
+                                "u_meas/intended_delta ≤ u_margin_ratio_max（默认 0.33）比这里的 1/3 "
+                                "更严一点，实际由它先卡"),
         "sigma_within_ms": sigma_within_ms,
         "u_meas_ms": u_meas_ms,
         "delta_min_ms": None,
@@ -158,9 +178,9 @@ def granularity_report(sigma_within_ms: Optional[float], u_meas_ms: Optional[flo
         "n_required_at_intended_delta": None,
         "n_required_at_delta_min": None,
         "power_gate_passes_when_effect_is_delta_min": None,
-        "note": ("以 δ_min 自身为效应时配对 n 恒 ≈4（σ_within 无关），功效闸形同虚设；"
-                 "唯一有约束力的是粒度闸 δ_min ≤ intended_delta（R-GRAN-01）。"
-                 "'格间差 ≥ 2×SD' 不是独立闸门。"),
+        "note": ("以 δ_min 自身为效应时配对 n 只由底噪自比决定（实算跨 2~6，与 intended_delta 无关）"
+                 "⇒ 功效闸不构成约束；唯一有约束力的是粒度闸 max(2σ_within,3·u_meas) ≤ intended_delta"
+                 "（R-GRAN-01）。'格间差 ≥ 2×SD' 不是独立闸门。"),
     }
     if sigma_within_ms is None or u_meas_ms is None:
         out["note"] = ("σ_within_ms / u_meas_ms 未由实测给出 ⇒ 粒度闸不可评估；"
