@@ -13,10 +13,13 @@ from pathlib import Path
 
 import pytest
 
-from testbed.modules.m6_harness import (DECLARED_NOT_CONSUMED, NOT_CONSUMED_REASONS,
-                                        M6_PARAM_IDS, MODULE_ID,
-                                        REGISTRY_BASELINE, Module, M6PlanError,
-                                        check_products_are_a_pair, load_plan, load_summary)
+from testbed.modules.m6_harness import (DECLARED_NOT_CONSUMED, KERNEL_PLAN_KEYS, M6_PARAM_IDS,
+                                        MODULE_ID, NOT_CONSUMED_REASONS, REGISTRY_BASELINE,
+                                        M6PlanError, M6RunError, M6StateError, Module,
+                                        check_products_are_a_pair, events_digest,
+                                        kernel_kwargs_from_row, load_plan, load_summary)
+from testbed.s1 import S1Kernel
+from testbed.telemetry.schema import ARCH_EVENTS
 
 REPO = Path(__file__).resolve().parents[1]
 PLAN = REPO / "plans" / "BA001.plan.jsonl"
@@ -49,7 +52,7 @@ def params_eff(**over):
 def _write_products(tmp_path, *, reps=REPS, cells=None, batch_id="BA099", batch_class="main",
                     registry_version=REGISTRY_BASELINE, strength=None, vary_run_index=True,
                     est_bytes=1_600_000_000, dup_run_id=False, drop_key=None,
-                    break_plan_hash=False, name="p"):
+                    break_plan_hash=False, name="p", hz=120, drop_pin=None):
     """造一对 plan.jsonl + summary.json；break 开关每个对应一条闸。"""
     cells = cells if cells is not None else CELLS
     rows = []
@@ -62,8 +65,13 @@ def _write_products(tmp_path, *, reps=REPS, cells=None, batch_id="BA099", batch_
                 "batch_id": batch_id, "cell_id": cid, "cell": dict(cell), "rep": rep,
                 "run_id": rid, "run_index": rep if vary_run_index else 0,
                 "seed_ctx": {"master_seed": 20261228, "run_index": (rep if vary_run_index else 0)},
-                "pinned_by_doe": {"m3_station.n_seats": 8},
+                "pinned_by_doe": {"m3_station.n_seats": 8,
+                                  "sys.clock.dt_s": 1.0 / hz, "sys.clock.tick_rate_hz": hz,
+                                  "sys.seed.stream_map": {"m1_video": 1, "m1_ctrl": 2,
+                                                          "m2_blue": 3, "sensors": 4}},
             }
+            if drop_pin:
+                row["pinned_by_doe"].pop(drop_pin, None)   # R-HAR-23：内核必需钉值缺席
             if strength is not None and cid == list(cells)[-1]:
                 row["cell"]["m2_blue.strength_g"] = strength   # 只给最后一格换档 ⇒ 同批混档
             if drop_key:
@@ -298,3 +306,236 @@ def test_reverse_control_self_check_catches_dispatch_overrun(tmp_path):
         assert any("已派工" in p for p in m.self_check())
     finally:
         m._dispatched = m._dispatched[:1]
+
+
+# ================================================================ G2：真跑一个 run
+# 场景与内核都是**注入**的（判据 6）。这里的场景用 S1 参考内核自带的两个几何常数
+# （过 x=100 的区界 → 飞向 (1000,0,0)），它只证明"链路通 + 出证口径对"，
+# **不代表想定文件真源已落地**——那属 m2_blue/想定包（SPEC §9.5）。
+SCENARIO = ({"entity_id": "U1", "position_m": (99.9, 0.0, 0.0), "velocity_m": (100.0, 0.0, 0.0)},)
+BUDGET = 4000
+
+
+def dispatched(m, rid):
+    """step() 派工到包含 rid 的那张工单为止（执行必须先派工，见 module.run 的 R-HAR-20）。"""
+    for _ in range(500):
+        if rid in m.dispatched_run_ids():
+            return m
+        m.step(1 / 120, {})
+    raise AssertionError(f"派工 500 次仍没轮到 {rid}")
+
+
+def fresh_run(tmp_path, *, eff=None, kernel_factory=S1Kernel, clock=None, dispatch=True, **kw):
+    plan_path, summary_path = _write_products(tmp_path, **kw)
+    m = Module(plan_path, summary_path, kernel_factory=kernel_factory, clock=clock)
+    m.configure(eff if eff is not None else params_eff())
+    m.schedule()
+    if dispatch:
+        while m.step(1 / 120, {}):        # 把整批工单派完（executed_concurrency 默认 1）
+            pass
+    return m
+
+
+def test_g2_end_to_end_one_run(tmp_path):
+    """链路通：plan 行 → 内核 → 事件 → 出证。未注入 clock ⇒ 墙钟为 null（不是 0、不是系统时间）。"""
+    m = fresh_run(tmp_path)
+    rid = m.schedule().planned_run_ids[0]
+    out = m.run(rid, scenario=SCENARIO, tick_budget=BUDGET, allowed_event_names=ARCH_EVENTS)
+    assert out["run_id"] == rid and out["terminal_reached_point"] is True
+    assert out["event_names"] == ["ActorCrossedZone", "ReachedPoint"]
+    assert out["n_ticks"] > 1 and out["sim_time_us"] > 0
+    assert len(out["events_sha256"]) == 64 and len(out["kernel_kwargs_sha256"]) == 64
+    assert out["wall_start_us"] is None and out["wall_end_us"] is None
+    assert "null" in out["wallclock_source"]
+    assert m.outcome_run_ids() == (rid,)
+    assert m.self_check() == []
+
+
+def test_g2_wallclock_only_from_injected_clock(tmp_path):
+    """注入 clock ⇒ 出证带时刻；摘要里**不含**墙钟 ⇒ 同一 run 有无 clock 摘要相等。"""
+    no_clk = fresh_run(tmp_path)
+    rid = no_clk.schedule().planned_run_ids[0]
+    a = no_clk.run(rid, scenario=SCENARIO, tick_budget=BUDGET, allowed_event_names=ARCH_EVENTS)
+
+    ticks = iter(range(1_000_000, 1_000_000 + 10_000))
+    with_clk = fresh_run(tmp_path, clock=lambda: next(ticks))
+    b = with_clk.run(rid, scenario=SCENARIO, tick_budget=BUDGET, allowed_event_names=ARCH_EVENTS)
+    assert b["wall_start_us"] == 1_000_000 and b["wall_end_us"] > b["wall_start_us"]
+    assert b["events_sha256"] == a["events_sha256"], "墙钟进了摘要 ⇒ 同一次跑换个时刻就成了另一个结果"
+    assert b["n_ticks"] == a["n_ticks"] and b["sim_time_us"] == a["sim_time_us"]
+
+
+def test_g2_two_instances_reproduce_identical_digest(tmp_path):
+    """同 plan 同场景两个实例 ⇒ 事件摘要与内核参数摘要逐字相等（可复现主张的锚）。"""
+    got = []
+    for _ in range(2):
+        m = fresh_run(tmp_path)
+        rid = m.schedule().planned_run_ids[1]
+        got.append(m.run(rid, scenario=SCENARIO, tick_budget=BUDGET,
+                         allowed_event_names=ARCH_EVENTS))
+    assert got[0]["events_sha256"] == got[1]["events_sha256"]
+    assert got[0]["kernel_kwargs_sha256"] == got[1]["kernel_kwargs_sha256"]
+    # 注意：这里相等**只**说明"同输入同输出"。换 run_index 是否改变分布由 ㉝ 的流域闸管，
+    # 本条不主张"随机流无关"——参考内核当前只注入 speed_noise，噪声为 0 时两条流本来同值。
+
+
+def test_g2_kernel_parameters_really_come_from_the_plan_row(tmp_path):
+    """把 plan 行改成 60 Hz ⇒ 拍数减半量级；证明 m6 不拿注册表默认值另起一套时基。"""
+    m120 = fresh_run(tmp_path, hz=120)
+    rid = m120.schedule().planned_run_ids[0]
+    a = m120.run(rid, scenario=SCENARIO, tick_budget=BUDGET, allowed_event_names=ARCH_EVENTS)
+    m60 = fresh_run(tmp_path, hz=60)
+    b = m60.run(rid, scenario=SCENARIO, tick_budget=BUDGET, allowed_event_names=ARCH_EVENTS)
+    assert 1.7 < a["n_ticks"] / b["n_ticks"] < 2.3, (a["n_ticks"], b["n_ticks"])
+    assert a["kernel_kwargs_sha256"] != b["kernel_kwargs_sha256"]
+
+
+def test_g2_digest_canonicalisation_is_order_free():
+    """摘要口径：与 dict 插入序无关；换个 sim_time_us 就必须变（否则它没在量事件）。"""
+    class E:
+        def __init__(self, name, sim_time_us, tick, payload):
+            self.name, self.sim_time_us, self.tick, self.payload = name, sim_time_us, tick, payload
+
+    x = events_digest([E("ReachedPoint", 10, 1, {"a": 1, "b": 2})])
+    y = events_digest([E("ReachedPoint", 10, 1, {"b": 2, "a": 1})])
+    z = events_digest([E("ReachedPoint", 11, 1, {"a": 1, "b": 2})])
+    assert x == y and x != z
+
+
+def test_g2_checked_in_plan_carries_every_kernel_key():
+    """S0 产出的钉值名与 m6 消费名必须同名（改名要两边一起改，否则真跑第一天就缺件）。"""
+    recs, _ = load_plan(PLAN)
+    for rec in recs[:5]:
+        for arg, key in KERNEL_PLAN_KEYS.items():
+            assert key in rec.pinned, f"{arg}←{key} 不在 plan 行的 pinned_by_doe 里"
+        kw = kernel_kwargs_from_row(rec.pinned, rec.run_id)
+        assert kw["tick_rate_hz"] == 120 and set(kw) == set(KERNEL_PLAN_KEYS)
+
+
+def test_g2_no_wallclock_import_anywhere_in_package():
+    """R-HAR-24 的机检走 AST（注释与 docstring 里写"import time"不算——㉝ 那条扫描口径坑）。"""
+    import ast as _ast
+    pkg = REPO / "testbed" / "modules" / "m6_harness"
+    hits = []
+    for f in sorted(pkg.glob("*.py")):
+        tree = _ast.parse(f.read_text(encoding="utf-8"))
+        for node in _ast.walk(tree):
+            if isinstance(node, _ast.Import):
+                names = [n.name for n in node.names]
+            elif isinstance(node, _ast.ImportFrom):
+                names = [node.module or ""]
+            else:
+                continue
+            hits += [(f.name, n) for n in names if n.split(".")[0] in ("time", "datetime")]
+    assert hits == [], f"m6 源码里出现了墙钟库（时刻只能来自注入的 clock）: {hits}"
+
+
+# ---------------------------------------------------------------- G2 反向对照
+@pytest.mark.parametrize("missing", ["kernel_factory", "scenario", "tick_budget",
+                                     "allowed_event_names"])
+def test_reverse_control_g2_missing_injection(tmp_path, missing):
+    """R-HAR-22：四类注入少任一类都不许真跑（缺件不当通过）。"""
+    m = fresh_run(tmp_path, kernel_factory=(None if missing == "kernel_factory" else S1Kernel))
+    rid = m.schedule().planned_run_ids[0]
+    kw = {"scenario": SCENARIO, "tick_budget": BUDGET, "allowed_event_names": ARCH_EVENTS}
+    if missing == "scenario":
+        kw["scenario"] = None
+    elif missing == "tick_budget":
+        kw["tick_budget"] = None
+    elif missing == "allowed_event_names":
+        kw["allowed_event_names"] = None
+    elif missing == "kernel_factory":
+        m2 = fresh_run(tmp_path, kernel_factory=None)
+        m = m2
+    with pytest.raises(M6StateError, match="R-HAR-22"):
+        m.run(rid, **kw)
+
+
+def test_reverse_control_g2_bad_injection_shapes(tmp_path):
+    """R-HAR-22/24：tick_budget=0、clock 返回 float、scenario 项缺字段、factory 不可调用 ⇒ 全拒。"""
+    m = fresh_run(tmp_path, clock=lambda: 1.5)
+    rid = m.schedule().planned_run_ids[0]
+    with pytest.raises(M6StateError, match="R-HAR-22"):
+        m.run(rid, scenario=SCENARIO, tick_budget=0, allowed_event_names=ARCH_EVENTS)
+    with pytest.raises(M6StateError, match="R-HAR-24"):
+        m.run(rid, scenario=SCENARIO, tick_budget=BUDGET, allowed_event_names=ARCH_EVENTS)
+
+    m2 = fresh_run(tmp_path)
+    with pytest.raises(M6StateError, match="R-HAR-22"):
+        m2.run(rid, scenario=({"entity_id": "U1"},), tick_budget=BUDGET,
+               allowed_event_names=ARCH_EVENTS)
+    with pytest.raises(M6StateError, match="R-HAR-22"):     # 构造期就拒，不留到跑的时候
+        Module(m2._plan_path, m2._summary_path, kernel_factory="S1Kernel")
+    with pytest.raises(M6StateError, match="R-HAR-22"):
+        Module(m2._plan_path, m2._summary_path, kernel_factory=S1Kernel, clock="120")
+
+
+@pytest.mark.parametrize("drop_pin", ["sys.clock.dt_s", "sys.clock.tick_rate_hz",
+                                      "sys.seed.stream_map"])
+def test_reverse_control_g2_plan_missing_kernel_pin(tmp_path, drop_pin):
+    """R-HAR-23：内核必需钉值缺席 ⇒ 拒，且**不许**用注册表默认值补。"""
+    m = fresh_run(tmp_path, drop_pin=drop_pin)
+    rid = m.schedule().planned_run_ids[0]
+    with pytest.raises(M6RunError, match="R-HAR-23"):
+        m.run(rid, scenario=SCENARIO, tick_budget=BUDGET, allowed_event_names=ARCH_EVENTS)
+
+
+def test_reverse_control_g2_event_name_outside_injected_list(tmp_path):
+    """R-HAR-25：内核发了名单外的名字 ⇒ 拒（名单由装配层从 ARCH §18.6 递进来，不在 m6 抄一份）。"""
+    class WeirdKernel(S1Kernel):
+        def step(self, dt):
+            evs = super().step(dt)
+            return evs + (type("E", (), {"name": "MadeUpEvent", "sim_time_us": self.sim_time_us,
+                                         "tick": 1, "payload": {}})(),)
+
+    m = fresh_run(tmp_path, kernel_factory=WeirdKernel)
+    rid = m.schedule().planned_run_ids[0]
+    with pytest.raises(M6RunError, match="R-HAR-25"):
+        m.run(rid, scenario=SCENARIO, tick_budget=5, allowed_event_names=ARCH_EVENTS)
+
+
+def test_reverse_control_g2_kernel_exception_is_never_swallowed(tmp_path):
+    """R-HAR-26：内核抛错 ⇒ 上抛且保留原因链；m6 不吞、不重跑、不改判。"""
+    class BoomKernel(S1Kernel):
+        def step(self, dt):
+            if self.sim_time_us > 20_000:
+                raise ValueError("模拟内核炸了")
+            return super().step(dt)
+
+    m = fresh_run(tmp_path, kernel_factory=BoomKernel)
+    rid = m.schedule().planned_run_ids[0]
+    with pytest.raises(M6RunError, match="R-HAR-26") as got:
+        m.run(rid, scenario=SCENARIO, tick_budget=BUDGET, allowed_event_names=ARCH_EVENTS)
+    assert isinstance(got.value.__cause__, ValueError)
+    assert "拍" in str(got.value)
+    assert m.outcome_run_ids() == (), "失败的 run 不许留下出证（否则一半的数会进统计）"
+
+
+def test_reverse_control_g2_run_must_be_dispatched_and_only_once(tmp_path):
+    """R-HAR-20：跑未排产的 run / 同实例跑两遍 ⇒ 拒；绕过派工执行被 self_check 抓到。"""
+    m = fresh_run(tmp_path, dispatch=False)
+    with pytest.raises(M6PlanError, match="R-HAR-20"):      # plan 之外
+        m.run("NOT_IN_PLAN__x", scenario=SCENARIO, tick_budget=BUDGET,
+              allowed_event_names=ARCH_EVENTS)
+    rid = m.schedule().planned_run_ids[0]
+    with pytest.raises(M6StateError, match="R-HAR-20"):     # 在 plan 里但还没派工
+        m.run(rid, scenario=SCENARIO, tick_budget=BUDGET, allowed_event_names=ARCH_EVENTS)
+    dispatched(m, rid)
+    m.run(rid, scenario=SCENARIO, tick_budget=BUDGET, allowed_event_names=ARCH_EVENTS)
+    with pytest.raises(M6StateError, match="R-HAR-20"):
+        m.run(rid, scenario=SCENARIO, tick_budget=BUDGET, allowed_event_names=ARCH_EVENTS)
+    m._dispatched.remove(rid)                       # 故意做错：执行没经派工
+    try:
+        assert any("未经派工" in p for p in m.self_check())
+    finally:
+        m._dispatched.append(rid)
+
+
+def test_reverse_control_g2_uncapped_run_is_flagged_not_praised(tmp_path):
+    """R-HAR-22：tick_budget 用完仍未到达 ⇒ terminal=false 且 self_check 拦（不当到达统计）。"""
+    m = fresh_run(tmp_path)
+    rid = m.schedule().planned_run_ids[0]
+    out = m.run(rid, scenario=SCENARIO, tick_budget=5, allowed_event_names=ARCH_EVENTS)
+    assert out["terminal_reached_point"] is False
+    assert any("tick_budget" in n for n in out["notes"])
+    assert any("R-HAR-22" in p and "未到终止事件" in p for p in m.self_check())

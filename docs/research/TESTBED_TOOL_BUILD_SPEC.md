@@ -852,7 +852,7 @@ budget:                      # 对账用（缺项 ⇒ 该维度不校，但 summ
 |---|---|---|
 | G0 | 契约与规则号台账（`errors.py`/`params.py`）、注册表 m6 段与代码逐 id 对拍 | ✅ 本批 |
 | G1 | 装载 S0 产物 → 对账 → 排产（`plan.py`），`Module` 五连面齐（`module.py`），派工 `step()` | ✅ 本批 |
-| G2 | `kernel_factory` 注入真跑；`clock` 注入 runlog 时刻；看门狗与 `KernelAbort` 发射点 | ❌ 未开工 |
+| G2 | 注入内核工厂与墙钟，**真跑单个 run**（D10–D16） | ✅ ㊱ 本批；看门狗与 `KernelAbort` 发射点仍缺（G3） |
 | G3 | 并行执行（本批只有"分组"，没有"并发"）；失败重做与 trace 分段 | ❌ 未开工 |
 | G4 | 与 m5_trace 的分段校验、断点产物完整性（`replay_mode` 消费） | ❌ 未开工 |
 
@@ -887,6 +887,9 @@ budget:                      # 对账用（缺项 ⇒ 该维度不校，但 summ
 | R-HAR-11…18 | 参数类型/范围/枚举契约（bool 不当 int、不 clamp、缺项不补默认、未知 id 拒） | configure |
 | R-HAR-20 | 未 configure 就 `schedule` ⇒ 拒；未加载 plan 就出证 ⇒ 拒 | 状态机 |
 | R-HAR-21 | `power_target` 出现在任何消费路径 ⇒ 拒（D4 的防腐） | self_check |
+
+（`R-HAR-22…26` 是真跑期的规则，见 §9.6；`R-HAR-19` 空号不复用——一规则一语义，
+补号也比复用安全，复用会让老报告里的编号指向两件不同的事。）
 
 ### 9.4 R-HAR-02 为什么值得单独立闸（σ_within ⟶ δ_min 那条链）
 

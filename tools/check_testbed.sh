@@ -116,7 +116,7 @@ python3 tools/check_claim_wording.py
 # ⑩ 注册表↔实现清单对拍（SPEC §7.3 的"静默空旋钮"通道；见 tests/test_registry_impl_parity.py）
 python3 -m pytest tests/test_registry_impl_parity.py -o addopts="" -p no:cacheprovider -q
 
-# ⑪ m6 编排器冒烟（SPEC §9 D9）: 吃**仓内** plans/BA001.* 走一遍 装载→对账→排产→自检。
+# ⑪+⑫ m6 编排器冒烟（SPEC §9 D9/D10）: 吃**仓内** plans/BA001.* 走一遍 装载→对账→排产→自检。
 # 有效配置直接从注册表取（l1_defaults），不在脚本里手抄一份基线——手抄的那份不会随注册表升版,
 # 于是"自检过了"只证明脚本与它自己一致。这一步同时是"仓内产物没腐烂"的闸: 升版后忘了重跑
 # S0 ⇒ R-HAR-09 在这里红，而不是等到有人拿旧 plan 排产。
@@ -150,6 +150,28 @@ print(f"11) m6 排产: batch={obj['batch_id']} 批数={len(obj['batches'])} "
 print(f"    方差核验: 已核={obj['variance_verification']['verified']} "
       f"不可核={len(obj['variance_verification']['unverifiable'])} 项"
       f"  plan_sha={obj['plan_sha256'][:12]}")
+
+# ⑫ G2 真跑一局（SPEC §9 D10：链路通不通, 只有真跑知道）。这里扮演**装配层**: 内核工厂、墙钟、场景、
+# 事件名单全部由外面递进来 —— m6 自己不 import time, 也不抄 ARCH 名单。
+# 场景只是"过区界飞向目标点"的最小几何, 用来证明链路, **不代表想定真源已落地**
+# (SPEC §9.5: 想定文件属 m2_blue/想定包; 落地前任何到达类主张不成立)。
+from testbed.modules.m6_harness import run_row
+from testbed.s1 import S1Kernel
+from testbed.telemetry.schema import ARCH_EVENTS
+
+recs, _ = __import__("testbed.modules.m6_harness", fromlist=["load_plan"]).load_plan(
+    "plans/BA001.plan.jsonl")
+ticks = iter(range(0, 10 ** 12, 7))
+out = run_row(recs[0], kernel_factory=S1Kernel, clock=lambda: next(ticks),
+              scenario=({"entity_id": "U1", "position_m": (99.9, 0.0, 0.0),
+                         "velocity_m": (100.0, 0.0, 0.0)},),
+              tick_budget=4000, allowed_event_names=ARCH_EVENTS).to_obj()
+if not out["terminal_reached_point"]:
+    raise SystemExit("FAIL: 链路首跑未到终止事件 ⇒ 派工到执行的通路或时基出了问题")
+print(f"12) G2 真跑: run={out['run_id']} 拍数={out['n_ticks']} sim_time_us={out['sim_time_us']} "
+      f"事件={out['event_names']}")
+print(f"    事件摘要={out['events_sha256'][:16]} 墙钟={out['wall_start_us']}→{out['wall_end_us']}"
+      f"({out['wallclock_source']})")
 EOF
 
 echo "== 自检完成 (FAIL=${FAIL}) =="

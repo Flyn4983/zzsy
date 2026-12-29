@@ -20,7 +20,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Set, Tuple
+from typing import (Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence,
+                     Set, Tuple)
 
 from .errors import M6Error, M6PlanError, M6StateError
 from .params import (DECLARED_NOT_CONSUMED, MECHANISM_KEYS, MODULE_ID, NOT_CONSUMED_REASONS,
@@ -68,12 +69,25 @@ class Module:
     """批排产器。"""
 
     def __init__(self, plan_path: "str | Path", summary_path: "str | Path",
-                 completed_run_ids: Iterable[str] = (), executed_concurrency: int = 1) -> None:
+                 completed_run_ids: Iterable[str] = (), executed_concurrency: int = 1,
+                 kernel_factory: Optional[Callable[..., Any]] = None,
+                 clock: Optional[Callable[[], int]] = None) -> None:
         # 判据 6：磁盘产物是外部重资源 ⇒ 构造参数注入，模块内不猜默认路径
         self._plan_path = Path(plan_path)
         self._summary_path = Path(summary_path)
         self._completed: Set[str] = {str(c) for c in completed_run_ids}
         self._executed_concurrency = executed_concurrency
+        # G2 注入面（判据 6：内核与墙钟都是外部重资源）。**故意不给默认工厂**：给了就等于 m6
+        # 自己认定「默认内核 = S1 参考内核」，而「跑的是哪个内核」必须由装配层与出证说清楚。
+        if kernel_factory is not None and not callable(kernel_factory):
+            raise M6StateError(f"R-HAR-22 kernel_factory 须可调用（或 None 表示只出计划），"
+                               f"实得 {type(kernel_factory).__name__}")
+        if clock is not None and not callable(clock):
+            raise M6StateError(f"R-HAR-22 clock 须可调用（返回 int µs）或 None，"
+                               f"实得 {type(clock).__name__}")
+        self._kernel_factory = kernel_factory
+        self._clock = clock
+        self._outcomes: Dict[str, Any] = {}
         self._params: Dict[str, str] = {}
         self._recs: Optional[Tuple[PlanRecord, ...]] = None
         self._plan_sha: Optional[str] = None
@@ -172,6 +186,39 @@ class Module:
         self._dispatched.extend(take)
         return tuple(take)
 
+    # ------------------------------------------------------------------- run（G2）
+    def run(self, run_id: str, *, scenario: Sequence[Mapping], tick_budget: int,
+            allowed_event_names: Sequence[str]) -> Dict[str, Any]:
+        """真跑一个已排产的 run；返回出证 dict（完整 runlog/trace 属 m5，不是这里）。"""
+        from .runner import run_row            # 延迟导入：G1 用法不必碰 runner 路径
+        sched = self.schedule()
+        if run_id not in set(sched.planned_run_ids):
+            raise M6PlanError(f"R-HAR-20 run({run_id}) 不在本批计划里（计划 {len(sched.planned_run_ids)} "
+                              "个，续跑跳过项也不许跑）⇒ 派工与执行不同源")
+        if run_id not in set(self._dispatched):
+            raise M6StateError(f"R-HAR-20 {run_id} 尚未派工（已派工 {len(self._dispatched)} 个）"
+                               " ⇒ 先 step() 取工单再执行；排产表是唯一工单来源，绕过它的执行"
+                               "在 runlog 里没有任何对应记录")
+        if run_id in self._outcomes:
+            raise M6StateError(f"R-HAR-20 {run_id} 本实例已跑过 ⇒ 重跑请新开实例（同实例跑两遍，"
+                               "出证里两份 n_ticks 而 runlog 只有一条记录，事后对不上）")
+        if self._kernel_factory is None:
+            raise M6StateError("R-HAR-22 kernel_factory 未注入 ⇒ 不许真跑（m6 不内置默认内核："
+                               "默认值会让「跑的是哪个内核」变成不可查的暗知识）")
+        rec = next(r for r in (self._recs or ()) if r.run_id == run_id)
+        out = run_row(rec, kernel_factory=self._kernel_factory, scenario=scenario,
+                      tick_budget=tick_budget, allowed_event_names=allowed_event_names,
+                      clock=self._clock)
+        self._outcomes[run_id] = out
+        self._done.add(run_id)
+        return out.to_obj()
+
+    def dispatched_run_ids(self) -> Tuple[str, ...]:
+        return tuple(self._dispatched)
+
+    def outcome_run_ids(self) -> Tuple[str, ...]:
+        return tuple(self._outcomes)
+
     # ------------------------------------------------------- 自检与台账（判据 4/5）
     def used_param_ids(self) -> Set[str]:
         return set(self._consumed)
@@ -197,4 +244,12 @@ class Module:
                 problems.append(f"已派工 {len(self._dispatched)} > 计划 {len(sched.planned_run_ids)}")
             if self._done - set(sched.planned_run_ids):
                 problems.append("回报完成的 run 不在计划内")
+            if set(self._outcomes) - set(self._dispatched):
+                problems.append(f"已执行 {sorted(set(self._outcomes) - set(self._dispatched))[:2]}"
+                                " 未经派工 ⇒ 执行绕过了排产表")
+            not_term = sorted(rid for rid, o in self._outcomes.items() if not o.terminal)
+            if not_term:
+                problems.append(f"R-HAR-22 {len(not_term)} 个已执行 run 未到终止事件"
+                                f"（如 {not_term[0]}）⇒ 不许并进到达类统计；是 tick_budget 太小就加大"
+                                "后重跑，是场景本身到不了就明确标注后再出证")
         return problems

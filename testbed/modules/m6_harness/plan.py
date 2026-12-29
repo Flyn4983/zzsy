@@ -44,6 +44,7 @@ class PlanRecord:
     run_index: int
     cell: Mapping[str, Any]
     seed_ctx: Mapping[str, int]
+    pinned: Mapping[str, Any]
     line_no: int
 
     def strength(self) -> Optional[Any]:
@@ -89,7 +90,8 @@ def load_plan(path: "str | Path") -> Tuple[Tuple[PlanRecord, ...], str]:
             raise M6PlanError(f"R-HAR-08 plan 第 {line_no} 行 cell 须为对象")
         recs.append(PlanRecord(run_id=rid, batch_id=str(obj["batch_id"]), cell_id=str(obj["cell_id"]),
                                rep=obj["rep"], run_index=obj["run_index"], cell=obj["cell"],
-                               seed_ctx={k: int(sc[k]) for k in SEED_CTX_KEYS}, line_no=line_no))
+                               seed_ctx={k: int(sc[k]) for k in SEED_CTX_KEYS},
+                               pinned=dict(obj["pinned_by_doe"]), line_no=line_no))
     if not recs:
         raise M6PlanError(f"R-HAR-08 plan 为空: {p} ⇒ 一个 run 也没有，排产无从谈起")
     return tuple(recs), _sha256(p)

@@ -17,7 +17,11 @@ class M6PlanError(M6Error):
 
 
 class M6StateError(M6Error):
-    """状态机错误（未 configure / 未 reset 就用）。"""
+    """状态机错误（未 configure / 未 reset 就用）、以及 run 期注入契约错误（R-HAR-22/24）。"""
+
+
+class M6RunError(M6Error):
+    """真跑期错误（R-HAR-23 plan 缺钉值 / R-HAR-25 事件名单越界 / R-HAR-26 内核抛错上抛）。"""
 
 
 def fmt_err(key: str, rule: str, value: Any, allowed: str) -> str:

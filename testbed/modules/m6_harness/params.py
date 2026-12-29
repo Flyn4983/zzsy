@@ -30,8 +30,16 @@ rng_streams_and_scenario 而 plan 里 scenario_sample_seed 对同一格恒定不
   plan_path              → S0 产出的 *.plan.jsonl（**外部重资源 ⇒ 必须注入**，判据 6）
   summary_path           → S0 产出的 *.summary.json（disk_quota 预检的预计字节来源）
   completed_run_ids      → 续跑输入：已完成的 run_id 集合（resume_policy 只对它生效）
-（本批 G0/G1 **不登记** clock / kernel_factory：G1 只出计划、不跑内核，登记一个没人读的
-注入通道就是自己造空旋钮。G2 落地时再一起加，并同时写进 self_check 的自检项。）
+G2 落地时**一起**登记（键与消费点同批出现，否则就是空旋钮）：
+  kernel_factory         → runner.run_row() 造内核（**唯一**内核来源；None ⇒ 不许真跑）
+  clock                  → runner.run_row() 的墙钟（int µs）；本包**不 import time**，
+                           未注入 ⇒ 出证时刻为 null，而不是拿系统时间顶上（R-HAR-24）
+  scenario               → runner.run_row() 的 spawn 序列（每项 entity_id/position_m/velocity_m）；
+                           **无内置默认想定**：想定文件真源属 m2_blue/想定包，尚未落地（R-HAR-22）
+  tick_budget            → 封顶拍数，无默认值。默认值会把"没跑到终止事件"这件事藏起来；
+                           用完仍未到达 ⇒ 出证 terminal=false 并写进 notes（R-HAR-22）
+  allowed_event_names    → 事件名名单，装配层从 ARCH §18.6 真源递进来。m6 不跨包 import
+                           （与 m1/m3/m4 同纪律），也不在本地抄一份名单（两处名单=分叉源）
 规则号台账：
   R-HAR-01 plan 每格 rep 数与 reps_per_cell 不等 ⇒ 拒（规模无法验收；A 组"≥2000 局"靠它还原）
   R-HAR-02 rep_variance_source 声明与 plan 事实矛盾 ⇒ 拒（σ_within 含义会失真，δ_min 连带动）
@@ -44,6 +52,16 @@ rng_streams_and_scenario 而 plan 里 scenario_sample_seed 对同一格恒定不
   R-HAR-1x 参数类型/枚举/范围契约（与 m1/m3/m4 同纪律，fail-fast 不 clamp）
   R-HAR-20 状态机：未 configure 就 schedule / 未加载 plan 就出证 ⇒ 拒
   R-HAR-21 power_target 若出现在本模块任何消费路径 ⇒ 拒（D4 的机检，防止"顺手读掉"）
+  R-HAR-22 真跑期注入缺件（kernel_factory / scenario / tick_budget / allowed_event_names）⇒ 拒；
+           tick_budget 用完仍未见终止事件 ⇒ 出证 terminal=false（不当一次到达统计，但也不假装报错）
+  R-HAR-23 plan 行缺内核必需钉值（sys.clock.dt_s / tick_rate_hz / sys.seed.stream_map）⇒ 拒；
+           **不用注册表默认值补**——补出来的 run 不属于任何 plan_hash
+  R-HAR-24 墙钟只来自注入的 clock（int µs）；本包源码不 import time/datetime；未注入 ⇒ 出证
+           时刻为 null（缺件写成缺件，比拿系统时间顶上诚实）
+  R-HAR-25 收集到的事件名越出注入名单（装配层传 ARCH §18.6 真源）⇒ 拒：名单封闭是跨模块
+           可比的前提，先在 ARCH §18.6 登记再上代码
+  R-HAR-26 内核 step 抛错 ⇒ 包成 M6RunError 原样上抛，**不吞、不改判、不自动重跑**
+           （重跑属 G3，前置是"已写 trace 不得续写"，m5_trace 未落地）
 """
 from __future__ import annotations
 
@@ -103,7 +121,10 @@ assert set(NOT_CONSUMED_REASONS) == set(DECLARED_NOT_CONSUMED), NOT_CONSUMED_REA
 assert all(len(v) > 60 for v in NOT_CONSUMED_REASONS.values()), "理由短到说不清就是假话"
 
 #: 机制键（注入通道；R-TIME-03 空旋钮规矩的反面对策：每个键都登记并写明消费位置）
-MECHANISM_KEYS: Tuple[str, ...] = ("plan_path", "summary_path", "completed_run_ids")
+MECHANISM_KEYS: Tuple[str, ...] = (
+    "plan_path", "summary_path", "completed_run_ids",
+    "kernel_factory", "clock", "scenario", "tick_budget", "allowed_event_names",
+)
 
 #: plan.jsonl 必需字段（R-HAR-08；真源＝testbed/s0/doe.py 的产出，勿在此另立口径）
 PLAN_REQUIRED_KEYS: Tuple[str, ...] = (
