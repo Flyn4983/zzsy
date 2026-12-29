@@ -356,6 +356,22 @@ def bt_win_probability(gamma: Dict[str, float], a: str, b: str) -> float:
     return gamma[a] / (gamma[a] + gamma[b])
 
 
+# ── ㉝ RNG 归属三常量（m1/s1/m4 共用 tests/test_rng_domain_isolation.py 那一条机检）────
+# m4 是全仓第三处构造随机流的地方，此前**既没进流域台账、命名空间也硬编码在 f-string 里**
+# （`f"bt-bootstrap:{seed}"`）。它不占 spawn 流域：这里没有 SeedSequence，隔离全靠 key 前缀
+# + 调用方传入的 master_seed（见 module.py 的 seed=f"{master_seed}:{rule_id}:{a}:{b}"）。
+# 于是有两件事必须钉住，缺一条就是静默退化：
+#   · _RNG_NS 跨模块唯一（与 m1_channel / s1_kernel 不撞）；
+#   · seed 形参**不许有默认值**——一旦给了默认，所有批次的重抽样变成同一条流，
+#     而 CI 长得跟真的一样（机检：inspect.signature，见对拍测试）。
+_RNG_OWNER = "m4_adjudicator"
+_RNG_NS = "bt-bootstrap"
+# 播种方式的**唯一说法**（公开名，因为 module.py 的出证串要拼它，不能两处各敲一遍）。
+# 对拍测试按本文件的实际写法反推这个串：`Random(f"…")` ⇒ str-key、
+# `Random(int.from_bytes(sha256…))` ⇒ sha256-key、有 SeedSequence ⇒ SeedSequence.spawn。
+RNG_BACKEND_FORM = "random.Random(str-key)"
+
+
 def bt_bootstrap_ci(pairs: Sequence[Pair], a: str, b: str, ci_level: float,
                     seed: str, rounds: int = 200) -> Tuple[float, float, float]:
     """对局有放回重抽样 ⇒ P(a 胜 b) 的分位数 CI（置信水平取 ci_level）。
@@ -363,7 +379,7 @@ def bt_bootstrap_ci(pairs: Sequence[Pair], a: str, b: str, ci_level: float,
     重抽样里若某 arm 掉出样本，该局重抽样退化 ⇒ 跳过并计数；有效轮数 < rounds/2
     ⇒ R-ST-02（样本太薄，区间不可信，宁缺毋伪）。
     """
-    rng = random.Random(f"bt-bootstrap:{seed}")
+    rng = random.Random(f"{_RNG_NS}:{seed}")
     valid: List[float] = []
     for r in range(rounds):
         sample = [pairs[rng.randrange(len(pairs))] for _ in pairs]

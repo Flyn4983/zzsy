@@ -32,8 +32,11 @@ except ImportError:  # pragma: no cover - 降级保险丝
     default_rng = None  # type: ignore[assignment]
     HAS_NUMPY = False
 
-# 模块流域号（1 = m1_channel 已占用；2 = s1 内核；新增模块顺延，不得复用）
+# ── ㉝ RNG 归属三常量（见 testbed/modules/m1_channel/rng.py 同款注释与对拍测试）
+# "顺延、不得复用"此前只是注释里的话，㉝ 起机检：复用流域 ⇒ 红；新模块没登记 ⇒ 红。
+_RNG_OWNER = "s1_kernel"
 _SPAWN_DOMAIN = 2
+_RNG_NS = "s1_kernel"
 
 
 def purpose_seed_int(master_seed: int, run_index: int, purpose: str) -> int:
@@ -43,7 +46,7 @@ def purpose_seed_int(master_seed: int, run_index: int, purpose: str) -> int:
     测试能用同一公式独立复算、钉死派生规则（"公式进不了测试 = 没公式"）。
     """
     digest = hashlib.sha256(
-        f"s1_kernel|{_SPAWN_DOMAIN}|{master_seed}|{run_index}|{purpose}".encode("utf-8")
+        f"{_RNG_NS}|{_SPAWN_DOMAIN}|{master_seed}|{run_index}|{purpose}".encode("utf-8")
     ).digest()
     return int.from_bytes(digest[:8], "big")
 
@@ -78,7 +81,7 @@ class KernelRng:
             ss = SeedSequence(master, spawn_key=(_SPAWN_DOMAIN, run_index))
             for name, child in zip(KERNEL_STREAM_NAMES, ss.spawn(len(KERNEL_STREAM_NAMES))):
                 self._generators[name] = default_rng(child)
-            self.backend = "numpy.random.SeedSequence.spawn(domain=2)"
+            self.backend = f"numpy.random.SeedSequence.spawn(domain={_SPAWN_DOMAIN})"
         else:  # pragma: no cover - 降级路径
             for name in KERNEL_STREAM_NAMES:
                 self._generators[name] = None

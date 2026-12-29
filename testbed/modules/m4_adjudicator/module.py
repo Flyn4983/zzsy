@@ -75,6 +75,7 @@ from .params import (
 )
 from .rules import Rule, RuleTable, load_rule_table, resolve_rule_table_path
 from .stats import (
+    RNG_BACKEND_FORM,
     bt_bootstrap_ci,
     bt_win_probability,
     cohens_kappa,
@@ -170,7 +171,12 @@ class Module:
             module_id=MODULE_ID,
             version=MODULE_VERSION,
             contract=MODULE_CONTRACT,
-            rng_backend="random.Random(sha256-key)（仅 BT bootstrap 重抽样，无仿真随机性）",
+            # ㉝ 更正：原写 "random.Random(sha256-key)"，而 stats.bt_bootstrap_ci 是把字符串
+            # **直接**交给 random.Random（CPython 内部是 MT19937 的字符串播种），全仓走
+            # sha256 key 的是 m1/s1 的**降级**后端。出证把播种方式说错 ⇒ 复现的人按错的
+            # 公式重算。现在串的前缀取自 stats.RNG_BACKEND_FORM（播种方式的唯一说法），
+            # 并由 tests/test_rng_domain_isolation.py 按 stats.py 实际写法反推核对。
+            rng_backend=f"{RNG_BACKEND_FORM}（仅 BT bootstrap 重抽样，无仿真随机性）",
             registry_baseline=REGISTRY_BASELINE,
             consumes=tuple(ASSESSED_PARAM_IDS),
             mechanism_inputs=MECHANISM_KEYS,

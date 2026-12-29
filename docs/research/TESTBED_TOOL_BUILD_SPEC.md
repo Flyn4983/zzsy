@@ -638,6 +638,70 @@ ms 判据的 δ 都必须有对应行（新加判据忘了算账 ⇒ 红）、�
 （`L4_ALLOWED_KINDS`），㉜ 记错一个闸门公式，共同点是"听起来太像正确答案"。两次能被抓住，
 都是因为另一处代码或文档被迫写出了同一个量 ⇒ **能两两对拍的口径就值得立一条机检**。
 
+### 7.22 ㉝ RNG 流域号与 key 命名空间：一条"只有跨模块才看得见"的闸
+
+**起因**：还是 m6 侦察顺手做的事——把全仓**构造随机流的地方**摆到一张表上，一共三处，
+而它们的隔离手段并不是一套：
+
+- `m1_channel/rng.py`：`SeedSequence(master, spawn_key=(1, run_index))`——流域号是**内联字面量**，
+  机检读不出一个散在调用里的 `1`；降级后端 key 前缀 `"m1_channel"`，**不含流域号**。
+- `s1/rng.py`：`spawn_key=(_SPAWN_DOMAIN=2, run_index)`——这里是常量，但与 m1 不是同一套写法。
+- `m4_adjudicator/stats.py`：BT bootstrap 的 `random.Random(f"bt-bootstrap:{seed}")`——前缀**硬编码**
+  在 f-string 里，既没进任何台账，`_RNG_NS` 这类常量也不存在。
+
+**为什么这值得单立一条闸**：流域号是**跨模块量**，而现有 RNG 测试全是"模块内自证"（m1 验
+自己可复现、S1 验自己可复现）。两个模块一旦撞号（第二个把 `spawn_key=(2, …)` 抄走），两边各自
+照样可复现、全仓照样全绿，但同一 `master_seed` 下通道丢包与内核速度噪声取的是**同一串数**——
+"逐用途独立"这条设计前提静默失效，结果侧只表现为"相关性略高"，是最难发现的一类。所以只能在
+**派生源**立闸。
+
+**RNG 流域分配表**（唯一真源＝各文件里的 `_RNG_OWNER`/`_SPAWN_DOMAIN`/`_RNG_NS` 三常量；
+台账快照＝`tests/test_rng_domain_isolation.py::EXPECTED`；新增/改动必须同一次改这张表，否则红）：
+
+| `_RNG_OWNER` | `_SPAWN_DOMAIN` | `_RNG_NS`（key 前缀） | 出证写法 `rng_backend` | 备注 |
+|---|---|---|---|---|
+| `m1_channel` | 1 | `m1_channel` | `numpy.random.SeedSequence.spawn`／降级 `random.Random(sha256-key)` | 降级 key 不含流域号 ⇒ 命名空间是降级路径**唯一**隔离依据 |
+| `s1_kernel` | 2 | `s1_kernel` | 同上（`domain=2` 写进 `KernelRng.backend`） | 内核、非可插拔模块 ⇒ 无 `ModuleMeta`，声明面豁免在此记明 |
+| `m4_adjudicator` | —（本处无 `SeedSequence`） | `bt-bootstrap` | `random.Random(str-key)`，取自 `stats.RNG_BACKEND_FORM` | 隔离＝前缀 + 调用方带的 `master_seed`；不占 spawn 流域 |
+| `m2_blue`（待建） | **3（预定）** | `m2_blue` | — | 落地时同改本表与 `EXPECTED`；**别把注册表 `stream_map` 的号当流域号** |
+| 4 及以后 | 未分配 | — | — | 顺延、不得复用；复用即红 |
+
+**于是隔离依据有四层，少查一层就是给另外三层留后门**：① 流域号跨模块唯一（numpy 后端）；
+② key 命名空间跨模块唯一（降级后端与 bootstrap 只靠它）；③ 常量必须**真出现在派生调用里**
+（`SeedSequence(...)` 里没 `_SPAWN_DOMAIN` ⇒ 疑似内联字面量；`sha256(...)` 里没 `_RNG_NS`；
+`random.Random(...)` 既没用 `_RNG_NS` 也没喂同文件派生值 ⇒ 命名空间闸管不到它；前缀必须当真前缀
+用），否则"唯一"只是一行没人读的赋值——㉚ 的"挂着但没执行"同族；④ 出证侧对拍：`rng_backend`
+说的播种方式必须等于代码的**实际写法**（`_forms()` 按代码反推，声明必须落在推得的集合里）。
+
+**④ 当场抓到一处假声明**：m4 的出证写的是 `random.Random(sha256-key)`，而 `bt_bootstrap_ci` 是把
+字符串**直接**交给 `random.Random`（CPython 内部走 MT19937 的字符串播种），全仓真走 sha256 key 的是
+m1/s1 的**降级**后端。出证把播种方式说错 ≈ 复现的人按错的公式重算 ⇒ 现在串的前缀取自
+`stats.RNG_BACKEND_FORM`（播种方式只许这一处说法），由测试按 `stats.py` 实际写法反推核对。同侧另钉
+两条：`bt_bootstrap_ci(seed=...)` 形参**不许有默认值**（一旦有 ⇒ 所有批次共用一条重抽样流，而 CI
+打印出来跟真的一样），调用点的 seed 串必须真带 `master_seed`，`reset()` 的 R-M4-02 行为侧再钉一次。
+
+**扫描口径踩过两个坑，写死在 `_code_only()`／`_no_plain_str()` 里**：注释与 docstring 里提一句
+`SeedSequence(` 不算造了随机流；**普通字符串字面量**里出现 `random.Random(` 也不算（m1 的 meta 串、
+`RNG_BACKEND_FORM` 都是"说到但没做"），但 **f-string 必须保留**，否则 `_RNG_NS` 会被自己的剥离逻辑
+吃成空串——这条我是真红过一轮才发现的。
+
+**顺带记一条不利事实**：注册表 `sys.seed.stream_map` 的**值当前不参与任何派生**（实测换掉整个 map
+⇒ 出值逐位不变），隔离只来自流域号 + `STREAM_NAMES` 的固定序。而它写作 `{m1_video:1, m1_ctrl:2,
+m2_blue:3, sensors:4}`，与 spawn 流域号撞成**两套编号**——读注册表的人会以为 `m2_blue: 3` 已替 m2 占好
+流域。`test_registry_stream_map_numbers_do_not_participate_in_derivation` 刻意写成"证明它没用"；等 m2/m6
+真按 map 分配流时它会红，那时翻成正向闸（map 的号须与流域台账一致）。
+
+**改动**（三常量入册 + 出证更正，**流域号一个没换 ⇒ 已有结论不受影响**，golden 值逐值钉在新测试里）：
+`m1_channel/rng.py`、`s1/rng.py` 各补 `_RNG_OWNER`/`_SPAWN_DOMAIN`/`_RNG_NS`；`stats.py` 新增 `_RNG_OWNER`/
+`_RNG_NS`/`RNG_BACKEND_FORM`；`m4/module.py` 的 `rng_backend` 改由常量拼串。新建
+`tests/test_rng_domain_isolation.py`（13 条：正向 7 + 反向对照 6，审计函数全是纯函数，反向对照与正向
+走同一段逻辑；空扫描与"没有任何 `rng_backend=` 声明"都按违规处理）。
+
+**读数**：基线 **599 → 612 passed**（+13）；`check_testbed.sh` FAIL=0（含 ⑧⑨⑩）。
+
+**教训（一句）**：**模块内自证只证明"我自己可复现"**；凡是跨模块共享的量（流域号、命名空间、
+事件名、参数 id），闸必须立在**派生源的两两对拍**上，否则全绿与正确是两件事。
+
 ## 8. S0 前处理／DoE 编译器（v1.1 新增，建造泳道按此实现）
 
 > 职责边界：S0 **只产计划，不跑仿真**。跑是 S1/席位层的事。S0 的全部价值在于

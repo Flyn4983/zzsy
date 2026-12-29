@@ -23,6 +23,18 @@ except ImportError:  # pragma: no cover - 本机装有 numpy，此路径为降�
 # 子流名（顺序固定 ⇒ spawn 序号固定 ⇒ 跨版本可复现；增删须升模块 minor 版本）
 STREAM_NAMES: List[str] = ["video_loss", "ctrl_loss", "gnss_noise", "los_draw"]
 
+# ── ㉝ RNG 归属三常量（唯一真源在本文件；跨模块对拍见 tests/test_rng_domain_isolation.py）
+# _RNG_OWNER：这块随机性归谁。机检按它建台账，所以**新增随机流必须在这里登记**，
+#             登记不到就红（红是刻意的：逼着同一次改动把"流域号分配表"一起改掉）。
+# _SPAWN_DOMAIN：numpy 后端的隔离依据（spawn_key 第一位）。㉝ 之前这里是**内联字面量
+#             (1, run_index)**——值没错，但机检只能读常量，读不出散在调用里的 1。
+# _RNG_NS：key 命名空间。两条后端隔离手段不同（numpy 靠 spawn_key，降级靠 key 前缀，
+#             而 m1 的降级 key **不含流域号**），所以两条都得各自唯一、各自进机检。
+#             同名一套（m1/s1/m4 三处共用一条机检）⇒ 叫 _RNG_NS 而不是 _FALLBACK_NS。
+_RNG_OWNER = "m1_channel"
+_SPAWN_DOMAIN = 1
+_RNG_NS = "m1_channel"
+
 
 class StreamRng:
     """m1_channel 的命名随机流集合：每个子流一条独立流。
@@ -48,7 +60,7 @@ class StreamRng:
         if HAS_NUMPY:
             # spawn_key 提供 (模块流域, run) 两级域分离；run 之间、模块之间不复用流
             # （numpy 2.x 的 seed 仅可按位置传；spawn_key 显式传元组）
-            ss = SeedSequence(master, spawn_key=(1, run_index))
+            ss = SeedSequence(master, spawn_key=(_SPAWN_DOMAIN, run_index))
             for name, child in zip(STREAM_NAMES, ss.spawn(len(STREAM_NAMES))):
                 self._generators[name] = default_rng(child)
             self.backend = "numpy.random.SeedSequence.spawn"
@@ -59,7 +71,7 @@ class StreamRng:
 
     def _fallback_gen(self, name: str) -> random.Random:
         digest = hashlib.sha256(
-            f"m1_channel|{self.master_seed}|{self.run_index}|{name}".encode("utf-8")
+            f"{_RNG_NS}|{self.master_seed}|{self.run_index}|{name}".encode("utf-8")
         ).digest()
         return random.Random(int.from_bytes(digest[:8], "big"))
 
