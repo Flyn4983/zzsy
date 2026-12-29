@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from testbed.s0.doe import compile_doe
+from testbed.s0.doe import DEFAULT_TRACE_BYTES_PER_RECORD, compile_doe
 from testbed.s0.errors import DoeError
 from testbed.x.registry import Registry
 
@@ -46,7 +46,7 @@ BASE = {
         {"param": "m2_blue.strength_g", "levels": ["G2"]},
     ],
     "budget": {"disk_quota_gb": 400, "entity_count": 20, "trace_sample_hz": 10,
-               "run_duration_s": 300, "trace_bytes_per_record": 286},
+               "run_duration_s": 300, "trace_bytes_per_record": DEFAULT_TRACE_BYTES_PER_RECORD},
 }
 
 
@@ -408,7 +408,7 @@ def test_r_doe_07_positive_under_quota_passes(tmp_path, reg):
     d = copy.deepcopy(BASE)
     d["budget"]["disk_quota_gb"] = 20
     res = compile_doe(write_doe(tmp_path, d), registry=reg)
-    assert res.estimated_bytes == 90 * 10 * 300 * 20 * 286   # 1_544_400_000
+    assert res.estimated_bytes == 90 * 10 * 300 * 20 * DEFAULT_TRACE_BYTES_PER_RECORD
 
 
 # ---------------------------------------------------------------------------

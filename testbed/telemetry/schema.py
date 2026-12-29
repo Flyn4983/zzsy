@@ -3,11 +3,20 @@
 契约来源:
 - SPEC §0/§4 — telemetry/schema.py 是记录字段的唯一定义处; 三类日志严格分离。
 - ARCH §15.1 — 统一字段前缀: run_id · tick · sim_time_us · wall_ns · clock_src ·
-  clock_dev_ms · module · module_version · seq · seat_id · entity_id · kind · payload。
-  （R-TIME-01 裁决: §15.1 原写法 sim_time_s 统一改为 sim_time_us, int64 微秒, 见下。）
-- ARCH §13.7 — sim_time_us 与 wall_ns 双时基 + clock_dev_ms 三者必写（量化偏差随结论走）。
+  clock_dev_us · module · module_version · seq · seat_id · entity_id · kind · payload。
+  （R-TIME-01 裁决: §15.1 原写法 sim_time_s 统一改为 sim_time_us, int64 微秒, 见下。
+   R-TIME-04 裁决: 原 clock_dev_ms(float) 统一改为 clock_dev_us, int64 微秒, 见下。）
+- ARCH §13.7 — sim_time_us 与 wall_ns 双时基 + clock_dev_us 三者必写（量化偏差随结论走）。
 - ARCH §18.2 — 席位超时/掉线/崩溃必须产出的机检事件名。
 - ARCH §18.5 — 存储预算以"单条记录字节数"为输入, 故记录键序固定以便实测稳定。
+
+**封套时间量总则（SPEC §7.17, ㉙ v1.1.0; 后来人勿再翻案）**:
+> 记录封套层（进 trace.jsonl / events.jsonl 字节流的时间量）**一律 int64 微秒**;
+> **模块内部**与**报表层**的相对量保留 `_ms` 后缀（staleness_ms / ctrl_fresh_ms / now_ms 不变）。
+> clock_dev 是**封套字段**（参与逐字节比对）⇒ 归前半句（clock_dev_us, int）; 那两个 `_*_ms`
+> 是模块内部量 ⇒ 归后半句。旧档解释口径: spec_version ≤ 1.0.0 的 trace 用 clock_dev_ms(float),
+> 按 clock_dev_us ≈ round(clock_dev_ms × 1000) 解释并写明该 run 由 1.0.0 工具产出;
+> **不写映射代码**（本工具链无 trace 读取器, 留没人用的映射常量就是空旋钮）。
 
 纪律: 只用标准库; 不做判定（判定只在 S3, ARCH §15.2-5）。
 """
@@ -46,9 +55,13 @@ SIM_TIME_FIELD = "sim_time_us"
 # seq/sim_time_us/wall_ns/run_id 为"必带"核心字段, 缺任一 => 拒绝写入并抛错（任务点 2）。
 REQUIRED_CORE_FIELDS = ("seq", SIM_TIME_FIELD, "wall_ns", "run_id")
 
-# clock_dev_ms: 必带"键", 允许显式 null（拿不到时写 null 并记 diag, 任务点 3;
-# 但**不得恒写 0** —— 由调用方传入或按 wall_ns 与 sim_time_us 推算）。
-CLOCK_DEV_FIELD = "clock_dev_ms"
+# clock_dev_us（R-TIME-04 裁决, SPEC §7.17; 曾用名 clock_dev_ms, float）：
+# - 必带"键"; 类型 **int64 微秒**（可为负）, 与 sim_time_us 同时基同单位; 浮点禁止进字节流
+#   （末位舍入/repr 跨 writer 不同 ⇒ 逐字节比对崩, 重放主张就靠逐字节比对撑）;
+# - 允许显式 null（拿不到时写 null 并记 diag, 任务点 3）;
+# - **不得恒写 0** —— 由调用方传入或按 wall_ns 与 sim_time_us 相对首条记录的锚点推算。
+# 类型纪律见下方 check_clock_dev_us（与 sim_time_us 同一纪律: 只接受 int, 不 clamp）。
+CLOCK_DEV_FIELD = "clock_dev_us"
 
 # ARCH §15.1 统一字段前缀; 写入时按键序重排, 其余键按字典序附后（可复现字节序）。
 CANONICAL_FIELD_ORDER = (
@@ -212,6 +225,28 @@ def check_core_fields(record: Mapping, expect_run_id: str, expect_seq: int) -> N
             f"seq 跳号: 流内期望 {expect_seq}, 实得 {record['seq']!r}"
             f"（ARCH §15.2-3: 跳号即判该 run 作废, 写入时即校验）"
         )
+
+
+def check_clock_dev_us(value):
+    """校验 clock_dev_us 取值类型（SPEC §7.17 R-TIME-04, 封套层类型纪律）。
+
+    允许域: **int**（int64 微秒, 可为负）或显式 `None`（"确实拿不到"语义, 写 null 由调用方记 diag）。
+    其余一律拒, 错误串带 实得= 与 允许域=:
+    - float —— 含 `12.0` 这类"看起来是整数"的 float: 浮点进规范字节流后跨 writer 的
+      末位舍入/repr 不同 ⇒ 逐字节比对崩, 重放主张就靠逐字节比对撑（与 sim_time_us 同一纪律）;
+    - bool —— Python 的 isinstance(True, int) 为真, 属类型谎报, 一律拒;
+    - NaN / inf —— 随 float 一并出局;
+    - str 等其它 —— 类型不符即拒, 不做 int("12") 折算。
+    不 clamp、不"四舍五入后收下"、不静默转换。返回原值; 非法抛 RecordValidationError。
+    """
+    if value is None or (isinstance(value, int) and not isinstance(value, bool)):
+        return value
+    raise RecordValidationError(
+        f"{CLOCK_DEV_FIELD} 只接受 int（int64 微秒, 可为负）或显式 None"
+        f"（R-TIME-04: float 一律拒——含整值 float 如 12.0; bool/NaN/inf/字符串一律拒; "
+        f"不 clamp、不四舍五入后收下, 与 sim_time_us 同一纪律）, "
+        f"实得={value!r}, 允许域=int64 微秒(int) | 显式 None"
+    )
 
 
 def canonicalize(record: Mapping) -> dict:

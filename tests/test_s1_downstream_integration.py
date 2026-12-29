@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from testbed.s0.doe import compile_doe
+from testbed.s0.doe import DEFAULT_TRACE_BYTES_PER_RECORD, compile_doe
 from testbed.modules.m1_channel import Grid2DTable, Module as M1Module
 from testbed.modules.m1_channel import GoldenTableLosOracle
 from testbed.modules.m3_station import (
@@ -258,7 +258,7 @@ DOE_DOC = {
                         "sys.meas.sync_check_daily"],
     "factors": [{"param": "m1_channel.video_loss_rate", "levels": [0.0]}],
     "budget": {"disk_quota_gb": 1.0, "entity_count": 20, "trace_sample_hz": 10,
-               "run_duration_s": 10, "trace_bytes_per_record": 286},
+               "run_duration_s": 10, "trace_bytes_per_record": DEFAULT_TRACE_BYTES_PER_RECORD},
 }
 
 

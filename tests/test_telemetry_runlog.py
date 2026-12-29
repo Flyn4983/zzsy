@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 
 import pytest
 
@@ -113,6 +114,8 @@ def test_bad_field_types_rejected(tmp_path):
     with pytest.raises(schema.RecordValidationError):
         w.trace(_rec(sim_time_us=0.5))           # R-TIME-01: 浮点秒/非 int 一律拒写
     with pytest.raises(schema.RecordValidationError):
+        w.trace(_rec(sim_time_us=float("inf")))  # inf 随 float 一并出局（旧 clock_dev 用例里的这半, 拆回本位）
+    with pytest.raises(schema.RecordValidationError):
         w.trace(_rec(run_id="BB999__cafebabe__r0001"))  # 跨 run 混写拒绝
     w.close()
 
@@ -161,43 +164,171 @@ def test_seq_gap_in_file_detected_by_verify(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# 4) clock_dev_ms：推算 / 显式值 / 显式 null+diag（任务点 3 / ARCH §13.7）
+# 4) clock_dev_us：推算 / 显式 int / 显式 null+diag（任务点 3 / ARCH §13.7 /
+#    SPEC §7.17 R-TIME-04：封套层 int64 微秒，写入侧只接受 int，float 一律拒）
 # ---------------------------------------------------------------------------
-def test_clock_dev_derived_not_always_zero(tmp_path):
+# 四条钉子（每条带反向对照，"只有反例等于没校"，SPEC §7.12.1 ㉗ 教训）：
+#   A 显式类型纪律：int 原样写出；float(含整值 12.0)/bool/NaN/inf/字符串 一律拒
+#   B 派生值类型必须 int，锚点条 == 0（整数 `0` 不是 `0.0`）
+#   C 有漂移双时基 ⇒ 派生非零且逐项等于手算（手算过程逐条写在测试里）
+#   D 显式 None ⇒ 写 null + 一条 diag，且 diag 文案不再出现 `_ms`
+
+
+def test_clock_dev_us_A_int_ok_float_and_bool_rejected(tmp_path):
+    """钉子 A：显式传 12 ⇒ 原样写 12；传 12.0（"看着像整数"的 float）⇒ 必须拒。
+
+    反向对照两向都钉：① 反例 float(含整值)/bool/NaN/inf/字符串 ⇒ 拒且**零字节**；
+    ② 正例 int（含负 int64）⇒ 通过且逐字节原样（不被派生值改写、不写成 12.0）。
+    """
     w = _open(tmp_path)
-    # 锚点：wall 0ns @ sim 0µs；第二条：墙钟走了 1.005 s，仿真只走 1_000_000 µs ⇒ 偏差 5 ms
+    # --- 反例 1：整值 float 也拒（R-TIME-04 核心纪律：float 不进规范字节流）---
+    with pytest.raises(schema.RecordValidationError) as ei:
+        w.trace(_rec(sim_time_us=100, clock_dev_us=12.0))
+    msg = str(ei.value)
+    assert "实得=" in msg and "允许域=" in msg, msg   # 错误串形状
+    # --- 反例 2：bool / NaN / inf / 字符串 同样出局 ---
+    for bad in (True, False, float("nan"), float("inf"), "12"):
+        with pytest.raises(schema.RecordValidationError):
+            w.trace(_rec(sim_time_us=100, clock_dev_us=bad))
+    # events 流同一纪律（同走 _compose）
+    with pytest.raises(schema.RecordValidationError):
+        w.event("VideoLinkDown", _rec(clock_dev_us=12.0))
+    assert _lines(tmp_path / RUN_ID / "trace.jsonl") == []      # 被拒 ⇒ 一个字节都没有
+    assert _lines(tmp_path / RUN_ID / "events.jsonl") == []
+    # --- 正例：int 原样写出（含负值，int64 可为负）---
+    w.trace(_rec(sim_time_us=100, clock_dev_us=12))
+    w.trace(_rec(sim_time_us=200, clock_dev_us=-345))
+    w.close()
+    raw = _lines(tmp_path / RUN_ID / "trace.jsonl")
+    assert [json.loads(ln)["seq"] for ln in raw] == [0, 1]      # 拒绝不影响 seq 游标
+    assert '"clock_dev_us":12' in raw[0] and '"clock_dev_us":12.0' not in raw[0]
+    assert '"clock_dev_us":-345' in raw[1]
+
+
+def test_clock_dev_us_B_derived_is_int_anchor_zero(tmp_path):
+    """钉子 B：键缺失 ⇒ 派生值类型必须是 int（非 bool）；锚点条 == 0（整数不是 0.0）。
+
+    反向对照：v1.0.0 实现锚点写 `0.0`、非锚点写长 float（如 5.0000000000000001e-9*…）,
+    该字节级断言（`"clock_dev_us":0` 且无 `"clock_dev_us":0.0`、值里无小数点）全部抓住；
+    isinstance+非 bool 断言抓住 `True`（isinstance(True, int) 为真）混进派生路径。
+    """
+    w = _open(tmp_path)
+    # 锚点 wall 0ns @ sim 0µs；第二条墙钟走了 1.005 s、仿真走 1_000_000 µs ⇒ 漂移 +5 ms = +5000 µs
     w.trace(_rec(sim_time_us=0, wall_ns=0))
     w.trace(_rec(sim_time_us=1_000_000, wall_ns=1_005_000_000))
     w.close()
-    devs = [r["clock_dev_ms"] for r in _read_jsonl(tmp_path / RUN_ID / "trace.jsonl")]
-    assert devs[0] == 0.0                          # 锚点为 0 是定义使然
-    assert abs(devs[1] - 5.0) < 1e-9               # 由双时基推算, 不恒写 0
-    assert devs[0] != devs[1]
+    devs = [r[schema.CLOCK_DEV_FIELD] for r in _read_jsonl(tmp_path / RUN_ID / "trace.jsonl")]
+    assert devs[0] == 0 and devs[1] == 5000          # == 抓不住 0.0≡0, 类型与字节断言才钉死
+    for d in devs:
+        assert isinstance(d, int) and not isinstance(d, bool)
+    raw = _lines(tmp_path / RUN_ID / "trace.jsonl")
+    assert '"clock_dev_us":0,' in raw[0]             # 锚点是 `0`（后面接别的键）
+    assert '"clock_dev_us":0.0' not in raw[0]
+    assert '"clock_dev_us":5000,' in raw[1]
+    # 字节级反例：clock_dev_us 的值里出现小数点/科学计数（float repr 漏进）⇒ 违 R-TIME-04
+    assert not [ln for ln in raw if re.search(r'"clock_dev_us":-?\d*(?:\.\d|[eE])', ln)]
 
 
-def test_clock_dev_explicit_value_preserved(tmp_path):
+def test_clock_dev_us_C_drift_derivation_matches_handcalc(tmp_path):
+    """钉子 C：有漂移的双时基 ⇒ 派生值非零、且与手算**逐项相等**（含负值与舍入）。
+
+    派生式（SPEC §7.17 R-TIME-04）：
+        dev_us = round(((wall_ns − w0) − (sim_time_us − s0)·1000) / 1000)
+    锚点 (w0, s0) = 本 run 首条记录 = (10_000_000_000 ns, 3_000_000 µs)。
+
+    手算过程（逐条, 数字全部手推——㉗ 教训："口径/分母漂移靠人读"吃过亏）：
+      seq0 锚点:  wall=10_000_000_000 sim=3_000_000
+            Δw=0 ns;  Δs·1000=0 ns;  (0−0)/1000=0      ⇒ 0      （锚点定义使然）
+      seq1:       wall=10_100_003_000 sim=3_100_000
+            Δw=100_003_000;  Δs·1000=100_000·1000=100_000_000
+            差=3_000 ns;  /1000=3.0                    ⇒ 3      （墙钟超前, 正值）
+      seq2:       wall=10_199_993_000 sim=3_200_000
+            Δw=199_993_000;  Δs·1000=200_000_000
+            差=−7_000 ns;  /1000=−7.0                  ⇒ −7     （墙钟落后, 负值）
+      seq3:       wall=10_301_250_000 sim=3_300_000
+            Δw=301_250_000;  Δs·1000=300_000_000
+            差=1_250_000 ns;  /1000=1250.0             ⇒ 1250   （1.25 ms 级漂移）
+      seq4:       wall=10_400_000_700 sim=3_400_000
+            Δw=400_000_700;  Δs·1000=400_000_000
+            差=700 ns;  /1000=0.7 → round             ⇒ 1      （舍入=1 ⇒ 抓住 int()截断=0
+                                                                  与 float 直通=0.7 两种退化）
+    （刻意避开 .5 平局（500/1500 ns）：规范把式子钉为 round(), 平局语义随其内置行为,
+      本测试不依赖平局, 免得把"钉公式"变成"钉舍入约定"。）
+
+    反向对照（函数末）：零漂移双时基（wall 严格 = sim·1000 推进）⇒ 派生值**逐个恰为 int 0**
+    ⇒ 证明公式不"凭空造漂移"；与主序列的"非零、可负、舍入"合起来排除
+    "恒写 0 / 只写正 / 截断 / float 直通" 四类退化实现。
+    """
+    handcalc = [0, 3, -7, 1250, 1]                   # 上面逐条手推的结果
+    inputs = [
+        (10_000_000_000, 3_000_000),                 # seq0 锚点
+        (10_100_003_000, 3_100_000),                 # seq1 → +3 µs
+        (10_199_993_000, 3_200_000),                 # seq2 → −7 µs
+        (10_301_250_000, 3_300_000),                 # seq3 → +1250 µs
+        (10_400_000_700, 3_400_000),                 # seq4 → round(0.7)=1
+    ]
     w = _open(tmp_path)
-    w.trace(_rec(clock_dev_ms=12.5))
+    for wall, st in inputs:
+        w.trace(_rec(sim_time_us=st, wall_ns=wall))  # 不传 clock_dev_us ⇒ 走派生路径
     w.close()
-    assert _read_jsonl(tmp_path / RUN_ID / "trace.jsonl")[0]["clock_dev_ms"] == 12.5
+    devs = [r[schema.CLOCK_DEV_FIELD] for r in _read_jsonl(tmp_path / RUN_ID / "trace.jsonl")]
+    assert devs == handcalc                          # 逐项相等（list 相等逐元素, 含 int 类型）
+    assert all(isinstance(d, int) and not isinstance(d, bool) for d in devs)
+    assert any(d != 0 for d in devs[1:])             # 派生值非零（不"恒写 0"）
+    # 反向对照：零漂移 ⇒ 恰为 [0,0,0,0]（每个都是 int 0）
+    w2 = _open(tmp_path / "nolag")
+    for i in range(4):
+        w2.trace(_rec(sim_time_us=250_000 * i, wall_ns=1_000_000_000 + 250_000 * i * 1000))
+    w2.close()
+    devs0 = [r[schema.CLOCK_DEV_FIELD] for r
+             in _read_jsonl(tmp_path / "nolag" / RUN_ID / "trace.jsonl")]
+    assert devs0 == [0, 0, 0, 0]
+    assert all(isinstance(d, int) and not isinstance(d, bool) for d in devs0)
 
 
-def test_clock_dev_null_writes_null_and_logs_diag(tmp_path):
-    """确实拿不到 ⇒ 写 null 并在 run.log 记一条 diag（不得假装修准过）。"""
+def test_clock_dev_us_D_null_writes_null_with_one_diag_no_ms_wording(tmp_path):
+    """钉子 D：显式 None ⇒ 写 null + 恰一条 diag，且 diag 文案不再出现 `_ms`（改 µs 口径）。
+
+    反向对照：显式传 int ⇒ trace 无 null、run.log 无任何 clock_dev diag
+    ⇒ 证明该 diag 绑定"拿不到"语义，不是每条必打的固定模板。
+    """
     w = _open(tmp_path)
-    w.trace(_rec(clock_dev_ms=None))
+    w.trace(_rec(sim_time_us=100, clock_dev_us=None))    # "确实拿不到" ⇒ null, 不假装修准过
     w.close()
     raw = _lines(tmp_path / RUN_ID / "trace.jsonl")
-    assert '"clock_dev_ms":null' in raw[0]
-    assert "clock_dev_ms" in (tmp_path / RUN_ID / "run.log").read_text(encoding="utf-8")
+    assert '"clock_dev_us":null' in raw[0]
+    log_lines = _lines(tmp_path / RUN_ID / "run.log")
+    dev_lines = [ln for ln in log_lines if "clock_dev" in ln]
+    assert len(dev_lines) == 1, dev_lines                # 恰一条 diag
+    assert "clock_dev_us" in dev_lines[0]                # 新字样（µs 口径）
+    assert "_ms" not in dev_lines[0], dev_lines[0]       # 反向: 旧字样 `_ms` 不得残留
+    assert "clock_dev_ms" not in "\n".join(log_lines)    # run.log 全文无旧拼写残留
+
+    # 反向对照：显式 int ⇒ 无 clock_dev diag、无 null
+    w2 = _open(tmp_path / "withval")
+    w2.trace(_rec(sim_time_us=100, clock_dev_us=7))
+    w2.close()
+    assert '"clock_dev_us":7,' in _lines(tmp_path / "withval" / RUN_ID / "trace.jsonl")[0]
+    assert not [ln for ln in _lines(tmp_path / "withval" / RUN_ID / "run.log")
+                if "clock_dev" in ln]
 
 
-def test_clock_dev_bad_type_rejected(tmp_path):
-    w = _open(tmp_path)
-    with pytest.raises(schema.RecordValidationError):
-        w.trace(_rec(clock_dev_ms="0"))    # 字符串数字也不行：类型不符即拒
-    with pytest.raises(schema.RecordValidationError):
-        w.trace(_rec(clock_dev_ms=0.0, sim_time_us=float("inf")))
+def test_schema_pins_clock_dev_us_name_and_domain():
+    """schema 层钉（不经 writer）: 常量名 `clock_dev_us`、进键序表、类型校验函数允许域形状。
+
+    反向对照：CANONICAL_FIELD_ORDER 用常量引用 ⇒ 名字钉死后键序表自动同步；
+    check_clock_dev_us 正例（int/负 int/None）返回原值, 反例错误串带 实得=/允许域=。
+    """
+    assert schema.CLOCK_DEV_FIELD == "clock_dev_us"
+    assert schema.CLOCK_DEV_FIELD in schema.CANONICAL_FIELD_ORDER
+    assert schema.check_clock_dev_us(12) == 12
+    assert schema.check_clock_dev_us(-345) == -345       # int64 可为负
+    assert schema.check_clock_dev_us(None) is None
+    for bad in (12.0, 0.0, True, False, float("nan"), float("inf"), "12"):
+        with pytest.raises(schema.RecordValidationError) as ei:
+            schema.check_clock_dev_us(bad)
+        msg = str(ei.value)
+        assert "实得=" in msg and "允许域=" in msg, msg
 
 
 # ---------------------------------------------------------------------------
@@ -415,14 +546,57 @@ def test_timestamp_run_id_rejected(tmp_path):
             RunWriter.open(bad, str(tmp_path))
 
 
-def test_trace_record_byte_size_measured(tmp_path, capsys):
-    """实测单条 trace 记录字节数（含典型判据字段）, 供 §18.5 替换 200 B 估算。"""
+#: 与 §8 预算算式同尺：300 s × 120 Hz。不是随手取的数——S0 的 R-DOE-07 就是按这个
+#: run 时长估体积的，测量尺必须和被估对象一致，否则"稳态"没有意义。
+TRACE_SCALE_RECORDS = 36_000
+DT_US_120 = round(1e6 / 120.0)
+
+
+def trace_byte_sizes(tmp_path, n: int = TRACE_SCALE_RECORDS) -> Dict[str, int]:
+    """实测 trace.jsonl 单条记录字节（jsonl 未压缩，UTF-8）。
+
+    返回 {anchor, min, max, mode}：
+    - ``anchor``：run 的第 1 条（seq=0、tick=0）⇒ **封套形状**的比对基准；
+    - ``max``/``mode``：长跑稳态 ⇒ **预算**口径（seq/tick/sim_time_us/clock_dev_us 位宽涨满）。
+
+    为什么必须两条一起给（㉚）：旧口径拿锚点条的 286 B 当预算用，而稳态是 308 B，
+    于是磁盘配额闸 R-DOE-07 系统性低估 8%——低估的方向是**假通过**。
+    """
     w = _open(tmp_path)
-    w.trace(_rec(tick=42, seat_id="S01", entity_id="U07", kind="truth",
-                 module="m1_channel", module_version="0.3",
-                 payload={"p_los": 0.19, "nlos_reason": "building", "q": 0.83}))
-    w.close()
-    raw = _lines(tmp_path / RUN_ID / "trace.jsonl")[0]
-    n = len(raw.encode("utf-8"))
-    print(f"\nTRACE_RECORD_BYTES={n}")
-    assert 120 <= n <= 600
+    try:
+        for i in range(n):
+            w.trace(_rec(sim_time_us=i * DT_US_120,
+                         wall_ns=1_000_000_000 + i * 8333 + (i % 7),  # 带微漂 ⇒ clock_dev 非恒 0
+                         tick=i, seat_id="S01", entity_id="U07", kind="truth",
+                         module="m1_channel", module_version="0.3",
+                         payload={"p_los": 0.19, "nlos_reason": "building", "q": 0.83}))
+    finally:
+        w.close()
+    sizes = [len(ln.encode("utf-8")) for ln in _lines(tmp_path / RUN_ID / "trace.jsonl")]
+    assert len(sizes) == n
+    counts: Dict[int, int] = {}
+    for x in sizes:
+        counts[x] = counts.get(x, 0) + 1
+    return {"anchor": sizes[0], "min": min(sizes), "max": max(sizes),
+            "mode": max(counts.items(), key=lambda kv: kv[1])[0]}
+
+
+def test_trace_record_bytes_pinned_to_s0_budget(tmp_path):
+    """字节口径的**唯一真源**测试（㉚ 补的洞）。
+
+    旧版这里只 print + ``assert 120 <= n <= 600``——那个区间宽到永不会红，于是
+    R-TIME-01→R-TIME-04 两次封套改动都没惊动任何人，S0 还在拿 286 估预算。
+    现在把"实测"和"消费方常数"焊在一起：封套任何改动 ⇒ 本测试红 ⇒ 必须同步常数。
+    """
+    from testbed.s0.doe import DEFAULT_TRACE_BYTES_PER_RECORD
+
+    m = trace_byte_sizes(tmp_path)
+    assert m["anchor"] == 283, m            # 封套形状逐字节钉（样例记录见 trace_byte_sizes）
+    assert m["max"] == m["mode"], m         # 稳态：众数即上界 ⇒ 预算取 max 不留惊喜
+    assert m["max"] > m["anchor"], m        # 反向：若哪天锚点条反而更长，口径得重新论证
+    assert DEFAULT_TRACE_BYTES_PER_RECORD == m["max"], (
+        f"预算常数 {DEFAULT_TRACE_BYTES_PER_RECORD} ≠ 实测稳态 {m['max']} ⇒ "
+        "要么封套变了（改常数并同步 SPEC §8.6⑥ / ARCH §18.5 的体积算式），"
+        "要么测量尺变了（TRACE_SCALE_RECORDS 须与 §8 预算算式的时长一致）")
+    # 低估方向单独钉死：旧值必须**小于**实测，说明"沿用 286"确实是假通过
+    assert 286 < m["max"], m

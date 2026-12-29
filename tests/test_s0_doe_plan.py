@@ -26,7 +26,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from testbed.s0.doe import compile_doe
+from testbed.s0.doe import DEFAULT_TRACE_BYTES_PER_RECORD, compile_doe
 from testbed.s0.errors import DoeError
 from testbed.x.manifest import cell_id_of, check_run_id
 from testbed.x.registry import Registry
@@ -249,7 +249,7 @@ def test_artifacts_contain_no_wallclock(tmp_path, reg):
 
 def test_missing_budget_dims_unknown_not_zero(tmp_path, reg):
     d = copy.deepcopy(BASE)
-    d["budget"] = {}                              # 全缺（trace_bytes 有默认 286）
+    d["budget"] = {}                              # 全缺（trace_bytes 有默认实测口径常量）
     res = compile_doe(write_doe(tmp_path, d), registry=reg)
     assert res.estimated_bytes is None            # **不是 0**
     s = res.summary_dict
@@ -266,11 +266,12 @@ def test_partial_budget_still_unknown_and_quota_unchecked(tmp_path, reg):
     assert "trace_sample_hz" in res.summary_dict["budget_unknown_dims"]
 
 
-def test_default_trace_bytes_per_record_is_measured_286(tmp_path, reg):
+def test_default_trace_bytes_per_record_is_measured_steady_state(tmp_path, reg):
     d = copy.deepcopy(BASE)
-    del d["budget"]["trace_bytes_per_record"]     # 缺省 ⇒ 取实测 286（§8.6⑥）
+    del d["budget"]["trace_bytes_per_record"]     # 缺省 ⇒ 取实测稳态口径（§8.6⑥ + ㉚）
     res = compile_doe(write_doe(tmp_path, d, "tbr.doe.yaml"), registry=reg)
-    assert res.estimated_bytes == 90 * 10 * 300 * 20 * 286
+    # 不在这里手抄字节数：手抄的数会和 test_trace_record_bytes_pinned_to_s0_budget 漂移
+    assert res.estimated_bytes == 90 * 10 * 300 * 20 * DEFAULT_TRACE_BYTES_PER_RECORD
 
 
 # ---------------------------------------------------------------------------
@@ -288,7 +289,7 @@ def test_summary_proxy_gate_marked_self_with_recalc_note(tmp_path, reg):
 
 
 def test_summary_byte_caveat_two_sentences_together(tmp_path, reg):
-    """§8.6⑥：286 B 封套记录实测 / 信息层记录不同量级 / T1 期 checksums.json
+    """§8.6⑥：封套记录实测字节（㉚ 稳态 308）/ 信息层记录不同量级 / T1 期 checksums.json
     替换——两句必须一起写，防止 1.44 GiB 被当成已证数字。"""
     res = compile_doe(write_doe(tmp_path, BASE, "caveat.doe.yaml"), registry=reg)
     t = res.summary_dict["字节估算口径"]
@@ -360,7 +361,7 @@ def test_ba001_summary_accounting(reg):
     s = res.summary_dict
     assert (s["格数"], s["试次数"], s["钉住参数数"]) == (3, 90, 58)
     assert s["其中 pins 覆盖数"] == 1
-    assert s["预计字节"] == 1_544_400_000
+    assert s["预计字节"] == 90 * 10 * 300 * 20 * DEFAULT_TRACE_BYTES_PER_RECORD
     assert s["strength_level"] == 2 and s["strength_g_生效值"] == "G2"
     assert s["pins"] == {"m3_station.n_seats": 8}
     assert s["timing_contract"] == "TC_ASYNC"

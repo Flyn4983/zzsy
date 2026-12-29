@@ -6,7 +6,8 @@
 - SPEC §4  三类日志严格分离; 必带字段; seq 写入即校验; disk_quota_gb 写前预检;
   运行中超额仅允许 abort_run（禁 truncate）; verify() 三态; parquet 后端可选。
 - ARCH §15.1/§15.2  三类日志语义与五条写入纪律（①②溢出 abort, 禁静默截断）。
-- ARCH §13.7  双时基 + clock_dev_ms 必写（量化偏差随结论走, 不得恒写 0）。
+- ARCH §13.7  双时基 + clock_dev_us 必写（量化偏差随结论走, 不得恒写 0）。
+  R-TIME-04（SPEC §7.17）: clock_dev_ms(float) → clock_dev_us（int64 微秒, 可为负）。
 - ARCH §18.2  席位超时/掉线/崩溃机检事件。
 - ARCH §18.5  存储预算（单条记录字节数为输入）。
 
@@ -18,7 +19,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import os
 import shutil
 import time
@@ -48,6 +48,7 @@ from .schema import (
     SeqError,
     StreamSeparationError,
     canonicalize,
+    check_clock_dev_us,
     check_core_fields,
     check_event_name,
     check_record,
@@ -328,12 +329,14 @@ class RunWriter:
 
     # ----------------------------------------------------------- 核心写入
     def _compose(self, rec_in: Mapping, expect_seq: int) -> tuple[str, int]:
-        """校验 + 注入 run_id/seq/clock_dev_ms + 键序规整 + 序列化为一行 JSON。
+        """校验 + 注入 run_id/seq/clock_dev_us + 键序规整 + 序列化为一行 JSON。
 
-        clock_dev_ms 规则（任务点 3 / ARCH §13.7）：
-        - 调用方传入数值 ⇒ 原样采用；
-        - 调用方显式传 None ⇒ 写 null，并在 run.log 记一条 diag；
-        - 键缺失 ⇒ 按 wall_ns 与 sim_time_us 相对首条记录的锚点推算（不恒为 0）。
+        clock_dev_us 规则（任务点 3 / ARCH §13.7 / SPEC §7.17 R-TIME-04）：
+        - 调用方传入 int（int64 微秒, 可为负）⇒ 原样采用, 不做任何数值变换;
+        - 传 float（含整值 float）/bool/NaN/inf/字符串 ⇒ RecordValidationError 拒写
+          （schema.check_clock_dev_us, 不 clamp 不折算, 与 sim_time_us 同一纪律）;
+        - 调用方显式传 None ⇒ 写 null，并在 run.log 记一条 diag;
+        - 键缺失 ⇒ 按 wall_ns 与 sim_time_us 相对首条记录的锚点推算为 int µs（不恒为 0）。
         """
         rec = check_record(rec_in)
         check_core_fields(rec, self.run_id, expect_seq)
@@ -341,14 +344,12 @@ class RunWriter:
         if CLOCK_DEV_FIELD in rec:
             dev = rec[CLOCK_DEV_FIELD]
             if dev is None:
-                self.diag("WARN", "clock_dev_ms 显式不可得，本条写 null（ARCH §13.7）",
+                self.diag("WARN", "clock_dev_us 显式不可得，本条写 null（ARCH §13.7）",
                           module=rec.get("module", self.module), note="clock_dev_null")
-            elif not isinstance(dev, (int, float)) or isinstance(dev, bool) or not math.isfinite(dev):
-                raise RecordValidationError(
-                    f"clock_dev_ms 须为有限数值或显式 None，实得: {dev!r}"
-                )
+            else:
+                check_clock_dev_us(dev)  # 非法类型在此拒写（一个字节都不产生）
         else:
-            dev = self._derive_clock_dev_ms(rec["wall_ns"], rec[SIM_TIME_FIELD])
+            dev = self._derive_clock_dev_us(rec["wall_ns"], rec[SIM_TIME_FIELD])
 
         rec.setdefault("run_id", self.run_id)
         rec["seq"] = expect_seq
@@ -360,18 +361,23 @@ class RunWriter:
                           separators=(",", ":"))
         return line, len(line.encode("utf-8")) + 1
 
-    def _derive_clock_dev_ms(self, wall_ns: int, sim_time_us: int) -> float:
-        """按双时基推算时钟偏差（ARCH §13.7/§15.1：量化偏差须随结论一起交出去）。
+    def _derive_clock_dev_us(self, wall_ns: int, sim_time_us: int) -> int:
+        """按双时基推算时钟偏差（**int64 微秒**, ARCH §13.7/§15.1 + SPEC §7.17 R-TIME-04）。
 
-        dev_ms = (墙钟流逝 ms) − (仿真时间流逝 ms)，锚点取本 run 首条 ①② 记录。
-        锚点条为 0.0（定义使然），其余条随漂移非零——绝不"恒写 0"。
+        口径：dev_us = round(((wall_ns − w0) − (sim_time_us − s0)·1000) / 1000)
+        - 锚点 (w0, s0) 取本 run **首条 ①② 记录**（trace/events 共享同一锚点, 由 _baseline 决定）;
+        - **锚点条恒返回 int 0**（定义使然, 是 `0` 不是 `0.0`）, 其余条随漂移非零 —— 绝不"恒写 0";
+        - 分子 (wall_ns−w0) 与 (sim_time_us−s0)·1000 均为纳秒差, 相减再 /1000 得微秒;
+        - 返回 **int**：R-TIME-04 用整数微秒消掉记录里最后一个浮点时间量（float 进规范字节流
+          会因跨 writer 末位舍入/repr 不同崩掉逐字节比对, 而重放主张靠逐字节比对撑）;
+          量化误差 ≤0.5 µs, 比 u_tick=2.41 ms 小三个量级, 不引入新不确定度。
         R-TIME-01: sim_time_us 为 int 微秒, 换算到纳秒是 ×1000（原"秒"口径是 ×1e9, 别混）。
         """
         if self._baseline is None:
             self._baseline = (int(wall_ns), int(sim_time_us))
-            return 0.0
+            return 0
         w0, s0 = self._baseline
-        return ((wall_ns - w0) - (sim_time_us - s0) * 1000) / 1e6
+        return round(((wall_ns - w0) - (sim_time_us - s0) * 1000) / 1000)
 
     # --------------------------------------------------------------- trace
     def trace(self, record: Mapping, *, seq: Optional[int] = None) -> int:

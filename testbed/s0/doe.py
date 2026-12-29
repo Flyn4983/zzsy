@@ -91,8 +91,15 @@ R_TIME_02_REL_TOL = 1e-6
 #: TC_LOCKSTEP 席位上限（§8.1 注释："TC_LOCKSTEP 只许 N≤4"，N=m3_station.n_seats）
 TC_LOCKSTEP_MAX_SEATS = 4
 
-#: 预计字节默认实测口径（SPEC §8.1 注释 + §7.1 实测 286 B/条 trace 记录）
-DEFAULT_TRACE_BYTES_PER_RECORD = 286
+#: 预计字节默认口径（SPEC §8.6⑥）。㉚ **由 286 改 308，且口径换档**：
+#: - 286 是 R-TIME-01 时代"锚点条"（run 的第 1 条记录，seq/tick 都是 1 位数）的实测值；
+#:   R-TIME-04 改 clock_dev_us 后它降到 283 B ⇒ 谁照旧值估，就**系统性低估 8%**。
+#: - 预算要的是**长跑稳态**：按 §8 预算算式自身的尺（300 s × 120 Hz = 36 000 条）实测
+#:   min=283 / max=308 / 众数=308 ⇒ 取 max=308 作预算下界口径（宁高不低：这个常数喂的是
+#:   R-DOE-07 磁盘配额闸，低估的方向是**假通过**，比高估危险）。
+#: - 真源不在这里：308 由 tests/test_telemetry_runlog.py 的 trace_byte_sizes() 实测产出，
+#:   同一测试逐条钉住 DEFAULT_TRACE_BYTES_PER_RECORD == max ⇒ 封套加/改字段时本常数必红。
+DEFAULT_TRACE_BYTES_PER_RECORD = 308
 
 #: doe.yaml 必填顶层键（§8.1 + §8.6③：strength_per_batch 已改名 strength_level；
 #: 缺一 ⇒ R-DOE-00，禁"缺了当没有"）
