@@ -316,3 +316,47 @@ bool AUGVPlatform::EvaluateUgvPrecondition(ESopStep Step) const
 		return true;
 	}
 }
+
+// ---------- 参数化配置：从段一前处理器想定包加载装备参数 ----------
+void AUGVPlatform::LoadFromConfig(const FPlatformConfig& Config)
+{
+	// 身份
+	PlatformId = Config.PlatformId;
+	PlatformType = Config.PlatformType;
+	Fidelity = Config.Fidelity;
+	Capabilities = Config.Capabilities;
+
+	// 初始运动状态
+	MotionState.Location = Config.InitialLocation;
+	MotionState.Rotation = Config.InitialRotation;
+	MotionState.Velocity = Config.InitialVelocity;
+	MotionState.SpeedMps = 0.f;
+	MotionState.AltitudeM = Config.InitialLocation.Z;
+
+	// 感知与通信
+	SensorSuite.RadarQuality = Config.RadarQuality;
+	SensorSuite.EoIrQuality = Config.EoIrQuality;
+	SensorSuite.CommsQuality = Config.CommsQuality;
+
+	// 战斗载荷
+	CombatLoadout.MaxAmmo = Config.MaxAmmo;
+	CombatLoadout.AmmoCount = Config.MaxAmmo;
+	CombatLoadout.WeaponReloadSec = Config.WeaponReloadSec;
+	CombatLoadout.bWeaponSafetyOn = Config.bWeaponSafetyOn;
+
+	// 电源
+	PowerState.BatteryPct = Config.InitialBatteryPct;
+	PowerState.FuelPct = Config.InitialFuelPct;
+	PowerState.EstimatedEnduranceSec = (Config.BatteryCapacityWh / Config.PowerDrawIdleWatts) * 3600.f;
+
+	// 底盘参数
+	SteerMode = Config.SteerMode;
+	MaxSpeedMps = Config.MaxSpeedMps;
+	WheelBaseM = Config.WheelBaseM;
+	TrackWidthM = Config.TrackWidthM;
+
+	// 电源参数（底层）
+	BatteryCapacityWh = Config.BatteryCapacityWh;
+	PowerDrawIdleWatts = Config.PowerDrawIdleWatts;
+	PowerDrawMoveWatts = Config.PowerDrawMoveWatts;
+}

@@ -71,7 +71,62 @@ void UFpvPlatformManager::RegisterPlatform(IFpvPlatform* Platform, EUnmannedPlat
 	RegisteredPlatforms.Add(Entry);
 	if (bPrimary) PrimaryPlatformObj = Cast<UObject>(Platform);
 
+	// 自动应用已加载的平台配置参数（段一前处理器 → 段二求解器）
+	if (const FPlatformConfig* Config = PlatformConfigs.Find(PlatformId))
+	{
+		if (IFpvPlatform* PlatformInterface = Cast<IFpvPlatform>(Platform))
+		{
+			PlatformInterface->LoadFromConfig(*Config);
+		}
+	}
+
 	OnPlatformRegistered.Broadcast(Platform);
+}
+
+void UFpvPlatformManager::SetPlatformConfig(const FString& PlatformId, const FPlatformConfig& Config)
+{
+	PlatformConfigs.Add(PlatformId, Config);
+
+	// 如果平台已注册，立即应用配置
+	for (auto& Entry : RegisteredPlatforms)
+	{
+		if (Entry.PlatformId == PlatformId && Entry.PlatformObject.IsValid())
+		{
+			if (IFpvPlatform* PlatformInterface = Cast<IFpvPlatform>(Entry.PlatformObject.Get()))
+			{
+				PlatformInterface->LoadFromConfig(Config);
+			}
+		}
+	}
+}
+
+FPlatformConfig UFpvPlatformManager::GetPlatformConfig(const FString& PlatformId) const
+{
+	if (const FPlatformConfig* Config = PlatformConfigs.Find(PlatformId))
+	{
+		return *Config;
+	}
+	return FPlatformConfig();
+}
+
+void UFpvPlatformManager::LoadPlatformConfigs(const TArray<FPlatformConfig>& Configs)
+{
+	for (const FPlatformConfig& Config : Configs)
+	{
+		PlatformConfigs.Add(Config.PlatformId, Config);
+
+		// 如果平台已注册，立即应用配置
+		for (auto& Entry : RegisteredPlatforms)
+		{
+			if (Entry.PlatformId == Config.PlatformId && Entry.PlatformObject.IsValid())
+			{
+				if (IFpvPlatform* PlatformInterface = Cast<IFpvPlatform>(Entry.PlatformObject.Get()))
+				{
+					PlatformInterface->LoadFromConfig(Config);
+				}
+			}
+		}
+	}
 }
 
 void UFpvPlatformManager::UnregisterPlatform(IFpvPlatform* Platform)

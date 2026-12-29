@@ -84,6 +84,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Platform|Manager")
 	float GetFarDistanceThreshold() const { return FarDistanceM; }
 
+	// ---------- 参数化配置注入（段一前处理器 → 段二求解器） ----------
+	/** 为指定平台设置配置参数（来自段一前处理器输出的想定包）。
+	 * 支持任意数量、任意类型的装备动态加入。 */
+	UFUNCTION(BlueprintCallable, Category = "Platform|Manager")
+	void SetPlatformConfig(const FString& PlatformId, const FPlatformConfig& Config);
+
+	/** 获取指定平台的配置参数 */
+	UFUNCTION(BlueprintCallable, Category = "Platform|Manager")
+	FPlatformConfig GetPlatformConfig(const FString& PlatformId) const;
+
+	/** 批量加载多个平台配置（来自段一想定包） */
+	UFUNCTION(BlueprintCallable, Category = "Platform|Manager")
+	void LoadPlatformConfigs(const TArray<FPlatformConfig>& Configs);
+
 	// 事件
 	UPROPERTY(BlueprintAssignable, Category = "Platform|Manager")
 	FOnPlatformRegistered OnPlatformRegistered;
@@ -94,6 +108,9 @@ public:
 private:
 	TArray<FRegisteredPlatform> RegisteredPlatforms;
 	TWeakObjectPtr<UObject> PrimaryPlatformObj;
+
+	// 平台 ID -> 配置参数（支持任意数量、任意类型的装备动态加入）
+	TMap<FString, FPlatformConfig> PlatformConfigs;
 
 	// 距离动态降采样阈值(米)
 	float NearDistanceM = 500.f;    // 近距离：保持原保真

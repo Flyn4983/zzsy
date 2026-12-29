@@ -126,4 +126,11 @@ public:
 	virtual void PlatformTick(float DeltaTime) = 0;
 	virtual void PlatformBeginPlay() = 0;
 	virtual void PlatformEndPlay() = 0;
+
+	// ---------- 参数化配置（段一前处理器 → 段二求解器） ----------
+	/** 从段一前处理器输出的想定包中加载装备参数。
+	 * 所有装备参数均通过此接口注入，无需修改代码即可更换装备。
+	 * 默认实现为空，子类可重写以读取特定参数。 */
+	UFUNCTION(BlueprintCallable, Category = "Platform|Config")
+	virtual void LoadFromConfig(const FPlatformConfig& Config);
 };

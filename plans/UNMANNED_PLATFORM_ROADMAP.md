@@ -103,15 +103,22 @@
   * YAML 想定包 → JSON 想定包编译，带 SHA-256 哈希，不可篡改
   * fail-fast 不静默 clamp，所有字段与参数注册表对齐
   * 场景/装备/编成/力量/资产/初始条件/边界条件/目标/仿真控制/界面配置/试验评估 10 大章节
+  * 支持任意数量、任意类型的装备动态加入（TArray 列表，无数量限制）
   * 测试：tests/test_s0_scenario_compiler.py（13 条 pytest 全通过）
-- [x] 数据格式：plans/scenarios/（2 个文件）
-  * scenario.schema.yaml：场景配置 schema（10 大章节，字段来源标注 (自)/(锚)/(待核)）
-  * example_scenario.yaml：城市边缘察打出击示例场景（3 平台 / 2 编成 / 2 目标）
+- [x] 参数化装备配置（所有装备参数不再写死，全部可通过配置文件/GUI 读写）
+  * FpvPlatformTypes.h：新增 FPlatformConfig 配置结构体，包含身份/运动/感知/载荷/电源/底盘/步态所有参数
+  * IFpvPlatform.h/.cpp：新增 LoadFromConfig 接口（非纯虚函数，有默认空实现）
+  * UGVPlatform.h/.cpp：实现 LoadFromConfig，所有硬编码参数（MaxSpeedMps、BatteryCapacityWh、PowerDrawIdleWatts 等）改为从 Config 读取
+  * QuadrupedPlatform.h/.cpp：实现 LoadFromConfig，所有硬编码参数改为从 Config 读取
+  * FpvPlatformManager.h/.cpp：新增 PlatformConfigs 表（TMap<FString, FPlatformConfig>），SetPlatformConfig/LoadPlatformConfigs 方法，RegisterPlatform 自动应用配置
 - [x] 段三：UE5 可视化框架（Source/FPVWar/Visualization/，6 个 C++ 文件）
   * FpvCameraManager.h/.cpp：摄像头管理器，SceneCaptureComponent2D 回传，链路质量衰减
   * FpvSplitScreenWidgetBase.h/.cpp：分屏 Widget 基类，槽位绑定，布局切换
   * FpvGodViewHUD.h/.cpp：上帝视角 HUD，平台标记、判断文本、缺陷登记
   * FpvScenarioConfigWidgetBase.h/.cpp：参数配置 Widget 基类，GUI 下拉/输入框双向读写，配置文件读写
+- [x] 数据格式：plans/scenarios/（2 个文件）
+  * scenario.schema.yaml：场景配置 schema（10 大章节，字段来源标注 (自)/(锚)/(待核)）
+  * example_scenario.yaml：城市边缘察打出击示例场景（3 平台 / 2 编成 / 2 目标）
 - [x] 全量回归：791 条测试全部通过（无回归）
 - [x] 代码提交并推送至 GitHub 远程 main
 
@@ -124,6 +131,7 @@
 - [x] 试验真值可标定回 SPEC §7/§9 钉子与 pytest 阈值（`test_m7_ote_*.py` 54 条全绿）
 - [x] 段一前处理器 YAML→JSON 编译，哈希稳定，fail-fast 校验（`test_s0_scenario_compiler.py` 13 条全绿）
 - [x] 全量回归测试 791 条全部通过（无回归）
+- [x] 所有装备参数参数化，无硬编码；装备数量和类型完全动态，支持任意加入
 
 ## 6. 下一步立即动作
 

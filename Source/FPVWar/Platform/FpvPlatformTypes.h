@@ -181,3 +181,100 @@ struct FPVWAR_API FPlatformSopContext
 
 	FPlatformSopContext() = default;
 };
+
+// ---------------------------------------------------------------
+// 平台配置结构体：所有装备参数均可通过此结构体参数化，
+// 支持从段一前处理器输出的想定包(JSON/YAML)中注入，无需修改代码即可更换装备。
+// 支持任意数量、任意类型的装备动态加入。
+// ---------------------------------------------------------------
+USTRUCT(BlueprintType)
+struct FPVWAR_API FPlatformConfig
+{
+	GENERATED_BODY()
+
+	// ---------- 身份 ----------
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Identity")
+	FString PlatformId = TEXT("");
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Identity")
+	EUnmannedPlatformType PlatformType = EUnmannedPlatformType::Unknown;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Identity")
+	EPlatformFidelity Fidelity = EPlatformFidelity::L2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Identity")
+	EPlatformCapability Capabilities = EPlatformCapability::None;
+
+	// ---------- 初始运动状态 ----------
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Motion")
+	FVector InitialLocation = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Motion")
+	FRotator InitialRotation = FRotator::ZeroRotator;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Motion")
+	FVector InitialVelocity = FVector::ZeroVector;
+
+	// ---------- 感知与通信 ----------
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Sensor")
+	float RadarQuality = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Sensor")
+	float EoIrQuality = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Sensor")
+	float CommsQuality = 1.f;
+
+	// ---------- 战斗载荷 ----------
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Combat")
+	int32 MaxAmmo = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Combat")
+	float WeaponReloadSec = 3.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Combat")
+	bool bWeaponSafetyOn = true;
+
+	// ---------- 电源 ----------
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Power")
+	float BatteryCapacityWh = 1000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Power")
+	float PowerDrawIdleWatts = 50.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Power")
+	float PowerDrawMoveWatts = 150.f;
+
+	// ---------- 初始电量/燃油 ----------
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Power")
+	float InitialBatteryPct = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Power")
+	float InitialFuelPct = 100.f;
+
+	// ---------- 底盘参数（轮式/履带使用） ----------
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Chassis")
+	ESteerMode SteerMode = ESteerMode::Ackermann;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Chassis")
+	float MaxSpeedMps = 5.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Chassis")
+	float WheelBaseM = 1.2f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Chassis")
+	float TrackWidthM = 1.f;
+
+	// ---------- 步态参数（四足使用） ----------
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Gait")
+	EGaitMode GaitMode = EGaitMode::Stand;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Gait")
+	float BodyHeightM = 0.35f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Gait")
+	float StabilityMargin = 1.f;
+
+	FPlatformConfig() = default;
+};
+

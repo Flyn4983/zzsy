@@ -147,6 +147,11 @@ public:
 	virtual void PlatformBeginPlay() override;
 	virtual void PlatformEndPlay() override;
 
+	// ---------- 参数化配置（段一前处理器 → 段二求解器） ----------
+	/** 从段一前处理器输出的想定包中加载装备参数，无需修改代码即可更换装备 */
+	UFUNCTION(BlueprintCallable, Category = "Platform|Config")
+	virtual void LoadFromConfig(const FPlatformConfig& Config) override;
+
 	// ---------- 四足特有 ----------
 	UFUNCTION(BlueprintCallable, Category = "Quadruped|Gait")
 	EGaitMode GetGaitMode() const { return GaitMode; }
