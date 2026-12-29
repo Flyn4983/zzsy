@@ -836,3 +836,82 @@ budget:                      # 对账用（缺项 ⇒ 该维度不校，但 summ
 
 
 **一句总则（从①抽出，全仓适用）**：值域末位是浮点陷阱的高发地——**值域不许用来表达"必须精确等于某表达式"**，精确性归等式闸（`R-TIME-02` 那一类），值域只表达"量级合理范围"。写值域字面量时，边界一律往**外**侧留余量。
+
+---
+
+## 9. m6_harness 编排器（㊱，G0/G1 已落地）
+
+**本节的由来**：m6 是四段一横切里唯一"两头都挨着"的模块——它读 S0 产物、给 S1/S2/S3 派工，
+所以它的一句话错位会同时污染"规模主张"（跑了几局、按什么重复）与"结论去向"（这批算不算数）。
+早前侦察记过 16 条悬而未决，本节只裁**挡路的 6 条**（D1–D6）加三条实现期一定会漂的口径
+（D7–D9）；其余留在 G2 的同一节里续写，不在本节里预先给结论。
+
+### 9.1 分期（G0–G4，本节只交付到 G1）
+
+| 期 | 内容 | 状态 |
+|---|---|---|
+| G0 | 契约与规则号台账（`errors.py`/`params.py`）、注册表 m6 段与代码逐 id 对拍 | ✅ 本批 |
+| G1 | 装载 S0 产物 → 对账 → 排产（`plan.py`），`Module` 五连面齐（`module.py`），派工 `step()` | ✅ 本批 |
+| G2 | `kernel_factory` 注入真跑；`clock` 注入 runlog 时刻；看门狗与 `KernelAbort` 发射点 | ❌ 未开工 |
+| G3 | 并行执行（本批只有"分组"，没有"并发"）；失败重做与 trace 分段 | ❌ 未开工 |
+| G4 | 与 m5_trace 的分段校验、断点产物完整性（`replay_mode` 消费） | ❌ 未开工 |
+
+### 9.2 裁决 D1–D9
+
+| # | 悬而未决 | 裁决 | 机检 |
+|---|---|---|---|
+| **D1** | 代码落点 `testbed/modules/m6_harness/` 还是 `testbed/s0/` | **`testbed/modules/m6_harness/`**（与 m1/m3/m4 同构，文件同名 `errors/params/module`）。理由：S0 是编译器，产物是 `plan.jsonl`；m6 是**消费者**。合成一个包会让"编译期拒"与"排产期拒"共用一个错误命名空间，而这两类失败的后果完全不同（前者什么都不该发生，后者一旦放行就带着错的含义出数） | `tests/test_m6_harness.py` 存在即钉住导入路径 |
+| **D2** | 是否受 §5 五连契约约束 | **受**：`meta/configure/self_check/reset/step` 全实现，且 `step(dt, world_view)` 的 `dt` **不消费**——m6 不是 tick 推进器，`dt` 只为满足接口法签名而存在。这条必须写死并钉住，否则"接口统一"会变成"m6 偷偷按 dt 排产"的第二套时基 | `test_same_plan_same_params_is_idempotent` 钉「同一输入换 dt 结果必等」；`test_meta_contract_shape` 钉 `presentation_outputs == ()`（调度器不产表现内容） |
+| **D3** | ARCH §14 表给 m6 写了 `factor_matrix`(structural，来自各模块 `levels`)，注册表 m6 段 9 项里**没有**这一项 | **不实现该参数**；ARCH 那行就地更正（已改）。真源＝S0 的 `doe.yaml → plan.jsonl` 每行 `cell`。若 m6 再读 TOML 与各模块 `levels` 自己拼一份矩阵，就跑的是 m6 那份、署名的是 S0 那份，事后无从发现两处曾不一致 | m6 全包无 `factor_matrix` 符号；`test_loads_the_checked_in_plan` 要求产物 `plan_hash` 与文件 sha256 相符（R-HAR-10） |
+| **D4** | `power_target` 的 `assessment_only: true` 使它没有合法通道进 S0（S0 只收 `enters_manifest` 与 pins），m6 是否该读它补 reps | **不消费，且这是裁决不是遗漏**。功效反算要 δ_min 与 σ_within，两者都在 S3/m4 侧产出 ⇒ m6 读它就把 S0→S1→S3→S0 连成环。功效不足的正确表现＝S3 出缺陷条目 + **人**决定下一批加 reps；m6 自动加量同时破坏"reps 是声明值"这一条 | ① 挂 `DECLARED_NOT_CONSUMED`（与 m1 的 `p_los` 同机制），parity 台账仍平；② `meta().excluded_assessment_inputs` 逐个带理由对外声明；③ `R-HAR-21` 自检：出现在消费路径即红；④ 反向对照真塞 `power_target=0.8` 进 eff ⇒ 不许被消费 |
+| **D5** | 盘量预检的换算口径（`disk_quota_gb` 是 GB 还是 GiB） | 与 S0 **同式** `int(quota * (1024 ** 3))`，m6 侧常量 `DISK_QUOTA_UNIT_BYTES = 1024**3`。S0 已在编译期拦一次，m6 再拦一次是因为配额参数属 m6（`enters_manifest: false`），S0 只能看 `<doe>/budget`。两处口径不同 ⇒ 同一份 plan 一个放行一个拒，比爆盘更难查 | `test_reverse_control_disk_quota` 内含对 `testbed/s0/doe.py` 的**文本对拍**（正则 `int\(quota \* \(1024 \*\* 3\)\)`），换口径两边必须一起改 |
+| **D6** | `R-M3-10`（N>4 用 LOCKSTEP）的条件放行由谁判、注入通道什么形态 | **m6 不判**。SPEC §7.18 已裁 v1 一律拒；m6 只把 plan 里的时序契约与席位数原样交 m3，m3 拒就是拒，m6 不开旁路。若将来放行，判据在 m3（它拥有席位时序契约），不在调度器 | `MECHANISM_KEYS` 里没有任何"放行"键；m6 包内无 `TC_LOCKSTEP` 判定分支 |
+| **D7** | 并行度出证口径 | **上限声明与实跑并发分开写，永不合并**。`max_parallel_runs` 是注册表里的调度上限；本批执行层是串行，出证字段 `max_parallel_runs_executed` 报的是实跑值（默认 1），并写进 `notes` 一句"把上限当实测就是过度主张" | `R-HAR-06`：实跑并发不在 `[1, max_parallel_runs]` ⇒ 拒；`test_reverse_control_concurrency` |
+| **D8** | `resume_policy` 的语义与续跑输入的可信边界 | `per_cell`＝只跳已完成的 run；`whole_batch`＝整批重做，遇"半批已完成"⇒ **拒**（半批续跑破坏批内同分布假设）。且 `completed_run_ids` 里出现 plan 之外的 run_id ⇒ 拒（续跑输入与 plan 不同源，跳过谁无法确定） | `R-HAR-07` + `test_reverse_control_resume`（两种错各一条） |
+| **D9** | 验收接入 | 新增 `tools/check_testbed.sh` 第 **⑪** 步：吃仓内 `plans/BA001.*` 跑一遍装载→对账→排产→`self_check()==[]`，并核对 `planned+skipped == plan 行数`。这一步顺带就是"仓内产物没腐烂"的闸：注册表升版后忘了重跑 S0，它会红 | `check_testbed.sh` ⑪；`test_loads_the_checked_in_plan` |
+
+### 9.3 规则号台账（R-HAR-*，每条至少一条测试）
+
+| 规则 | 语义 | 失败时机 |
+|---|---|---|
+| R-HAR-01 | plan 每格 rep 数 ≠ `reps_per_cell` ⇒ 拒（规模主张无法机读还原，A 组「≥2000 局」靠 格×reps 还原） | 排产 |
+| R-HAR-02 | `rep_variance_source` 声明与 plan 事实矛盾 ⇒ 拒 | 排产 |
+| R-HAR-03 | `strength_per_batch=true` 而同批混强度档 ⇒ 拒（一档一样品不成立） | 排产 |
+| R-HAR-04 | 批类与 plan 编的批类不一致 ⇒ 拒；`mutation` 批逐批 `not_for_conclusion=true`；`probe` 批报体检集规模 | 排产 |
+| R-HAR-05 | 预计字节 > 配额 ⇒ 启动前拒；summary 缺「预计字节」也算拒（缺件不当通过） | 排产 |
+| R-HAR-06 | 实跑并发越界，或出证把上限当实测 ⇒ 拒 | 排产 |
+| R-HAR-07 | `completed_run_ids` 含 plan 外 id / `whole_batch` 遇半批 ⇒ 拒 | 排产 |
+| R-HAR-08 | plan 缺字段 / 非法 JSON / `run_id` 重复 / `seed_ctx` 形状不符 / 空文件 ⇒ 拒（不猜补默认） | 装载 |
+| R-HAR-09 | `summary.registry_version` 缺失或不等于 `REGISTRY_BASELINE` ⇒ 拒（钉住值的 range/默认可能已变） | 装载 |
+| R-HAR-10 | `summary.plan_hash` ≠ plan 文件 sha256 ⇒ 拒（两文件不是同一次编译的产物） | 装载 |
+| R-HAR-11…18 | 参数类型/范围/枚举契约（bool 不当 int、不 clamp、缺项不补默认、未知 id 拒） | configure |
+| R-HAR-20 | 未 configure 就 `schedule` ⇒ 拒；未加载 plan 就出证 ⇒ 拒 | 状态机 |
+| R-HAR-21 | `power_target` 出现在任何消费路径 ⇒ 拒（D4 的防腐） | self_check |
+
+### 9.4 R-HAR-02 为什么值得单独立闸（σ_within ⟶ δ_min 那条链）
+
+`rep_variance_source` 声明哪一档，决定"同一格重复 30 次"量到的方差是什么；σ_within 又反过来定
+出货粒度 `δ_min = max(2·σ_within, 3·u_meas)`（ARCH §22.2）。所以这个参数填错不是"标签错了"，
+而是**粒度主张会虚**。闸的实际形态是"声明 ⟷ plan 事实"对拍，且必须把**能核的**与**不能核的**
+分开写：
+
+- **能核**：plan 每行 `seed_ctx.run_index` 是否随 rep 变。变 ⇒ 逐用途随机流必然分叉 ⇒
+  声明 `scenario_only` 与事实矛盾（拒）；不变而声明含 `rng_streams` ⇒ 重复其实只抽了一次噪声（拒）。
+- **不能核**：`rng_streams_and_scenario` 的另一半"场景实例也随 rep 变"。S0 v1 的 plan 行里
+  **不携带场景实例 id** ⇒ 只能标 `unverifiable`，不许算作已验证。出证里的
+  `variance_verification.unverifiable` 就是这条；在补上 `scenario_instance_id` 之前，对外口径
+  **不许**说"重复来自 30 个场景实例"。
+
+`_audit_variance_claim()` 的三种返回（`verified` / `unverifiable` / `refused`）与上表逐字对应。
+
+### 9.5 本批明确**不做**（写在这里防止下一批顺手漂进来）
+
+1. **不登记 `clock` / `kernel_factory` 注入通道**。G1 只出计划、不跑内核，登记一个没人读的
+   注入通道就是自己造空旋钮（R-TIME-03 同一条规矩的反面对策）。G2 落地时与消费点、
+   `self_check` 自检项**同批**加。
+2. **不发 `KernelAbort`**。ARCH §18.6 已登记这个名字且发出方写的是 `m6_harness`——那是**契约登记**，
+   不是"发射点已存在"。G2 之前，任何文档与申报都不许把 `KernelAbort` 写成已具备的出证能力。
+   同理 `StationStall` 的"m6 看门狗"也还没接线（m3 侧的事件构造已有，见 ARCH §18.6 注）。
+3. **不做真并发**（G3）。本批的 `parallel_groups` 只是分组表，出证里另有 `max_parallel_runs_executed`。
+4. **不算功效**（D4）、**不生成因子矩阵**（D3）、**不判 R-M3-10 放行**（D6）。
+5. **不碰判据真值**：`presentation_outputs` 恒为空。

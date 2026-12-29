@@ -116,5 +116,41 @@ python3 tools/check_claim_wording.py
 # ⑩ 注册表↔实现清单对拍（SPEC §7.3 的"静默空旋钮"通道；见 tests/test_registry_impl_parity.py）
 python3 -m pytest tests/test_registry_impl_parity.py -o addopts="" -p no:cacheprovider -q
 
+# ⑪ m6 编排器冒烟（SPEC §9 D9）: 吃**仓内** plans/BA001.* 走一遍 装载→对账→排产→自检。
+# 有效配置直接从注册表取（l1_defaults），不在脚本里手抄一份基线——手抄的那份不会随注册表升版,
+# 于是"自检过了"只证明脚本与它自己一致。这一步同时是"仓内产物没腐烂"的闸: 升版后忘了重跑
+# S0 ⇒ R-HAR-09 在这里红，而不是等到有人拿旧 plan 排产。
+python3 - <<'EOF'
+import sys
+from testbed.modules.m6_harness import MODULE_ID, M6_PARAM_IDS, Module
+from testbed.x.registry import Registry
+
+reg = Registry.load("docs/research/params/module_registry_v0.yaml", side="source")
+defs = reg.l1_defaults()
+eff = {}
+for pid in M6_PARAM_IDS:
+    key = f"{MODULE_ID}.{pid}"
+    if key not in defs:
+        raise SystemExit(f"FAIL: 注册表未给 {key} 默认值 ⇒ 自检无法在不手抄基线的前提下运行")
+    eff[pid] = defs[key]
+m = Module("plans/BA001.plan.jsonl", "plans/BA001.summary.json")
+m.configure(eff)
+sc = m.schedule()
+obj = sc.to_obj()
+got = sorted(m.self_check())
+if got:
+    raise SystemExit(f"FAIL: m6 self_check 非空: {got}")
+if len(set(sc.planned_run_ids) | set(sc.skipped_run_ids)) != sum(
+        1 for _ in open("plans/BA001.plan.jsonl", encoding="utf-8") if _.strip()):
+    raise SystemExit("FAIL: planned+skipped 与 plan 行数不等 ⇒ 有 run 既没排也没跳")
+print(f"11) m6 排产: batch={obj['batch_id']} 批数={len(obj['batches'])} "
+      f"计划={obj['n_planned']} 跳过={obj['n_skipped']} "
+      f"分组={obj['n_parallel_groups']}(组内≤{obj['parallel_group_size_max']}) "
+      f"实跑并发={obj['max_parallel_runs_executed']}")
+print(f"    方差核验: 已核={obj['variance_verification']['verified']} "
+      f"不可核={len(obj['variance_verification']['unverifiable'])} 项"
+      f"  plan_sha={obj['plan_sha256'][:12]}")
+EOF
+
 echo "== 自检完成 (FAIL=${FAIL}) =="
 exit "$FAIL"

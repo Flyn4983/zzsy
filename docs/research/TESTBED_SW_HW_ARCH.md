@@ -696,7 +696,7 @@ seat:                       # 每席位一条注册记录, 由 S0 生成, 进 ma
 | `m3_station@0.1` | `device_kind`(enum：`rc_crsf/gamepad/keyboard/hmd`) · `hw_ts_enabled`(structural) · `takeover_trigger`(structural：`switch/button/rate_threshold`) · `takeover_threshold`(physical) · `lockstep_timeout_ms`(temporal) · `seats[]`(structural，N 弹性) | N ∈ {0,1,2,8,24,100}；触发阈值可调并**记入被试手册** | (自) |
 | `m4_adjudicator@0.1` | `rule_table`(adjudication，**声明式**) · `u_margin_ratio_max`(adjudication，曾用名 `gauge_rr_max`) · `kappa_min`(adjudication) · `ci_level`(adjudication) | `ci_level ∈ {0.90,0.95,0.99}`；`kappa_min` 0.6/0.75 | (自) |
 | `m5_trace@0.1` | `trace_sample_hz`(resource) · `format`(resource：`parquet/jsonl`) · `checksum_every_ticks`(resource) · `on_overflow`(resource：**`abort_run`**，不得 `truncate`) | trace 10 Hz；**溢出即作废该次 run** | 本轮 §15 决定 |
-| `m6_harness@0.1` | `factor_matrix`(structural，来自各模块 `levels`) · `resume_policy`(resource) · `max_parallel_runs`(resource) · `power_target`(adjudication) | 断点续跑按格重跑 | (自) |
+| `m6_harness@0.1` | ~~`factor_matrix`~~（**已裁撤**，㊱ SPEC §9 D3：因子矩阵真源是 S0 的 `doe.yaml → plan.jsonl`，m6 只读 `cell`，不再拼第二份） · `resume_policy`(resource) · `max_parallel_runs`(resource) · `power_target`(adjudication) | 断点续跑按格重跑 | (自) |
 
 ---
 

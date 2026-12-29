@@ -2426,3 +2426,97 @@ map 分配流时它会红，那时翻成正向闸（map 的号须与流域台账
 2. `measurement_waivers` 未实现；m2_blue G0–G4 未开工（开工同时定流域号 3）。
 3. `intended_delta` 仍无定数；**ms 级分辨率主张一个字不进申报正文**。
 4. **0 个远端**、**R10 披露口径**待用户拍。
+
+---
+
+# 2026-12-29 · ㉟ 补记（提交 `548ca9e`，当时没写状态条目）
+
+一句话：`m6_harness.rep_variance_source` 的 note 把派生机制写成 `util/rng.py` 的
+`SeedSequence.split(n)`，而那个文件只存在于**只读参考副本** `third_party/uavsim_ref/`——
+我方 S1 参考内核不 import uavsim。注册表 0.6.1→**0.6.2**（patch，仅文本）。
+
+同批：注释里的版本字面量又分叉一处（同一族第 3 次）⇒ 对齐类句子一律去版本化，
+新闸 `test_no_stale_registry_version_alignment_claim`；以及**我自己写的 ㉟ 新闸被自己的
+反向对照抓到基准取错对象**（拿测试常量当基准 ⇒ 三处钉子与测试常量"一起烂"会全绿）。
+教训并入既有那条：**闸的基准必须取被引用方，不能取与它同批改的东西。**
+
+# 2026-12-29 · ㊱ m6_harness G0/G1：先造"闸"，再造"跑"
+
+## 一、这批做了什么
+
+四段一横切里最后一块没有代码的段——编排器。落点 `testbed/modules/m6_harness/`
+（`errors`/`params`/`plan`/`module`，与 m1/m3/m4 同构），交付到 **G1**：装载 S0 产物 →
+与注册表声明对账 → 排产 → 派工。**没有一行真跑内核**（G2 起），这是刻意的分期：
+编排器最容易出的错不是跑不动，而是**把"跑了什么"说错**，所以本批只造闸。
+
+- 注册表 m6 段 9 项，**消费 8 项**；第 9 项 `power_target` 是**显式不消费**（见二）。
+- 规则号 `R-HAR-01…18` + `20`/`21`（SPEC §9.3 一张表），`tests/test_m6_harness.py` 22 条
+  （正向 8 + 反向 14，反向一律走 `_write_products()` 的 break 开关，即与正向同一条构造路径）。
+- 接入三处既有台账：`DECLARED`（parity）、`declaration_files` 集合（㉝ 的 rng_backend 闸）、
+  `check_testbed.sh` 新增第 **⑪** 步（SPEC §9 D9）。
+
+## 二、`power_target` 为什么不消费——以及"不消费"怎么留下证据
+
+功效反算要 `δ_min` 与 `σ_within`，两者都在 S3/m4 侧产出；m6 读它就把
+**S0→S1→S3→S0** 连成环。但"不消费"这件事在代码里天然隐形：没人读一个参数，和
+"这个参数忘了接"长得一模一样。所以留了三条可查的痕迹：
+
+| 痕迹 | 形态 |
+|---|---|
+| 台账 | 挂 `DECLARED_NOT_CONSUMED`（与 m1 的 `p_los` 同机制），parity 的并集对拍仍然平 |
+| 出证 | `meta().excluded_assessment_inputs` 逐个**带理由**对外露出（`assert` 理由 >60 字，短到说不清就是假话） |
+| 机检 | `R-HAR-21`：出现在任何消费路径即红；反向对照真把 `power_target=0.8` 塞进 eff ⇒ 不许被消费 |
+
+功效不足的正确表现＝S3 出缺陷条目 + **人**决定下一批加 reps；m6 自动加量会把
+"reps 是声明值"这条一起废掉（规模主张就没法机读还原了）。
+
+## 三、三件我自己写的东西被纠正（都值得记）
+
+1. **形状也是一种口径。** `DECLARED_NOT_CONSUMED` 我第一版写成 `Tuple[(id, 理由), ...]`，
+   而 m1/m3/m4 是扁平 id 元组。parity 会把它和 `PARAM_IDS` 求并集再与注册表段对拍 ⇒
+   `str(tuple)` 里带不带 `.` 决定它被当成"已全限定 id"还是"段内短名"，两种都是**假阳性**。
+   理由改挂 `NOT_CONSUMED_REASONS` 映射，两边由 `assert` 钉相等。顺带删掉我自己加的
+   `EXCLUDED_ASSESSMENT_INPUTS` 别名（与 `DECLARED_NOT_CONSUMED` 同集合＝两个名一个量）。
+2. **出证串里连否定句都不许写机制名。** m6 的 `rng_backend` 我写了"本包内无任何
+   random/SeedSequence 调用点"，㉝ 的 `audit_backend_declarations` 把"声明串提到机制名"
+   一律当**正向主张**，要求代码里真有该站点 ⇒ 红了。改法不是放宽闸，而是把那句话删掉：
+   "m6 没有随机流站点"这件事由测试扫 `scan_sites()` 钉，**不靠文案**。
+3. **我先在注释里引用了还不存在的 SPEC §9。** `plan.py`/`params.py` 顶部都写着"SPEC §9 D3/D4"，
+   而 §9 是这批才写的。这次是我按代码补齐了文档，但顺序反了就会变成"文档迁就代码"。
+   规矩：引用尚未写下的裁决，要么先落桩，要么引用后**同一批**内必须写完并核对措辞。
+
+## 四、一条不利事实（反向对照顺手量出来的）
+
+为了验第 ⑪ 步会不会真的红，我把 `plans/BA001.summary.json` 的 `registry_version` 改回
+`0.6.1` 跑了一次——**退出码 1、R-HAR-09 拦住**（这部分是预期的）。但随后
+`git checkout -- plans/BA001.summary.json` 还原时露出真情况：
+
+> 仓内提交的 plan/summary 是注册表 **0.4.0** 编的，而注册表现在 0.6.2。
+> 中间跨了 0.5.0（改过 `u_margin_ratio_max` 的名字）、0.6.0、0.6.1、0.6.2 四次升版，
+> **没有任何一处发现过。**
+
+原因很直白：S0 的测试全部在 `tmp_path` 里现编现比（它们只证"编译器对"），
+仓内那份交付物没人吃。第 ⑪ 步现在专门吃它，所以"升版后忘了重跑 S0"从
+`事后统计里对不上` 挪到 `FAIL=1`。已重跑 `python3 -m testbed.s0 --out plans` 并把
+0.6.2 的产物随本批提交（`plan_hash=cd356503…`，90 run / 3 格）。
+
+## 五、明确不做（SPEC §9.5，写下来是防止下一批顺手漂进来）
+
+- 不登记 `clock` / `kernel_factory` 注入通道——G1 没有消费点，登记了就是自己造空旋钮；
+- **不发 `KernelAbort`**：ARCH §18.6 登记了这个名字、发出方写着 `m6_harness`，那是**契约登记**
+  不是"发射点已存在"。G2 之前任何文档与申报不许把它写成已具备的出证能力；
+- 不做真并发（`parallel_groups` 只是分组表；出证另有 `max_parallel_runs_executed`，
+  本批实跑并发＝1，与 `max_parallel_runs=4` 分开写）；
+- 不算功效、不生成因子矩阵（ARCH §14 表里那个 `factor_matrix` 已就地划掉，真源是
+  `doe.yaml → plan.jsonl` 的 `cell`）、不判 `R-M3-10` 放行。
+
+## 六、读数与未收口
+
+`621 → 646 passed`（+22 m6 +3 parity 参数化）；`check_testbed.sh` FAIL=0（新增 ⑪，
+含"planned+skipped == plan 行数"与方差核验"已核/不可核"分开报）；SPEC 新增 §9；
+ARCH §14 表一处更正。
+
+1. m6 **G2**（真跑：`kernel_factory`/`clock` 注入 + 看门狗 + `KernelAbort` 发射点）、G3 真并发。
+2. `measurement_waivers` 未实现；m2_blue G0–G4 未开工（开工同时定流域号 3、改 SPEC §7.22 与 `EXPECTED`）。
+3. `intended_delta` 仍无定数；**ms 级分辨率主张一个字不进申报正文**。
+4. **0 个远端**、**R10 披露口径**待用户拍。

@@ -10,7 +10,7 @@
 
 本文件补的就是这一环：已落地模块的声明清单必须与注册表段**逐 id 相等**。
 
-未落地模块（`m2_blue`/`m5_trace`/`m6_harness`/三个 `sys.*` 段）留在 PENDING；
+未落地模块（`m2_blue`/`m5_trace`/三个 `sys.*` 段）留在 PENDING；
 `m1_channel`/`m3_station`/`m4_adjudicator` 已对拍。**PENDING 只许缩短，不许长期挂着**，
 且每条都必须写理由（无说明的豁免台账 = 腐烂）。
 """
@@ -38,6 +38,11 @@ DECLARED = {
     # m4 的导出面历史上叫 ASSESSED_PARAM_IDS（收口时补了 M4_PARAM_IDS 别名，二者同一对象）。
     # 台账按"显式写属性名"设计，所以两种命名都能接；新模块一律用 <MOD>_PARAM_IDS（SPEC §7.15）。
     "m4_adjudicator": ("testbed.modules.m4_adjudicator", "M4_PARAM_IDS"),
+    # m6_harness（㊱ G0/G1）：注册表本段 9 项，代码消费 8 项，第 9 项 power_target 走
+    # DECLARED_NOT_CONSUMED 通道（与 m1 的 p_los 同一机制），所以仍挂 DECLARED 而不是 PARTIAL：
+    # 本段只有 m6 一个消费者，"多泳道共用"的 PARTIAL 模型套不上；挂 PARTIAL 反而会逼我
+    # 在 uncovered 里再写一遍理由（两处理由=分叉源）。
+    "m6_harness": ("testbed.modules.m6_harness", "M6_PARAM_IDS"),
 }
 
 # 本文件不按"一段 ↔ 一个模块逐 id 相等"判的段 ⇒ 挂这里，但**必须**逐个写明理由（无说明的
@@ -48,7 +53,6 @@ DECLARED = {
 PENDING = {
     "m2_blue": "未开工（S1 之后）",
     "m5_trace": "未开工",
-    "m6_harness": "未开工",
     "sys.clock": "逐 id 细账在 PARTIAL['sys.clock']（S1 已读 dt_s/tick_rate_hz；其余 5 项"
                  "㉗ 实测零消费者，待 m6/m5）。本行只用于段覆盖，不表示整段无人读",
     # ㉝ 更正：原写"由 x/seed 消费"——**全仓没有 testbed/x/seed**（x 段只有 registry/assembly/
