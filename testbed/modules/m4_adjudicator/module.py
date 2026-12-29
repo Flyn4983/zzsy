@@ -520,6 +520,20 @@ class Module:
                 "ruleset_id": self._rule_table.ruleset_id,
                 "sha256": self._rule_table.sha256,
                 "n_rules": len(self._rule_table.rules),
+                # ㉚ 此前 _uncertainty_gate 的文案写着"delta_source 见 rule_table 块"，
+                # 而这个块里根本没有 delta_source（装载期校验完就被丢掉）——指针落空。
+                # 判据 3 的溯源要出证，就得在这里逐条落地；delta_divergence_reason 同批带上：
+                # 同一对起止事件给两个 delta 是**书面决定**，决定就得随产物走。
+                "traceability": [
+                    {"rule_id": r.rule_id, "unit": r.unit or None,
+                     "intended_delta": r.intended_delta,
+                     "intended_delta_key": r.intended_delta_key or None,
+                     "delta_source": r.delta_source or None,
+                     "delta_divergence_reason": r.delta_divergence_reason or None,
+                     "sigma_within_ceiling_ms": (r.intended_delta / 2.0
+                                                 if r.unit == "ms" and r.intended_delta else None)}
+                    for r in self._rule_table.rules
+                ],
                 "note": "本哈希只锁判据文件原始字节（SPEC §7.11 出证要求）；它与 manifest 的 "
                         "params_hash 是两个独立量——后者由 x/manifest.py 对 canonical 生效配置"
                         "计算，本模块不参与、不代替",
@@ -845,6 +859,7 @@ class Module:
             "claim_form": r.claim_form, "form_label": FORM_LABELS[r.claim_form],
             "unit": r.unit or None, "intended_delta": r.intended_delta,
             "intended_delta_key": r.intended_delta_key or None,
+            "delta_source": r.delta_source or None,
             "requires_measured_by": list(r.requires_measured_by),
             "annotation_derived": r.annotation_derived,
             "min_samples": r.min_samples,

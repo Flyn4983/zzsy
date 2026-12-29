@@ -12,10 +12,11 @@ import hashlib
 import json
 import math
 import re
+from pathlib import Path
 
 import pytest
 
-from m4_fixtures import adjudicated, claims_by, eff_happy, fresh_module
+from m4_fixtures import REPO_ROOT, adjudicated, claims_by, eff_happy, fresh_module
 from testbed.modules.m4_adjudicator import (
     ASSESSED_PARAM_IDS,
     DECLARED_NOT_CONSUMED,
@@ -373,3 +374,166 @@ def test_defect_registry_append_only_dedupe_and_ids() -> None:
 def test_void_event_vocabulary_is_pascal_and_known() -> None:
     for e in (*HUMAN_RUN_VOID_EVENTS, *KERNEL_VOID_EVENTS):
         assert re.fullmatch(r"[A-Z][A-Za-z0-9]*", e)
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# ㉚ 判据溯源真的"出证"了 + 同起止事件的口径一致性闸 R-M4-34
+#
+# 起因（都是回读原文时抓到的，不是设计推演）：
+#   1. Rule dataclass 有 note/delta_source 两个字段，装载器**校验完就把它们丢了**
+#      （Rule(...) 构造里根本没传）⇒ 出证块里查不到 delta_source，而 module.py
+#      _uncertainty_gate 的文案明明写着"delta_source 见 rule_table 块"——指针落空。
+#   2. R-TAKE-01(50 ms) 与 R-ANN-01(100 ms) 共用 (TakeoverAttempted, ActorCrossedZone)：
+#      量的是同一段区间，"打算分辨多大的差"却是两个数。差异正当（时间戳一个来自
+#      事件流、一个来自双人秒表），但正当性只存在于写规则的人脑子里 ⇒ 落成 R-M4-34。
+#   3. 粒度闸要求 2·hypot(σ_within, u_meas) ≤ δ，反解得 σ_within ≤ δ/2（与测量系统无关）。
+#      这条在预试**之前**就能算，却没人算过 ⇒ granularity_report 输出 ceiling。
+# ══════════════════════════════════════════════════════════════════════════
+
+def _shipped_rules_path() -> Path:
+    from testbed.modules.m4_adjudicator import resolve_rule_table_path
+    return resolve_rule_table_path(SHIPPED_RULESET, REPO_ROOT)
+
+
+def _rules_doc(mutate=None):
+    """把出货规则集读成 dict 并按需改写（反向对照用；不手抄一份规则表）。"""
+    import yaml
+    doc = yaml.safe_load(_shipped_rules_path().read_text(encoding="utf-8"))
+    if mutate is not None:
+        mutate(doc)
+    return doc
+
+
+def _write_rules(tmp_path: Path, doc, name: str = "mutated.yaml") -> Path:
+    import yaml
+    p = tmp_path / name
+    p.write_text(yaml.safe_dump(doc, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return p
+
+
+def test_quantitative_rules_carry_delta_source_on_the_rule_object() -> None:
+    """装载器不许再"校验完就丢"：量化判据的 delta_source 必须挂在 Rule 上。"""
+    rt = load_rule_table(_shipped_rules_path())
+    for r in rt.rules:
+        if r.intended_delta is None:
+            continue
+        assert r.delta_source.strip(), f"{r.rule_id} 的 delta_source 丢了"
+        # 溯源档位必须还在（(自)/(锚)/(待核) 之一，允许后面接→改判，如 "(待核→占位)"）
+        head = r.delta_source.split(")")[0] + ")"
+        assert head in ("(自)", "(锚)", "(待核)", "(待核→占位)"), (r.rule_id, head)
+
+
+def test_report_rule_table_block_actually_contains_delta_source(tmp_path) -> None:
+    """那条"delta_source 见 rule_table 块"的指针必须指得到东西（反向：漏一条即红）。"""
+    rep = adjudicated(eff_happy())
+    trace = rep["rule_table"]["traceability"]
+    by_id = {t["rule_id"]: t for t in trace}
+    rt = load_rule_table(_shipped_rules_path())
+    assert set(by_id) == set(rt.rule_ids())            # 一条都不能少
+    for r in rt.rules:
+        t = by_id[r.rule_id]
+        if r.intended_delta is None:
+            assert t["delta_source"] is None           # 非量化判据本来就没有，不许编
+        else:
+            assert t["delta_source"] == r.delta_source  # 逐字相等，不截断不改写
+
+
+def test_report_conclusion_carries_its_own_delta_source(tmp_path) -> None:
+    """报表按判据读，不该逼读者回头翻 rule_table（两份必须同源同值）。"""
+    rep = adjudicated(eff_happy())
+    claims = claims_by(rep)
+    trace = {t["rule_id"]: t for t in rep["rule_table"]["traceability"]}
+    for rid, c in claims.items():
+        assert c["delta_source"] == trace[rid]["delta_source"], rid
+
+
+def test_endpoint_pair_divergence_requires_written_reason(tmp_path) -> None:
+    """R-M4-34 反向对照：同起止事件、delta 不同、把理由删掉 ⇒ 必拒载。"""
+    def strip(doc):
+        for r in doc["rules"]:
+            r.pop("delta_divergence_reason", None)
+
+    with pytest.raises(RuleFileError) as ei:
+        load_rule_table(_write_rules(tmp_path, _rules_doc(strip)))
+    msg = str(ei.value)
+    assert "R-M4-34" in msg
+    # 错误串要能一眼看出是哪两条、哪段区间（不是只说"不合法"）
+    assert "R-TAKE-01" in msg and "R-ANN-01" in msg
+    assert "TakeoverAttempted" in msg and "ActorCrossedZone" in msg
+
+
+def test_endpoint_pair_same_delta_needs_no_reason(tmp_path) -> None:
+    """正例：同起止且 delta 相等 ⇒ 不该误伤（没有口径分叉就没有要解释的东西）。"""
+    def equalise(doc):
+        for r in doc["rules"]:
+            if r["rule_id"] in ("R-TAKE-01", "R-ANN-01"):
+                r.pop("delta_divergence_reason", None)
+                key = [k for k in r if k.startswith("intended_delta_")][0]
+                r[key] = 50.0
+
+    rt = load_rule_table(_write_rules(tmp_path, _rules_doc(equalise), "equal.yaml"))
+    assert len(rt.rules) == 7
+
+
+def test_different_endpoint_pair_divergence_is_free(tmp_path) -> None:
+    """正例：起止事件不同的判据，delta 想差多少差多少（闸只管同一段区间）。"""
+    def nudge(doc):
+        for r in doc["rules"]:
+            if r["rule_id"] == "R-ORD-01":          # (TakeoverAttempted, ReachedPoint)
+                r["intended_delta_ms"] = 41.5
+
+    rt = load_rule_table(_write_rules(tmp_path, _rules_doc(nudge), "nudge.yaml"))
+    assert rt.by_id("R-ORD-01").intended_delta == 41.5
+
+
+def test_reason_must_be_non_blank_not_whitespace(tmp_path) -> None:
+    """反向对照：理由是 "   " 也算没写（否则这条闸三天就会被空格绕过）。"""
+    def blank(doc):
+        for r in doc["rules"]:
+            if r["rule_id"] in ("R-TAKE-01", "R-ANN-01"):
+                r["delta_divergence_reason"] = "   "
+
+    with pytest.raises(RuleFileError) as ei:
+        load_rule_table(_write_rules(tmp_path, _rules_doc(blank), "blank.yaml"))
+    assert "R-M4-34" in str(ei.value)
+
+
+def test_sigma_within_ceiling_is_delta_half_even_without_measurements() -> None:
+    """ceiling 的价值就在于**没有实测也能算**：NOT_ASSESSED 状态下也必须在。"""
+    from testbed.modules.m4_adjudicator import stats as S
+
+    g = S.granularity_report(None, None, 50.0)      # 全没注入
+    assert g["granularity_gate_pass"] is None       # 闸确实还没动
+    assert g["sigma_within_ceiling_ms"] == 25.0     # 但天花板已经给出
+
+    g2 = S.granularity_report(20.0, 3.0, 50.0)      # 注入后同一个数不变
+    assert g2["sigma_within_ceiling_ms"] == 25.0
+    # 反向：注入的 σ 已在天花板之外 ⇒ 天花板与闸的结论必须互相印证
+    g3 = S.granularity_report(60.0, 3.0, 50.0)
+    assert g3["granularity_gate_pass"] is False
+    assert 60.0 > g3["sigma_within_ceiling_ms"]
+
+
+def test_ceiling_reaches_the_report_for_every_ms_rule(tmp_path) -> None:
+    """随结论出证：每条 ms 判据都带 ceiling，winprob 那条不许混进 ms 口径。"""
+    rep = adjudicated(eff_happy())
+    trace = {t["rule_id"]: t for t in rep["rule_table"]["traceability"]}
+    for rid, t in trace.items():
+        if t["unit"] == "ms" and t["intended_delta"] is not None:
+            assert t["sigma_within_ceiling_ms"] == pytest.approx(t["intended_delta"] / 2.0), rid
+        else:
+            assert t["sigma_within_ceiling_ms"] is None, rid   # 跨量纲不给数
+
+
+def test_abs01_is_placeholder_not_capability_claim() -> None:
+    """R-ABS-01 的 20 ms 必须被写成占位，且理由里说清"不参与任何算式"。
+
+    为什么单独立一条：claim_form=absolute_numeric 属 NOT_ELIGIBLE_ALONE，R-M4-23 在
+    粒度闸之前就拒发 ⇒ 这个 20 从来没进过任何算式。一个从不参与算式的数，最容易被
+    人当能力引用（"我们可分辨 20 ms"），所以它必须自带"不得进申报"的字样。
+    """
+    rt = load_rule_table(_shipped_rules_path())
+    src = rt.by_id("R-ABS-01").delta_source
+    assert src.startswith("(待核→占位)")
+    for kw in ("不参与任何算式", "不得进申报"):
+        assert kw in src, kw

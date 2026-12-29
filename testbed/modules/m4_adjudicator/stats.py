@@ -141,6 +141,16 @@ def granularity_report(sigma_within_ms: Optional[float], u_meas_ms: Optional[flo
     i = _chk("intended_delta", intended_delta, 1e-9, 1e9, "R-GRAN-01")
     out: Dict[str, object] = {
         "intended_delta": i,
+        # ㉚ σ-free 天花板（预试前就能算，不依赖任何实测注入）：
+        #   闸要过需 2·hypot(σ_within, u_meas) ≤ δ ⇒ σ_within ≤ sqrt((δ/2)² − u_meas²) ≤ δ/2。
+        # 右边那步把 u_meas 整个丢掉也不失一般性（hypot ≥ 任一支），所以 **δ/2 是与测量系统
+        # 无关的硬上限**：一旦实测 σ_within > δ/2，这把闸在任何 f_tick、任何打戳精度下都过不了。
+        # 用途是**提前显形**，不是闸门（据此不撤证、不拒载）：R-GRAN-01 仍是唯一有约束力的闸，
+        # 它需要真 σ_within 才动。申报/预试的人据此判断"这个粒度主张是否可能成立"。
+        "sigma_within_ceiling_ms": i / 2.0,
+        "sigma_within_ceiling_note": ("格内散布上限 = intended_delta/2（与测量系统无关的硬上限）；"
+                                      "实测 σ_within 超过它 ⇒ 该粒度主张在构造上不可能成立，"
+                                      "只能抬 intended_delta 或不写这个粒度"),
         "sigma_within_ms": sigma_within_ms,
         "u_meas_ms": u_meas_ms,
         "delta_min_ms": None,

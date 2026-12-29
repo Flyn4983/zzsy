@@ -42,6 +42,7 @@ RULE_FIELDS = (
     "rule_id", "kind", "claim_form", "title", "unit", "requires_measured_by",
     "start_event", "stop_event", "event", "assert", "outcome_field", "arm_a_field",
     "arm_b_field", "min_samples", "annotation_derived", "note", "delta_source",
+    "delta_divergence_reason",
 )
 ASSERT_WHITELIST = ("count == 0",)  # 本期只支持硬条件"计数须为零"；其余断言形态未注册 ⇒ 拒
 _INTENDED_RE = re.compile(r"^intended_delta_[a-z0-9]+$")
@@ -83,6 +84,7 @@ class Rule:
     annotation_derived: bool = False     # 结论依赖双人标注（κ 闸作废对象）
     note: str = ""                       # 溯源说明（判据 3：常数与阈值须可追）
     delta_source: str = ""               # intended_delta 的出处档位 "(自)"/"(锚)"/"(待核)"
+    delta_divergence_reason: str = ""    # 同一 (start,stop) 却给不同 intended_delta 的书面理由
 
 
 @dataclass(frozen=True)
@@ -214,6 +216,10 @@ def _validate_rule(r: Mapping, seen: set) -> Rule:
     for f, v in (("note", note), ("delta_source", dsrc)):
         if not isinstance(v, str):
             raise RuleFileError(_fmt(f"{key}.{f}", "R-M4-08", v, "字符串（溯源说明）"))
+    ddr = r.get("delta_divergence_reason", "")
+    if not isinstance(ddr, str):
+        raise RuleFileError(_fmt(f"{key}.delta_divergence_reason", "R-M4-08", ddr,
+                                 "字符串（同一起止事件却给不同 intended_delta 的书面理由）"))
     if quantitative and not dsrc.strip():
         # 判据 3（每个常数可溯源）在规则文件上的落地：intended_delta 是判据的核心常数，
         # 说不出"这个打算分辨的差从哪来"（(自)/(锚)/(待核)）就等于事后挑的数
@@ -230,11 +236,48 @@ def _validate_rule(r: Mapping, seen: set) -> Rule:
         arm_b_field=str(r.get("arm_b_field", "arm_b")),
         outcome_field=str(r.get("outcome_field", "outcome")),
         min_samples=int(ms), annotation_derived=ad,
+        # ㉚ 这两个字段此前是"装载期校验完就丢"：Rule 拿不到，出证块自然也没有，
+        # 而 module.py 的资格闸文案却写着"delta_source 见 rule_table 块"——指针落空。
+        # 判据 3 的溯源要能出证，前提是它真的被带在身上。
+        note=note, delta_source=dsrc, delta_divergence_reason=ddr,
     )
 
 
 def _default_field(f: str) -> str:
     return {"arm_a_field": "arm_a", "arm_b_field": "arm_b", "outcome_field": "outcome"}[f]
+
+
+def _check_endpoint_consistency(rules: Tuple[Rule, ...]) -> None:
+    """R-M4-34：同一对 (start_event, stop_event) 上的多个判据，intended_delta 必须一致，
+    不一致的那一条必须带 ``delta_divergence_reason``（非空）。
+
+    为什么值得拦（不是形式主义）：起止事件相同 ⇒ 量的是**同一段区间**，那么"本格打算
+    分辨多大的差"就是同一个口径。两处给两个数、又没人写下为什么，正是 ㉗ 那条教训的
+    形态——**名字有机检，口径/分母的漂移没人读**。R-TAKE-01(50) 与 R-ANN-01(100) 就共用
+    (TakeoverAttempted, ActorCrossedZone)，差异是正当的（时间戳一个来自事件流、一个来自
+    双人标注秒表），但正当性必须落在文件里，不能只存在于写规则的人脑子里。
+    """
+    by_pair: Dict[Tuple[str, str], List[Rule]] = {}
+    for r in rules:
+        if r.kind == "paired_measure" and r.start_event and r.stop_event:
+            by_pair.setdefault((r.start_event, r.stop_event), []).append(r)
+    for (st, sp), group in sorted(by_pair.items()):
+        if len(group) < 2:
+            continue
+        deltas = {r.rule_id: r.intended_delta for r in group}
+        if len(set(deltas.values())) <= 1:
+            continue
+        no_reason = [rid for rid, d in deltas.items()
+                     if d is not None
+                     and not next(x for x in group if x.rule_id == rid)
+                     .delta_divergence_reason.strip()]
+        if no_reason:
+            raise RuleFileError(_fmt(
+                f"{st}->{sp}", "R-M4-34",
+                {"deltas": deltas, "缺理由": sorted(no_reason)},
+                "同一对起止事件上的判据 intended_delta 须一致；确要不同（时间戳来源/粒度"
+                "不同）⇒ 逐条写 delta_divergence_reason。缺理由 ⇒ 拒载：口径分叉必须是"
+                "书面决定，不许靠人读"))
 
 
 def load_rule_table(path: "str | Path") -> RuleTable:
@@ -260,6 +303,7 @@ def load_rule_table(path: "str | Path") -> RuleTable:
         raise RuleFileError(_fmt("<root>.rules", "R-M4-08", type(rules_raw).__name__, "非空列表"))
     seen: set = set()
     rules = tuple(_validate_rule(r, seen) for r in rules_raw)
+    _check_endpoint_consistency(rules)
     return RuleTable(ruleset_id=rsid, rules=rules,
                      sha256="sha256:" + hashlib.sha256(raw).hexdigest(),
                      source_path=str(p))
