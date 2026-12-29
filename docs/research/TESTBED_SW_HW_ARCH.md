@@ -101,7 +101,7 @@
    ①**分进程**（裁判/评估独立进程，只订阅事件流）；②**分 OS 用户或容器**（S2 被测进程对 `adjudication` 类
    参数文件与真值 trace **无读权限**，靠文件系统权限而非约定）；③**注册表物理拆两份**
    （`module_registry.public.yaml` 供 S0/S1/S2；`module_registry.assessment.yaml` 仅 S3 可读，
-   含 `kappa_min`/`gauge_rr_max`/`rule_table` 等 `adjudication` 项）。
+   含 `kappa_min`/`u_margin_ratio_max`（曾用名 `gauge_rr_max`，registry v0.5.0 改名）/`rule_table` 等 `adjudication` 项）。
    **可验证表述**："被测进程地址空间与可见文件系统内无判据、无真值、无种子"——这句能被渗透测试证伪，前一句不能。
 3. **固定 `dt` + 整数 tick 序号 + 每模块独立 `FRandomStream`**；任何 `FMath::FRand()` 调用视为缺陷（CI 里 grep 即报错）。
 
@@ -694,7 +694,7 @@ seat:                       # 每席位一条注册记录, 由 S0 生成, 进 ma
 | `m1_channel@0.1` | `video_loss_rate`(stochastic) · `video_latency_ms`(temporal) · `video_fail_mode`(enum：`none/freeze/black/lowres`) · `ctrl_loss_rate`(stochastic，**与图传分离**) · `gnss_mode`(enum：`nominal/degrade/jam/spoof`) · `gnss_bias_m`(vec3) · `p_los`(stochastic) · `insertion_db`(physical) | 丢包 [0,0.6]{0,.05,.15,.30}；时延 [10,1000]ms{40,120,300}；`insertion_db ∈ [0,25]`（砖墙≈8） | `p_los`/`insertion_db` `[锚]`(3GPP UMi / ITU-R P.2040-4，`(待核)` 补页) |
 | `m2_blue@0.1` | `tier`(enum：`scripted/rule/adaptive`) · `strength_g`(enum：`G0..G4`) · `family_set`(list：机动/欺骗/电子族) · `adapt_rate`(stochastic) · `policy_hash`(structural，**权重哈希**) · `opponent_pool_id`(structural) | G0–G4 五档；**结论必附 `opponent_pool_id`** | (自)；"会适应"的分水岭测试为验收 |
 | `m3_station@0.1` | `device_kind`(enum：`rc_crsf/gamepad/keyboard/hmd`) · `hw_ts_enabled`(structural) · `takeover_trigger`(structural：`switch/button/rate_threshold`) · `takeover_threshold`(physical) · `lockstep_timeout_ms`(temporal) · `seats[]`(structural，N 弹性) | N ∈ {0,1,2,8,24,100}；触发阈值可调并**记入被试手册** | (自) |
-| `m4_adjudicator@0.1` | `rule_table`(adjudication，**声明式**) · `gauge_rr_max`(adjudication) · `kappa_min`(adjudication) · `ci_level`(adjudication) | `ci_level ∈ {0.90,0.95,0.99}`；`kappa_min` 0.6/0.75 | (自) |
+| `m4_adjudicator@0.1` | `rule_table`(adjudication，**声明式**) · `u_margin_ratio_max`(adjudication，曾用名 `gauge_rr_max`) · `kappa_min`(adjudication) · `ci_level`(adjudication) | `ci_level ∈ {0.90,0.95,0.99}`；`kappa_min` 0.6/0.75 | (自) |
 | `m5_trace@0.1` | `trace_sample_hz`(resource) · `format`(resource：`parquet/jsonl`) · `checksum_every_ticks`(resource) · `on_overflow`(resource：**`abort_run`**，不得 `truncate`) | trace 10 Hz；**溢出即作废该次 run** | 本轮 §15 决定 |
 | `m6_harness@0.1` | `factor_matrix`(structural，来自各模块 `levels`) · `resume_policy`(resource) · `max_parallel_runs`(resource) · `power_target`(adjudication) | 断点续跑按格重跑 | (自) |
 
@@ -831,14 +831,44 @@ L1 模块默认(module_registry.public.yaml 里的 default)
 
 | 参数 | 现值 | 可挂惯例锚 | 等级与纪律 |
 |---|---|---|---|
-| `gauge_rr_max = 0.33`（**本参数口径 = `u_meas` / 判据余量**） | 属我方自定 `(自)` | **㉖ 更正：此参数不得挂 AIAG。**AIAG《MSA 参考手册》第 4 版（2010-06，ISBN 978-1-60-534211-5）第 II 章 D 节 **p.78 表 II-D 1《GRR Criteria》**的 `<10 / 10–30 / >30` 是 **%GRR**（分母＝公差或过程变差），与本参数（分母＝判据余量）**不是同一统计量**；且该手册自己就写着 *"Caution: the use of the GRR guidelines as threshold criteria alone is NOT an acceptable practice…"* | 版次·年·ISBN·**表号·页码 = `[一手]`**（ANSI 官方预览 PDF 的 List of Tables 逐字：`Table II-D 1: GRR Criteria ... 78`）；**表体三行逐字 = `[二手]`**（官方预览只含印刷页 1–43，**p.78 不在内**；三处独立复现一致，逐条见 L26 §2A）；仅见于搜索索引摘录者标 `⟨转述待验⟩` | **申报写法**：写"测量系统先做 Gauge R&R 体检（前置程序），本项目的闸是 `u_meas` 不超过判据余量的 1/3"，**不得**把 AIAG 版次/页码/百分比当本参数出处 |
+| `u_margin_ratio_max = 0.33`（㉘ 曾用名 `gauge_rr_max`；**本参数口径 = `u_meas` / `intended_delta`**） | 属我方自定 `(自)` | **㉖ 更正：此参数不得挂 AIAG。**AIAG《MSA 参考手册》第 4 版（2010-06，ISBN 978-1-60-534211-5）第 II 章 D 节 **p.78 表 II-D 1《GRR Criteria》**的 `<10 / 10–30 / >30` 是 **%GRR**（分母＝公差或过程变差），与本参数（分母＝判据余量）**不是同一统计量**；且该手册自己就写着 *"Caution: the use of the GRR guidelines as threshold criteria alone is NOT an acceptable practice…"* | 版次·年·ISBN·**表号·页码 = `[一手]`**（ANSI 官方预览 PDF 的 List of Tables 逐字：`Table II-D 1: GRR Criteria ... 78`）；**表体三行逐字 = `[二手]`**（官方预览只含印刷页 1–43，**p.78 不在内**；三处独立复现一致，逐条见 L26 §2A）；仅见于搜索索引摘录者标 `⟨转述待验⟩` | **申报写法**：写"测量系统先做 Gauge R&R 体检（前置程序），本项目的闸是 `u_meas` 不超过判据余量的 1/3"，**不得**把 AIAG 版次/页码/百分比当本参数出处 |
 | `kappa_min = 0.75` | 属我方自定 `(自)` | **Landis & Koch (1977)**, *Biometrics* 33(1):159–174，DOI `10.2307/2529310`（解析→JSTOR，正文付费墙）：分级表在 **§3.2 末、p.165**，是**无编号表**（表头 `Kappa Statistic` / `Strength of Agreement`，引入句在 p.164 末）：`<0.00 Poor / 0.00–0.20 Slight / 0.21–0.40 Fair / 0.41–0.60 Moderate / 0.61–0.80 Substantial / 0.81–1.00 Almost Perfect` ⇒ 0.75 在 "Substantial" 下沿 | **`[半一手]`**（页码与表格逐字取自该刊扫描件 OCR 层，**托管方是第三方站点、渠道非官方且版权敏感，不得当官方链接写进申报**）；DOI/卷期页 `[一手]` | **答辩可硬着腰的一句**（p.165 紧跟表下，逐字）：*"Although these divisions are clearly arbitrary, they do provide useful 'benchmarks' for the discussion of the specific example in Table 1."* ⇒ 被问"0.75 的依据"时正确答法：**切点本身是约定的、原作者自称任意**，我们取"较强"下沿并**由预试验双人标注实测 κ 反验**。**两处必须照原表改**：② 第二档原印 `0.00–0.20`（不是 `.01–.20`）；③ 首行文本层读作 `<0.00`（不能排除原刊是 `≤`，故对外写"0 及以下"）；① 该表**无表号**，照引**不得写"Table 1"**（原文 Table 1 是 p.161 的多发性硬化数据表） |
 | `p_los = 0.19 @100 m`（UMi） | `[锚]` 3GPP TR 38.901 | 见 §F.1：**由常量改为"模型参数 + 离线表插值"**，表由 **`NVlabs/sionna-rt`（Apache-2.0）** 或 **ns-3 38.901 件族（GPLv2，只离线出表）** 生成 | 申报里 **`p_los` 不再是"我们拍的数"，而是"由标准模型出表"**——这一改同时消掉 B6 与"88% 参数自定"的两处软肋 |
 
 **㉖ 本轮另外三条必须记住的核实结果**（`L26`，都直接影响能不能写那句话）：
 ① **AIAG 没有第 5 版**——VDA QMC 官方状态表（2026-11-18 下载）仍写 `PG MSA/VDA 5 … exp. 1st quarter 2027`，AIAG 官网 MSA 仍指 `MSA-4`（同页对 SPC 明写"2026-07 出新板"，有新板他们会标）⇒ 申报里**不得**出现"最新版/第 5 版"；商店页"pre-sale…2027-02-01"那句在 **404 页也能 grep 到**，是模板 JS 文案，别写成"新版预售中"。
 ② 网传 L&K 那句"P-value of 0.049 比 0.051 更受重视"在该 PDF 全文**未检索到**，**不得当原文引**。
-③ **`gauge_rr_max = 0.33` 的正经出处仍未核**（guard band 谱系：ISO 14253-1 / JCGM 106 / TUR ≥ 4:1）——本轮只完成了"把错误挂法摘掉"，**没完成"挂上正确出处"**；在此之前它是 `(自)`，申报按 `(自)` 交。
+③ **`u_margin_ratio_max = 0.33`（曾用名 `gauge_rr_max`）的正经出处仍未核**（guard band 谱系：ISO 14253-1 / ~~JCGM 106:2007~~〔㉘ 该版次**不存在**，见下〕/ TUR ≥ 4:1）——本轮只完成了"把错误挂法摘掉"，**没完成"挂上正确出处"**；在此之前它是 `(自)`，申报按 `(自)` 交。
+
+**㉘ guard band 谱系核实回来了（`L27`，193 行，含全部下载件与 HTTP 结果）——结论是"挂不上"，不是"挂上了"**：
+
+- **不存在**任何 ISO/IEC/JCGM/ILAC 文件规定 `u_meas ≤ 判据余量/3`。"1/3 家族"全部在**法制计量**语境，
+  分母是 **MPE（最大允许误差）**，不是"我们打算分辨多大的差"。最硬的同构条款是
+  OIML R111-1:2004 §5.2 p.11 `[一手]`「`U` … shall be … one-third of the maximum permissible error」。
+- **`w = U` 是 ISO 14253-1 的默认规则，不是 ILAC-G8 的**（JCGM 106:2012 §8.3.2.3 逐字
+  "A common choice is r = 1, in which case w = U ."；同节 EXAMPLE 逐字
+  "ISO 14253-1 [21] establishes a default guarded acceptance decision rule … w = U = 2u"）。
+  **㉘ 就地更正（上一条是我自己写错的，复验原文时发现）**：**ILAC-G8:09/2019 不设 `w = U` 默认**——
+  §4.1 只定义 `w = TL − AL`，§4.2.1 给"简单接受 `w = 0`"、§4.2.2 给"带保护带接受 `AL = TL − w`"两种
+  **供选**规则，全文未指定 `w` 的默认长度。
+  另：本地握有 **ISO 14253-1:2017 全文**（镜像 PDF 30 页，文本层含 Annex A/B 与 Bibliography），
+  逐字扫描 `1/3`/`one-third`/`specified fraction` **零命中**；它的"默认"在 §4.2/§4.3，是
+  **符合概率限 95 %**（逐字 "The conformance probability limit is 95 % by default."）而非不确定度分数。
+  JCGM 106 §7.6.3 另逐字写着 "The factor of 4 in expression (12) is arbitrary"。⇒ 我们那个 0.33
+  **只能是自己拍的**， `(自)` 维持。
+- **`JCGM 106:2007` 这个版次不存在**（唯一版次 **JCGM 106:2012** = ISO/IEC Guide 98-4:2012 = OIML G 1-106）。
+  若任何在途文本写过 2007，是错的。**禁写**。
+- **TUR 4:1 的真源头**是 MIL-STD-45662A(1988) §5.2（**印刷 p.3**，㉘ 复验更正，原记 p.2 有误）
+  「the collective uncertainty of the measurement standards shall not exceed 25 percent of the
+  acceptable tolerance for each characteristic being calibrated」`[一手]`（文本层逐字命中；渠道为公开镜像）
+  （Z540 正文未亲验、MIL-HDBK-2151A 原文未获取 ⇒ 两者都**不得**当出处；"JJP 1094" 是 **JJF 1094 的误写**）。
+- **10:1 分辨率规则**与 `u/余量` **不是一条规则族**，不得混写；其真出处是 NIST e-Handbook §3.3.3.1
+  （rule of thumb）与 NISTIR 5170 p.4（"gage maker's rule"）`[一手]`。
+  网传"NIST GMP Gen Ref 12 / Kevin Douglass"**疑虚构** ⇒ **禁写**。
+
+**申报口径因此定死（`L27` §3.3）**：能写的是"本项目自定义的工程余量闸 `u_meas/intended_delta ≤ 0.33`，
+其思想与法制计量『`U` ≤ MPE/3 时可忽略其对符合性判定的影响』的惯例同构（分母不同）"；
+禁写的是任何把 1/3 挂到 ISO/ILAC/Z540/NIST-GMP 名下的肯定句——**那属于事实性错误，不是措辞强弱问题**。
 
 > **纪律重申**：66 参数中 **`(自)` 仍占多数**。申报正文须附**"自定参数清单"附录**（一键从注册表导出 `source=="(自)"`），
 > 每条写一句"为何是这个值、预试验如何校核"。**主动交出去比被问出来强。**

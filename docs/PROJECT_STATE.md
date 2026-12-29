@@ -1878,6 +1878,8 @@ M4 卡中性事件句、§22 盲法句四处，散着的真源不算真源。
 1. **m4_adjudicator 仍在跑**：`test_m4_adjudicator*.py` 三份 + `m4_fixtures.py` 未跟踪，
    本轮两次全量读数里它自己红过 7 项又变 2 项（**泳道正在改，不作结论**）；
    它的新事件名/参数消费/隔离断言等我收到报告后逐条收口。
+   **㉘ 状态更新**：m4 已提交（`5f1a3f8`）、WARN 语义收紧已提交（`7cca515`）；现因 registry
+   v0.5.0 改名二次进泳道，**参数名对齐未完成 ⇒ 全量当前有 2 项已知红，见本节末新条目**。
 2. **m3 的 3 条契约缺口（㉗ 更正：原列 4 条，其中 1 条是**我没回读原文**写错的）本轮不裁决**（须与 m4 一起进 registry **v0.5.0**，避免两头改）：
    `seat_disconnect_ms`（掉线静默推断阈值，现为构造参数缺省 2000ms，`(自)`）、
     可见性裁剪预算 `max_visible_entities`、`render_clock_hz` 机制键。
@@ -1887,6 +1889,106 @@ M4 卡中性事件句、§22 盲法句四处，散着的真源不算真源。
     的 LOCKSTEP，错误串里已写明该条件。⇒ 这是**保守的已知分歧，不是缺陷**，条件放行排 v1.1
     （SPEC §7.12.1 ⑤）。记下来是因为这又是"没回读原文就写『某某未定』"——本仓第三次。
 3. **`requires_measured_by` 仍是 0/66**、**`spec_version` 仍是 `1.0.0`**：等 m4 落地后与 v0.5.0 同批改。
+   **㉘ 状态更新**：registry 已升 **v0.5.0** 并挂了 **1/66**（不是"全部挂上"，理由见新条目）；
+   `spec_version` **仍为 1.0.0**（`clock_dev_us` + `doe_hash`/`plan_hash` 入 manifest 留作下一批）。
 4. **收口基线**：我的写域 **371 passed**（排除 m4 三份在跑文件）；含 m4 的全量读数**不作基线**。
 5. **0 个远端**：180+ 提交只在一台机器；`git bundle`/私有远端建议已提两次未获答复，风险仍在。
 6. **R10 待用户拍**：既有毁伤/破片能力披露口径（A 不提 vs B 写"具备扩展能力、本期主动收窄"）。
+
+---
+
+# 2026-12-29 · registry v0.5.0：为什么"把测量依赖挂上"只能挂一条
+
+## 一、这批做了什么（逐字读数待 m4 对齐后重跑，此处只记事实）
+
+- `docs/research/params/module_registry_v0.yaml`：**0.4.0 → 0.5.0**。
+  ① `m4_adjudicator.gauge_rr_max` **改名 `u_margin_ratio_max`**（default 0.33 / range [0.1,0.5] /
+  `assessment_only: true` 一律未动）；② 给它与 `kappa_min` 补 `note`：写明**分子与分母**、
+  写明出处等级全为 `(自)`、明写"**不得**挂 AIAG 表 II-D 1 的 %GRR（那条分母＝公差或过程变差）"；
+  ③ 首挂 `requires_measured_by`；④ changelog 记曾用名映射。
+- `testbed/x/registry.py`：`SUPPORTED_REGISTRY_VERSIONS` 加 `"0.5.0"`。
+  **注意这条的语义**：版本闸是"不认识就拒"，所以新数据必须显式登记才许加载；
+  加版本≠放松校验。（`RegistryVersionError` 在我改完 YAML 但没改这个常量时立刻咬人，是设计行为。）
+- 派生文件 `module_registry.public.yaml` / `.assessment.yaml` 已重跑 `--split`（60 + 6 = 66），
+  并由 `fb58d5a` 那条**逐字节比对**钉子看着——这次改动正好被它盖住：如果我忘了重跑，CI 会红。
+- SPEC **§7.16 新增**（`requires_measured_by` 的适用性裁决）；ARCH 四处同步（§18.4 锚点表 + 两处正文 + 参数清单）。
+
+## 二、这批最重要的一条：**"全挂上"是错的，我只挂了 1 条**
+
+我原本的打算是把 §22 的测量门逐条挂到注册表参数上（κ→双人标注、真 RF、裁判独立、盲法……）。
+真去改数据前读了 `testbed/s0/doe.py` 的 R-DOE-06，发现它是
+**无条件遍历整个注册表**（`for k in registry.keys()`），跟"本批是否真用到该参数"、
+"本批规则集里有没有相应判据"**都无关**。于是原打算会直接制造假声明：
+
+> 挂 `kappa_min ← sys.meas.double_annotation` ⇒ A 组（纯 `uavsim`、无席位、无标注）也必须
+> 在 `measurement_set` 里声明"本批做了双人标注"。`measurement_set` 是**要出证**的字段。
+
+⇒ 硬规矩（SPEC §7.16）：**注册表级依赖只允许全批次通用件**；
+**逐批评据**的依赖走 m4 规则文件（规则集可按批次裁剪，"降配必须连带删判据"在那里天然成立）。
+v0.5.0 实际只挂 `u_margin_ratio_max ← sys.meas.sync_check_daily`
+（每日 N=0 时统自检出证本身就是全批口径：不出证当日全部 run 作废，且该闸分子里的 `u_sync` 只在有出证时存在）。
+`double_annotation` 与 κ 的关系只写进 `kappa_min` 的 `note` 作**文字说明**——它不该有强制力。
+
+v1.1 若要表达条件依赖，正确形态不是放宽校验，而是给 `doe.yaml` 加
+**显式豁免** `measurement_waivers: [{param, item, reason}]`，逐条进 manifest 并在 summary 单列出数；
+缺件 + 无豁免 ⇒ 仍然拒。
+
+## 三、钉子（数据挂了 ≠ 有人在执行）
+
+`tests/test_s0_doe_rules.py`：① `EXPECTED_PARAM_DEPENDENCIES` **逐项相等**钉（多挂/少挂/换件都红）；
+② 反向对照——真注册表 + `measurement_set` 抽掉 `sync_check_daily` ⇒ R-DOE-06 必拒；
+③ 正例——声明齐备时编译通过（防"一律拒"的假严）。
+原绊线 `test_real_registry_declares_no_requires_measured_by`（0/66 时只能钉"没挂"）已按预约翻成正向钉。
+
+## 四、改名 ripple 的实测账（先量后改）
+
+改完 YAML + 版本常量后全量：**12 failed / 512 passed**。逐条看过，全部是旧参数名与版本字面的连带，
+**没有一处是语义被改坏**；其中两处值得留档，因为它们证明版本闸在做事：
+- `test_x_assembly.py::test_adjudication_l4_override_rejected` 变成 `ParamError[R-ID-01] m4_adjudicator.gauge_rr_max: 参数不在注册表`
+  ⇒ 旧名是**被拒**，不是被静默接受；
+- `test_manifest_required_fields` 断言 `man["registry_version"] == "0.4.0"` ⇒ manifest 里真的钉着版本。
+
+x 侧我已同步 4 个测试文件（`test_x_registry` 28 passed / `test_x_assembly` / `test_s0_doe_rules` / parity），
+顺手把 3 处描述"真注册表是 v0.4.0"的**陈旧 docstring** 改掉（合成用的 0.4.0 旧档夹具**保留**——那是迁移纪律的合法对象），
+并把 `test_v040_loads_9_modules_66_params`、`test_strict_mode_accepts_registry_v040` 两个**函数名**改掉：
+名字里的版本号会跟着数据腐烂，属于"名字比断言先过期"这一类。
+
+## 五、对 L27 的抽样复验（泳道报告不能只读摘要就入档）——抓到 2 处，其中 1 处是我自己写的
+
+我按老规矩抽了 6 条承重断言，自己开 `/tmp/opencode/l27/` 的原始件看行号（35 MB、44 件，含全部下载 PDF）：
+
+| 抽验断言 | 结果 |
+|---|---|
+| JCGM 106 §8.3.2.3 "A common choice is r = 1" | ✅ 逐字命中（原文跨行 `A common` / `choice is r = 1, in which case w = U .`） |
+| JCGM 106 §7.6.3 "The factor of 4 … is arbitrary" | ✅ 逐字："The factor of 4 in expression (12) is arbitrary" |
+| JCGM 106 版次（2007 不存在） | ✅ 件内自称 `JCGM 106:2012`；`JCGM 106:2007` 全文零命中 |
+| OIML R111-1 §5.2 = 印刷 p.11 | ✅ 页标记 `10` 之后即 §5.2；逐字 "shall be less than or equal to one-third of the maximum permissible error in Table 1"，编号式 `(5.2-1)` |
+| NIST 10:1 规则（e-Handbook / NISTIR 5170） | ✅ "we would like our measurement resolution to be at least 1/10 of our tolerance"；"the \"gage maker's rule\" calls for a … fraction of the tolerance" |
+| MIL-STD-45662A §5.2 = 印刷 **p.2** | ❌ **应为 p.3**。页标记 `2` 落在 §5.1 末、§5.2 在其后；目录条 `5.2 Adequacy of measurement standards ---- 3` 为第二证。已改 L27 两处 + §3.3 能写句 + ARCH |
+
+另外两条**新增**（原文比 L27 所述更硬 / 更弱）：
+- **更硬**：本地其实握有 **ISO 14253-1:2017 全文**（`iso14253_mirror.pdf`，`pdfinfo` 30 页，文本层到
+  Annex A/B + Bibliography，末页 `Price based on 23 pages`）。逐字扫描 `1/3`/`one-third`/`specified fraction`
+  **零命中** ⇒ "现行版无固定分数"从"仅样本可见"升为**全文阴性**；且 §4.2/§4.3 的"默认"是
+  **符合概率限 95 %**，不是不确定度分数。
+- **更弱（我在 ARCH 里写错的，㉘ 就地更正）**：我上一条 ㉘ 文字写"**ILAC-G8:09/2019 的默认规则是 `w = U`**"——
+  回读原文：ILAC-G8 §4.1 只定义 `w = TL − AL`，§4.2.1 给"简单接受 `w = 0`"、§4.2.2 给"带保护带接受
+  `AL = TL − w`"，**两者供选、不设默认长度**。`w = U` 的默认性只属于 ISO 14253-1，而且是
+  **JCGM 106 的 EXAMPLE 在替 ISO 说**（该句已逐字核）。⇒ **本仓第五次"没回读原文就写"**，
+  且这次是我把泳道摘要里的两个标准**捆在一起**升成了 `[一手]`。
+  补一条规矩：**凡"A 与 B 都……"式的并列断言，两件事必须各自有行号级证据**，一条命中不能带另一条过关。
+- 同时记一条**禁止升级**：`iso1998en.txt` **不是** 1998 版全文（只到印刷页 7，`acceptance limit` 零命中，
+  文件名有误导性）⇒ "1998 版不含 guard band 术语"只在样本范围内成立，不得写成全文阴性。
+
+## 六、未收口（本条目结束时）
+
+1. ~~m4 侧改名接线未完成~~ **已完成并被独立复跑**：`test_m4_adjudicator*.py` 我跑出与泳道一致的读数（见下节），
+   `rules/v0.yaml` 四处证据味整改逐条读过 diff——"操作员自陈"整句已删、G.107 由 `(锚)` 降 `(待核)`、
+   `R-TAKE-01` 的"取自 §22.3"改为"我方反推、前提亦为 `(自)`"、`R-ABS-01` 终点显式声明为**代理**
+   （表内无链路恢复事件，故取 `TakeoverAttempted` 代配并把粒度限制写进 `delta_source`，未发明事件名）。
+2. `spec_version` 仍 `1.0.0`；`clock_dev_us` 与 `doe_hash`/`plan_hash` 入 manifest 是下一批。
+3. m3 的 3 条契约缺口仍未裁决（`seat_disconnect_ms`、`max_visible_entities`、`render_clock_hz`）。
+4. **0 个远端**（191 个提交只在一台机器）与 **R10 披露口径**仍待用户拍。
+5. **保留一条本轮教训（第四次"没回读原文"，别随上面的改写丢掉）**：我先前写"L27 **未见交付**"是**不成立**的——
+   当时只看了 `ls docs/research/lanes/ | tail -6`，目录里 L22…L28 共 7 件，`tail -6` 恰好把 L27 切掉。
+   ⇒ 规矩：**判"缺不缺"一律用 `find` 全仓 + `git log --all -- <path>` 双证**，不用被自己截断的 `ls | tail`。

@@ -348,6 +348,43 @@ S0 还会把它当可排因子钉进 plan。SPEC §7.3 早把"无消费者=空�
 ② `PENDING ∪ 已对拍` 必须恰等于注册表全部段（既不许有段没人管，也不许躺僵尸段）；
 ③ 对拍基准 `registry_version` 钉在测试里——升 0.5.0（挂 `requires_measured_by` 那批）时会红一次，逼回来复核。
 
+### 7.16 ㉘ `requires_measured_by` 的**适用性**问题（registry v0.5.0 落地时撞到的，先立口径再挂数据）
+
+**事实（实测，非推测）**：`testbed/s0/doe.py` 的 R-DOE-06 对 `requires_measured_by` 的校验是
+**无条件遍历整个注册表**（`for k in registry.keys()`），与本批是否真的用到该参数、
+与本批跑的规则集里有没有相应判据，**都无关**。
+
+**由此得出的硬约束（本 SPEC 的裁决）**：
+
+| 结论 | 理由 |
+|---|---|
+| 注册表 `requires_measured_by` **只允许挂全批次通用的测量件** | 挂任何"仅 C 组（人在环）才需要"的件，会逼 A 组（纯 `uavsim`、无席位、无标注）在 `measurement_set` 里声明 `sys.meas.double_annotation` / `optical_trigger`——那是在 manifest 里写**假声明**，比"没挂"更坏（`measurement_set` 是要出证的） |
+| **逐批评据**的测量件依赖一律走 m4 规则文件（`rules/v0.yaml` 的 `requires_measured_by`，R-M4-12/13） | 规则集可以按批次裁剪 ⇒ "降配必须连带删判据"在这里天然成立；注册表参数不能按批次裁剪 ⇒ 在这里只成立"要么全批声明、要么全批不声明" |
+| v0.5.0 实际挂载 **1 条**：`m4_adjudicator.u_margin_ratio_max ← [sys.meas.sync_check_daily]` | 每日 N=0 时统自检出证是全批次口径（不出证当日全部 run 作废），且该闸分子里的 `u_sync` 分量确实只在有出证时才存在 |
+| **故意不挂**：`kappa_min ← double_annotation`、人因四件（`optical_trigger`/`display_hz_min`/`blinding`/`catch_trial_rate`）、`rf_reference_link`、`judge_isolated_host` | 前两条依赖"这个批次真的做了这件事"，与 A/B 组冲突。它们已经分别由 m4 规则文件（`R-BLUE-01 ← judge_isolated_host` 等）与 `sys.meas.*` 自身条目承载；`double_annotation` 的依赖关系写在 `kappa_min` 的 `note` 里作为**文字说明**（无强制力，也不该有） |
+
+**钉子（不许只留文档）**：`tests/test_s0_doe_rules.py`
+① `EXPECTED_PARAM_DEPENDENCIES` **逐项相等**钉（多挂/少挂/换件都红）；
+② 反向对照：真注册表 + `measurement_set` 抽掉 `sync_check_daily` ⇒ R-DOE-06 必须拒；
+③ 正例：声明齐备时编译通过（防"一律拒"的假严）。
+原来的 `test_real_registry_declares_no_requires_measured_by` 绊线（v0.4.0 时 0/66 挂载）已按预约翻成正向钉子。
+
+**v1.1 待办（本轮只记不做）**：若确需在注册表表达条件依赖，正确形态是给 `doe.yaml`
+加**显式豁免**而不是放宽校验——`measurement_waivers: [{param, item, reason}]`，
+豁免逐条进 manifest 并在 summary 里单列出数；语义＝"本批主动声明不使用依赖该件的判据"，
+与 §22.1"降配必须连带删判据"同一条规矩。缺件 + 无豁免 ⇒ 仍然拒。
+
+**㉘ 顺带收口一件旧账**：`u_margin_ratio_max = 0.33` 的**外部出处核实已完成**（`docs/research/lanes/L27_guardband_anchor.md`），
+结论是**挂不上任何标准**——标准世界的 1/3 家族分母是 MPE，且 ISO 14253-1/ILAC-G8 的默认规则是
+guard band `w = U` 而非固定分数。所以该值**永久 `(自)`**，`note` 与注册表导出附录按 `(自)` 交代；
+同时新增禁写项：**"JCGM 106:2007"（版次不存在）**、**"Z540 强制 4:1"**、**"NIST GMP Gen Ref 12"**（疑虚构）。
+
+**同批次改名（㉘）**：`m4_adjudicator.gauge_rr_max` → **`u_margin_ratio_max`**（default/range/
+assessment_only 均未变）。改的原因不是审美：它执行的是 `u_meas / intended_delta`，
+与 Gauge R&R 的 %GRR（分母＝公差或过程变差）不是同一个统计量，名实不符会在答辩时变成坑。
+**兼容**：0.5.0 之前的 manifest 里是旧名，解释旧档时须按曾用名映射；该声明已写进注册表 `note`
+与 m4 产物 meta。ARCH §18.4 的锚点表同步。
+
 ## 8. S0 前处理／DoE 编译器（v1.1 新增，建造泳道按此实现）
 
 > 职责边界：S0 **只产计划，不跑仿真**。跑是 S1/席位层的事。S0 的全部价值在于
