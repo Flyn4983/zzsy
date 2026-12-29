@@ -47,6 +47,10 @@ BASE = {
     ],
     "budget": {"disk_quota_gb": 400, "entity_count": 20, "trace_sample_hz": 10,
                "run_duration_s": 300, "trace_bytes_per_record": DEFAULT_TRACE_BYTES_PER_RECORD},
+    # ㉛ R-DOE-11：m3_station.render_clock_hz 在注册表里**无默认值**（default: null +
+    # required_no_default），计划必须显式钉住它。取 120.0 与注册表 sys.meas.display_hz_min
+    # 的 120 Hz 要求档同轴（ARCH §22.3）；申报前以实测显示帧率替换。
+    "pins": {"m3_station.render_clock_hz": 120.0},
 }
 
 
@@ -561,10 +565,57 @@ def test_r_doe_10_pins_not_mapping_rejected(tmp_path, reg):
 
 def test_r_doe_10_positive_pins_pass_and_take_effect(tmp_path, reg):
     d = copy.deepcopy(BASE)
-    d["pins"] = {"m3_station.n_seats": 8}
+    # ㉛：BASE["pins"] 里那条 render_clock_hz 必须跟着带——它**无默认值**，
+    # 整键替换掉就撞 R-DOE-11（这条测的是 R-DOE-10 放行面，不该顺带测那个）。
+    d["pins"] = {**BASE["pins"], "m3_station.n_seats": 8}
     res = compile_doe(write_doe(tmp_path, d, "ok10.doe.yaml"), registry=reg)
     assert res.n_runs == 90
     row0 = json.loads(res.plan_bytes.decode("utf-8").splitlines()[0])
     assert row0["pinned_by_doe"]["m3_station.n_seats"] == 8   # 覆盖 default 1
-    assert res.summary_dict["其中 pins 覆盖数"] == 1
+    assert res.summary_dict["其中 pins 覆盖数"] == 2
     # batch 级声明仍压过 pins 不适用于此键（无重叠）；n_seats 是纯 pin
+
+
+# ---------------------------------------------------------------------------
+# ㉛ R-DOE-11：注册表里"必填无默认"的参数，计划必须显式钉住
+#     （不拦的后果是把 null 写进 plan，拖到 run 1 的 configure() 才炸）
+# ---------------------------------------------------------------------------
+
+def test_r_doe_11_missing_no_default_pin_rejected(tmp_path, reg):
+    """反向对照：把 pins 里那条删掉 ⇒ 必须以 R-DOE-11 拒（不能以"碰巧别的规则"挡下）。"""
+    d = copy.deepcopy(BASE)
+    del d["pins"]["m3_station.render_clock_hz"]
+    expect_rule(tmp_path, d, "R-DOE-11", reg)
+
+
+def test_r_doe_11_explicit_null_pin_is_rejected_by_registry(tmp_path, reg):
+    """显式写 null 也过不去（否则 `render_clock_hz:` 留空就是合法逃避）。
+
+    拦它的是 **R-DOE-10**（注册表真域：null 不是 [30.0,360.0] 的浮点），不是 R-DOE-11——
+    这条测试钉的是"顺序与责任划分"：值的合法性永远归注册表，S0 只补"整键缺席"这一手。
+    两个入口都拒，且各说各的话。
+    """
+    d = copy.deepcopy(BASE)
+    d["pins"]["m3_station.render_clock_hz"] = None
+    expect_rule(tmp_path, d, "R-DOE-10", reg)
+
+
+def test_r_doe_11_out_of_range_pin_caught_by_registry(tmp_path, reg):
+    """给了值但越界 ⇒ 由注册表真域把关（R-DOE-10 家族），不是 S0 自己另造一套域。"""
+    d = copy.deepcopy(BASE)
+    d["pins"]["m3_station.render_clock_hz"] = 12.0     # 注册表 [30.0, 360.0]
+    with pytest.raises(DoeError) as ei:
+        compile_doe(write_doe(tmp_path, d), registry=reg)
+    assert ei.value.rule.startswith("R-DOE-10") or "R-RANGE" in str(ei.value), ei.value
+
+
+def test_r_doe_11_pinned_value_reaches_plan_and_changes_cell(tmp_path, reg):
+    """正例 + 敏感性：钉住值进 pinned_by_doe；改这个值 ⇒ plan_hash 必变。"""
+    res = compile_doe(write_doe(tmp_path, BASE), registry=reg)
+    row0 = json.loads(res.plan_bytes.decode("utf-8").splitlines()[0])
+    assert row0["pinned_by_doe"]["m3_station.render_clock_hz"] == 120.0
+
+    d = copy.deepcopy(BASE)
+    d["pins"]["m3_station.render_clock_hz"] = 240.0    # BASE 是 120.0 ⇒ 必须换值才叫"改"
+    res2 = compile_doe(write_doe(tmp_path, d, "alt.doe.yaml"), registry=reg)
+    assert res2.plan_hash != res.plan_hash, "无默认参数的钉住值不进哈希 ⇒ 又是一个静默旋钮"

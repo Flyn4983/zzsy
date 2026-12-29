@@ -61,7 +61,9 @@ def eff_registered(**over):
         "protocol_version": "v0",
         "timing_contract": "TC_ASYNC",
         "sys.clock.dt_s": DT,
-        "render_clock_hz": 90,
+        "render_clock_hz": 90,            # ㉛ 注册表无默认 ⇒ 必须由"宿主"注入
+        "seat_disconnect_ms": 500,        # ㉛ 入册后走 eff（原构造参数 400；注册表下限 500）
+        "max_visible_entities": 2,        # ㉛ 入册后走 eff（原为 BandwidthBudget 私配）
     }
     base.update(over)
     return base
@@ -84,15 +86,17 @@ def scripted_inputs():
 def capture_bytes(eff, n_ticks=N_TICKS):
     """跑 n_ticks 步 ⇒ (信息层字节流, 事件字节流, 渲染层字节流, used 账本对)。
 
-    注入 seat_disconnect_ms=400 与裁剪预算 cap=2：让 TC_ASYNC 正常跑也会产生
+    注入 seat_disconnect_ms=500 与裁剪上限 cap=2：让 TC_ASYNC 正常跑也会产生
     SeatDisconnected/ViewCulled 事件（否则事件字节断言空转）；两者都是判据侧
     确定量，与 presentation 无关。
+    ㉛：这两个值的真源已在注册表（eff 里给）。带宽机制对象仍注入 BandwidthBudget(2)
+    ——**与批级参数相等**，顺带证明"相等/不表态"不会被 R-M3-16 误伤。
     """
     from testbed.modules.m3_station import BandwidthBudget
 
     m = Module(input_port=ScriptedSeatInputPort(scripted_inputs()),
                render_clock=ScriptedRenderClock(11111),
-               seat_disconnect_ms=400, bandwidth=BandwidthBudget(2))
+               bandwidth=BandwidthBudget(2))
     m.configure(eff)
     m.reset(SEED_CTX)
     rec_b, ev_b, rd_b = [], [], []

@@ -1,29 +1,35 @@
 """m3_station 参数契约（与 docs/research/params/module_registry_v0.yaml 逐 id 对齐）。
 
-对齐基准：registry_version "0.4.0"（YAML 头部）。本文件的"安全域"仅作**二次
+对齐基准：registry_version "0.6.0"（YAML 头部）。本文件的"安全域"仅作**二次
 兜底拦截**，范围/水平的唯一真源是注册表；若本模块日后需要注册表里没有的参数，
 必须先在 YAML 登记，不得先在代码里出现（判据 3）。
 
-参数 id 对照（m3_station 段，14 项，全部从 eff 读取并生效）：
-  非 presentation（10 项，进 params_hash）：
+参数 id 对照（m3_station 段，17 项，全部从 eff 读取并生效）：
+  非 presentation（13 项，进 params_hash）：
     n_seats / device_kind / hw_ts_enabled / takeover_trigger / takeover_threshold /
-    lockstep_timeout_ms / sequence_id / task_profile / protocol_version / timing_contract
+    lockstep_timeout_ms / sequence_id / task_profile / protocol_version / timing_contract /
+    seat_disconnect_ms / render_clock_hz / max_visible_entities   ← ㉛ SPEC §7.18 入册
   presentation（4 项，R-HSH-02：不进 params_hash，只作用渲染层）：
     render_tier / render_scale_pct / hud_enabled / postfx_enabled
 
-与 m1_channel 不同：本模块 **DECLARED_NOT_CONSUMED 为空**——注册表 14 项全部有
-真实消费者（审计见 tests/test_m3_station.py::test_consumption_audit_registry_ids_all_consumed）。
+与 m1_channel 不同：本模块 **DECLARED_NOT_CONSUMED 为空**——注册表 17 项全部有
+真实消费者（审计见 tests/test_m3_station.py::test_all_registry_params_consumed_no_empty_knobs）。
 机制键（非注册表实体参数，经构造参数/eff 注入）：
   param_domains          —— takeover_threshold 值域上界注入（同 m1 insertion 满量程惯例）
-  render_clock_hz        —— 渲染时钟标称频率（E1 硬件底噪声明；真实帧时刻来自注入 RenderClock）
   seat_bindings          —— ARCH §13.1 席位注册记录（list[Mapping]），缺省时按 world_view
                             实体的显式 seat_id 或确定性轮转绑定（"1 控 N"不是特殊代码路径）
+
+㉛ 的口径变化（SPEC §7.18）：`render_clock_hz` / `seat_disconnect_ms` / `max_visible_entities`
+**不再是机制量**，已进注册表 v0.6.0。此前它们不进 params_hash、不进 manifest ⇒ 两个行为
+不同的 run 会得到完全相同的 manifest。连带：`seat_disconnect_ms` 的构造参数已**取消**
+（同一个量两个入口 = 两个真源，㉚ 已立规矩禁止）；`BandwidthBudget.max_visible_entities`
+降级为"机制对象的私配"，与批级参数不一致 ⇒ R-M3-16 拒。
 """
 from __future__ import annotations
 
 from typing import Any, Dict, Tuple
 
-REGISTRY_BASELINE = "0.4.0"
+REGISTRY_BASELINE = "0.6.0"
 
 MODULE_ID = "m3_station"
 
@@ -35,6 +41,12 @@ INT_PARAMS: Dict[str, Dict[str, Any]] = {
     "lockstep_timeout_ms": {"kind": "temporal", "range": (10, 500)},
     # presentation：渲染内部分辨率百分比（只作用渲染层；R-HSH-02）
     "render_scale_pct": {"kind": "presentation", "range": (50, 100)},
+    # ㉛ 掉线静默推断阈值（曾有输入的席位连续静默超过它 ⇒ SeatDisconnected）。
+    # 它决定人因 run 是否整场作废，与 m4 规则 R-M4-21 是同一件事的两端 ⇒ 必须进哈希。
+    "seat_disconnect_ms": {"kind": "temporal", "range": (500, 10000)},
+    # ㉛ 可见性裁剪上限（0=不裁剪）。改的是**信息可见集**不是画质 ⇒ structural：
+    # 变更=新 run，也因此不走 L4 run_overrides（L4 只放行 resource/presentation）。
+    "max_visible_entities": {"kind": "structural", "range": (0, 4096)},
 }
 
 # float 参数
@@ -42,6 +54,11 @@ FLOAT_PARAMS: Dict[str, Dict[str, Any]] = {
     # 仅 takeover_trigger=rate_threshold 时生效（注册表 note）；值域上界可经
     # eff["param_domains"]["takeover_threshold"] 注入，缺省回退本注册表 range 上界并记 diag
     "takeover_threshold": {"kind": "physical", "range": (10.0, 720.0), "unit": "deg/s"},
+    # ㉛ 渲染/呈现帧率声明：**station_stall_ms 的分母**（=2×1000/render_clock_hz）。
+    # 注册表侧标 default: null + required_no_default: true ⇒ l1_defaults 不提供它，
+    # 没注入就在下面 R-M3-02 处拒（缺省不许回退输入轮询率表，见 MISSING_HINTS）。
+    # type float：59.94 Hz（NTSC）一类非整数帧率合法。
+    "render_clock_hz": {"kind": "temporal", "range": (30.0, 360.0), "unit": "Hz"},
 }
 
 # 枚举参数：values 与注册表 values 字段逐项一致
@@ -103,18 +120,36 @@ JUDGMENT_PARAM_IDS: Tuple[str, ...] = tuple(
 # presentation 参数 id 前缀约定（防呆命名，不是参数清单；SPEC §7.4）
 PRESENTATION_ID_PREFIXES: Tuple[str, ...] = ("render_", "quality", "post_", "presentation.")
 
+# 必填参数缺失时的补语（拼在 R-M3-02 之后）。存在的理由：这些参数**故意没有默认值**，
+# 光说"缺失"会被下一个读错误的人当成"那我给个合理值"——正是要拦的那个动作。
+MISSING_HINTS: Dict[str, str] = {
+    "render_clock_hz": "渲染帧率是 station_stall_ms 的分母，**不许**用输入设备轮询率"
+                       "（E4_DEVICE_POLL_HZ）代配——rc_crsf 400 Hz 会把停摆阈值算成 5 ms，"
+                       "而 60 Hz 真实两帧是 33.3 ms（差 8 倍）；须以实测显示帧率注入",
+    "sys.clock.dt_s": "内核步长是 input_lag/tick_rate 换算的分母，m3 **无权自造**；"
+                      "它由注册表 sys.clock.dt_s 管并有 R-TIME-02（dt_s=1/tick_rate_hz）"
+                      "把守，须由装配层注入",
+}
+
 # 机制键（eff 里的非注册表注入项，依赖审计白名单成员）
-MECHANISM_KEYS: Tuple[str, ...] = ("param_domains", "render_clock_hz")
+# ㉛：render_clock_hz 原在此列——它不是"机制量"而是改变停摆判定阈值的行为旋钮，已升为
+# 注册表参数（v0.6.0）。留在机制键里就等于允许它不进 manifest。
+MECHANISM_KEYS: Tuple[str, ...] = ("param_domains",)
 
 # TC_LOCKSTEP 保守上限（ARCH §13.4：**默认保守限 N≤4**；N>4 须实测 p95 后先补
 # ARCH §13.5，不得在代码里私自放宽）。代码内不写魔法数：真源登记在 meta 常量。
 LOCKSTEP_MAX_SEATS = 4
 
-# 设备标称帧率（E1 硬件底噪声明表；真源=设备标定，缺省值按 §22.3 基线口径）。
+# 输入设备**轮询率**表（E4 硬件底噪声明；真源=设备标定，缺省值按 §22.3 基线口径）。
 # 单位 Hz；rc_crsf 取 400（L21c 判定 2 的 CRSF 常规速率），keyboard 为轮询类设备
 # 标称 125（USB HID 1kHz/8ms 常用档，(自)），gamepad 取 125（XInput 报告率），
 # hmd 取 90（常见头显刷新）。申报前须以实测标定值替换。
-DEVICE_NOMINAL_HZ: Dict[str, int] = {
+#
+# 曾用名 `DEVICE_NOMINAL_HZ`（㉛ 改名）。改名不是审美：旧名里的"帧率"歧义已经被
+# 利用过一次——`station.py` 在 render_clock_hz 缺失时回退**这张表**去算停摆阈值，
+# 于是把输入轮询率当成了渲染帧率（rc_crsf 席位差 8 倍）。新名字把用途写死在标识符上：
+# 它**只**用于 E4 硬件底噪声明，不参与任何阈值算式。
+E4_DEVICE_POLL_HZ: Dict[str, int] = {
     "keyboard": 125,
     "gamepad": 125,
     "rc_crsf": 400,
@@ -153,3 +188,4 @@ RULE_VIEW_SEAT_ID = "R-M3-12"      # world_view 实体携带未注册 seat_id �
 RULE_INPUT_SHAPE = "R-M3-13"       # 注入输入形状非法（hw 时戳缺失等）
 RULE_CLOCK_INJECT = "R-M3-14"      # 注入渲染/内核时钟读数非法
 RULE_BANDWIDTH = "R-M3-15"         # 带宽/裁剪注入格式非法
+RULE_CAP_SOURCE = "R-M3-16"        # 裁剪上限私配 ≠ 批级参数 ⇒ 两个真源，拒（㉛）

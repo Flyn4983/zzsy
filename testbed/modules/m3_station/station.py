@@ -41,13 +41,13 @@ from .inputs import CullOracle, RenderClock, SeatInput, SeatInputPort
 from .params import (
     BOOL_PARAMS,
     DECLARED_NOT_CONSUMED,  # noqa: F401 —— 空元组：对外声明"本模块无豁免旋钮"
-    DEVICE_NOMINAL_HZ,
     ENUM_PARAMS,
     FLOAT_PARAMS,
     INT_PARAMS,
     LOCKSTEP_MAX_SEATS,
     M3ParamError,
     M3SeatError,
+    MISSING_HINTS,
     STR_PARAMS,
     fmt_err as _fmt_err,
 )
@@ -55,8 +55,9 @@ from .params import (
 MODULE_ID = "m3_station"
 MODULE_VERSION = "0.1.0"
 
-# 掉线推断阈值（机制量，非注册表参数 ⇒ 已记 L24 契约缺口：建议补 seat_disconnect_ms）
-DEFAULT_SEAT_DISCONNECT_MS = 2000
+# ㉛：这里原先有 `DEFAULT_SEAT_DISCONNECT_MS = 2000`（机制量，L24 记过契约缺口）。
+# 现由注册表 m3_station.seat_disconnect_ms 管（default 2000 / [500,10000]）。**故意不在
+# 代码里留副本**：同一量两个真源 ⇒ 改注册表不动代码就悄悄漂移（㉚ 立的"B == A"规矩）。
 
 # 盲法禁词真源：档位/契约/设备/触发标签（ARCH §22.4-2 "操作员盲于档位"）。
 # 词边界匹配、区分大小写；"lowres"（m1 的 fail_mode 值）不会误伤 "low"。
@@ -244,7 +245,12 @@ class SeatRenderRecord:
 
 @dataclass(frozen=True)
 class BandwidthBudget:
-    """带宽/裁剪预算（机制量；ARCH §13.2 是架构前提，但预算数值不在注册表——缺口记 L24）。
+    """带宽/裁剪**机制对象**（ARCH §13.2 是架构前提）。
+
+    ㉛ 口径变化：上限数值的真源已升进注册表（``m3_station.max_visible_entities``）。
+    本对象的 ``max_visible_entities`` 只剩"私配"含义 ⇒ 与批级参数不一致就被 configure()
+    拒（R-M3-16）。留它不是为了逐席位偏离（本批不支持），而是为了让"裁剪"这件事仍有
+    一个可注入的机制载体；不表态就写 0（跟随批级参数）。
 
     max_visible_entities = 0 ⇒ 不设上限（不裁剪）；>0 ⇒ 超出部分按 sim 距离升序
     保留、其余裁掉并发 ViewCulled 留痕（ARCH §18.2 事件表）。
@@ -266,8 +272,11 @@ class Module:
     - ``render_clock``：渲染/呈现时钟（真机=引擎+显示；测试=确定性 vsync 替身）；
     - ``cull_oracle``：可见性判定（上游策略消费端，可选）；
     - ``seat_plan``：ARCH §13.1 席位注册记录（可选；缺省自动生成 S-001..S-N）；
-    - ``bandwidth``：裁剪预算（可选）；
-    - ``seat_disconnect_ms``：掉线静默推断阈值（机制量，见模块 docstring）。
+    - ``bandwidth``：裁剪机制对象（可选）。㉛：裁剪**上限**的真源是注册表参数
+      ``m3_station.max_visible_entities``；注入的预算对象若带了不等于它的私配值 ⇒
+      R-M3-16 拒（批级唯一真源；逐席位偏离本批不支持，见 §7.18 更正）。
+    ㉛ 取消 ``seat_disconnect_ms`` 构造参数：它已进注册表，走 eff 注入。留着构造入口
+    等于给同一个量两个真源——正是本仓 ㉚ 反复抓的那类错。
     runlog **只在** :meth:`flush_input_lag` 作为参数注入——模块生命周期内不持有、不开文件。
     """
 
@@ -278,17 +287,13 @@ class Module:
         cull_oracle: Optional[CullOracle] = None,
         seat_plan: Optional[List[Mapping[str, Any]]] = None,
         bandwidth: Optional[BandwidthBudget] = None,
-        seat_disconnect_ms: int = DEFAULT_SEAT_DISCONNECT_MS,
     ) -> None:
-        if not _is_int(seat_disconnect_ms) or seat_disconnect_ms <= 0:
-            raise M3SeatError(_fmt_err("seat_disconnect_ms", "R-M3-15 掉线推断阈值非法",
-                                       seat_disconnect_ms, "正整数毫秒"))
         self._input_port = input_port
         self._render_clock = render_clock
         self._cull_oracle = cull_oracle
         self._seat_plan = seat_plan
         self._bandwidth = bandwidth or BandwidthBudget()
-        self._seat_disconnect_us = int(seat_disconnect_ms) * 1000
+        self._seat_disconnect_us = 0     # configure() 里按注册表参数落定（未配置不得 step）
 
         self._cfg: Dict[str, Any] = {}
         self._consumed: set = set()          # 信息层账本（判据链）
@@ -336,13 +341,15 @@ class Module:
             model_constants={
                 "lockstep_max_seats": f"{LOCKSTEP_MAX_SEATS}（ARCH §13.4 默认保守限；"
                                       "放宽须先实测 p95 并补 ARCH §13.5，不许代码私改）",
-                "station_stall_ms": ":= 2 × 1000/render_clock_hz（两个渲染帧未出画面=停摆；"
-                                    "render_clock_hz 机制键注入，缺省按设备标称表）",
-                "seat_disconnect_ms": f":= 构造注入 seat_disconnect_ms（缺省 "
-                                      f"{DEFAULT_SEAT_DISCONNECT_MS} ms；(自)，缺口已记 L24："
-                                      "建议进注册表或规程）",
-                "device_nominal_hz": "E4 硬件底噪声明表（keyboard/gamepad/hmd 为 USB 轮询惯例，"
-                                     "rc_crsf=400 按 CRSF 常规速率；申报前以实测标定替换）",
+                "station_stall_ms": ":= 2 × 1000/render_clock_hz（两个渲染帧未出画面=停摆）。"
+                                    "㉛：render_clock_hz 是注册表参数 v0.6.0（default: null + "
+                                    "required_no_default）⇒ 缺失即拒，**不再**回退设备轮询率表",
+                "seat_disconnect_ms": ":= 注册表参数 m3_station.seat_disconnect_ms（default 2000，"
+                                      "[500,10000]；㉛ 入册，构造参数入口已取消）",
+                "e4_device_poll_hz": "输入设备轮询率表 E4_DEVICE_POLL_HZ（曾用名 DEVICE_NOMINAL_HZ，"
+                                     "㉛ 改名：keyboard/gamepad/hmd 为 USB 轮询惯例，rc_crsf=400 按 "
+                                     "CRSF 常规速率）。**只用于 E4 硬件底噪声明**，不参与任何阈值"
+                                     "算式；申报前以实测标定替换",
                 "input_lag_method": _LAG_METHOD,
                 "e1": "E1_us := presented_us − commit_us（commit=内核 tick 的 sim_time_us，"
                       "presented 来自注入 RenderClock；ARCH §22.2）",
@@ -412,7 +419,13 @@ class Module:
         for pid, spec in FLOAT_PARAMS.items():
             v = self._get(eff, pid)
             if v is None:
-                raise M3ParamError(_fmt_err(pid, "R-M3-02 缺失必填参数", v, spec["kind"]))
+                # ㉛：注册表标了 required_no_default 的参数，缺失时把"为什么不许给默认值"
+                # 直接写进错误串。这不是装饰——旧回退之所以能活下来，就是因为它看起来
+                # 比"报错让人注入"更省事；错误串必须让"补个数"这个动作显得更贵。
+                hint = MISSING_HINTS.get(pid)
+                raise M3ParamError(_fmt_err(
+                    pid, "R-M3-02 缺失必填参数" + (f"：{hint}" if hint else ""),
+                    v, spec["kind"]))
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
                 raise M3ParamError(_fmt_err(pid, "R-M3-07 须为有限数值", v, spec["kind"]))
             lo, hi = spec["range"]
@@ -468,31 +481,46 @@ class Module:
                 raise M3ParamError(_fmt_err(pid, "R-M3-06 形态非法", v, f"pattern={spec['pattern']}"))
             cfg[pid] = v
 
-        # 内核步长（lag/时延换算；缺失回退 0.1s 并记 diag——同 m1 惯例，不静默）
+        # ── ㉛ 内核步长（lag/时延换算）：**不再回退 0.1 s** ─────────────────────
+        # 0.1 s 是 10 Hz 时代的数，要求档 120 Hz 下差 12 倍，且直接进 input_lag 换算与
+        # tick_rate 判定。dt_s 是注册表参数（enters_manifest: true）且有 R-TIME-02
+        # （dt_s = 1/tick_rate_hz）把守 ⇒ m3 无权自造步长，缺失即拒。
         dt_s = eff.get("sys.clock.dt_s", eff.get("dt_s"))
-        if isinstance(dt_s, (int, float)) and not isinstance(dt_s, bool) \
-                and math.isfinite(dt_s) and dt_s > 0:
-            cfg["dt_s_declared"] = float(dt_s)
-        else:
-            cfg["dt_s_declared"] = 0.1
-            self._diag.append("m3_station configure diag: sys.clock.dt_s 未注入，"
-                              "input_lag/tick_rate 换算回退 0.1s")
+        if dt_s is None:
+            raise M3ParamError(_fmt_err("sys.clock.dt_s",
+                                        f"R-M3-02 缺失必填参数：{MISSING_HINTS['sys.clock.dt_s']}",
+                                        dt_s, "须注入注册表 sys.clock.dt_s"))
+        if isinstance(dt_s, bool) or not isinstance(dt_s, (int, float)) \
+                or not math.isfinite(dt_s) or dt_s <= 0:
+            raise M3ParamError(_fmt_err("sys.clock.dt_s", "R-M3-14 内核步长读数非法",
+                                        dt_s, "正有限数秒"))
+        cfg["dt_s_declared"] = float(dt_s)
 
-        # 渲染时钟标称频率（E1 硬件底噪声明；真值在注入 RenderClock 内）
-        rch = eff.get("render_clock_hz")
-        nominal = DEVICE_NOMINAL_HZ.get(cfg["device_kind"], 125)
-        if rch is not None:
-            if isinstance(rch, bool) or not isinstance(rch, (int, float)) \
-                    or not math.isfinite(rch) or rch <= 0:
-                raise M3ParamError(_fmt_err("render_clock_hz", "R-M3-14 渲染时钟标称非法",
-                                            rch, "正有限数 Hz"))
-            self._consumed.add("render_clock_hz")
-        else:
-            rch = float(nominal)
-            self._diag.append(f"m3_station configure diag: render_clock_hz 未注入，回退设备标称 "
-                              f"{nominal} Hz（{cfg['device_kind']}，申报前以实测标定替换）")
-        cfg["render_clock_hz"] = float(rch)
+        # ── ㉛ 渲染帧率（station_stall_ms 的分母）：**不再回退输入设备轮询率表** ──
+        # 旧回退把 E4_DEVICE_POLL_HZ（keyboard 125 / rc_crsf 400）当渲染帧率用：rc_crsf
+        # 席位的停摆阈值算成 5 ms，而 60 Hz 真实两帧是 33.3 ms ⇒ 差 8 倍且只记 diag 不拒。
+        # 缺失走通用 R-M3-02（"缺失必填参数"，见 FLOAT_PARAMS 循环 + MISSING_HINTS 补语），
+        # 非法读数留在 R-M3-14——一条规则只管一件事，㉛ 对 §7.18 的字面偏离记在 SPEC。
+        rch = cfg["render_clock_hz"]   # 已由 FLOAT_PARAMS 循环校验（形状+值域+记账）
         cfg["stall_threshold_us"] = int(round(2.0 * 1_000_000.0 / rch))  # 两个渲染帧
+
+        # ㉛ 掉线阈值：注册表参数 → 内部 µs。构造参数入口已取消（两个真源=漂移）。
+        self._seat_disconnect_us = int(cfg["seat_disconnect_ms"]) * 1000
+
+        # ㉛ R-M3-16：裁剪上限的唯一真源是 m3_station.max_visible_entities。
+        # 注入的机制对象若私配了**非零且不等**的值 ⇒ 拒（不"以注入为准"也不"取较小者"：
+        # 两种折中都让行为偏离 manifest 里写的那个值，而 manifest 是结论的身份证）。
+        # 私配 0 = 不表态 ⇒ 放行并按批级参数走。
+        private_cap = self._bandwidth.max_visible_entities
+        batch_cap = int(cfg["max_visible_entities"])
+        if private_cap and private_cap != batch_cap:
+            raise M3SeatError(
+                "m3_station R-M3-16 裁剪上限有两个真源："
+                f"BandwidthBudget.max_visible_entities={private_cap} ≠ "
+                f"m3_station.max_visible_entities={batch_cap}。唯一真源是后者（进 manifest、"
+                "进 params_hash）；机制对象请写 0（不表态）。逐席位偏离本批不支持——"
+                "它改变信息可见集（A1 对称性/评估隔离），按 kind=structural 只能开新 run")
+        cfg["effective_cap"] = batch_cap
 
         # TC_LOCKSTEP 与 n_seats 矛盾 ⇒ 干净拒绝（ARCH §13.4：默认保守限 N≤4）
         if cfg["timing_contract"] == "TC_LOCKSTEP" and cfg["n_seats"] > LOCKSTEP_MAX_SEATS:
@@ -777,7 +805,7 @@ class Module:
                 p = pos_by_eid[eid]
                 vis_list.append((eid, math.dist((0.0, 0.0, 0.0), p)))
             culled_ids: Tuple[str, ...] = ()
-            cap = self._bandwidth.max_visible_entities
+            cap = int(self._cfg["effective_cap"])   # ㉛ 唯一真源=注册表参数（非私配）
             if cap > 0 and len(vis_list) > cap:
                 order = sorted(vis_list, key=lambda t: (t[1], t[0]))   # 距离升序，同距按 id
                 keep = {eid for eid, _ in order[:cap]}

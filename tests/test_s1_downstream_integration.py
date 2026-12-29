@@ -257,6 +257,9 @@ DOE_DOC = {
     "measurement_set": ["sys.meas.display_hz_min", "sys.meas.optical_trigger",
                         "sys.meas.sync_check_daily"],
     "factors": [{"param": "m1_channel.video_loss_rate", "levels": [0.0]}],
+    # ㉛ R-DOE-11：m3_station.render_clock_hz 在注册表 v0.6.0 里**无默认值** ⇒ 计划必须
+    # 显式钉住；端到端把 m3 真配起来，缺它先在 S0 编译期红，而不是在 configure() 红。
+    "pins": {"m3_station.render_clock_hz": 120.0},
     "budget": {"disk_quota_gb": 1.0, "entity_count": 20, "trace_sample_hz": 10,
                "run_duration_s": 10, "trace_bytes_per_record": DEFAULT_TRACE_BYTES_PER_RECORD},
 }

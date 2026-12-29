@@ -531,6 +531,26 @@ def compile_doe(doe_path: "str | Path", *, registry: Registry,
                            ) from exc
         pinned[pkey] = val
 
+    # ---------- R-DOE-11（㉛ §7.18）：注册表标"必填无默认"的参数必须显式钉住 ----------
+    # 上面那个钉住循环按 default 取值，而这类参数（现仅 m3_station.render_clock_hz）的
+    # default 是 null ⇒ 放任不管就会把 null 写进 plan，**拖到第 1 个 run 的 configure()
+    # 才炸**。A 组是 2000 局：这种错必须在编译期拦住，而不是跑到半夜。
+    # 口径与 measurement_waivers 同一条：要么显式给值（实测显示帧率），要么不许出计划，
+    # "缺省"在 S0 不是合法状态。值的合法性（范围/形状）由 R-DOE-10 的注册表校验把关。
+    for k in registry.keys():
+        pd = registry.param(k)
+        if pd.assessment_only or k in factor_keys \
+                or not pd.spec.get("required_no_default"):
+            continue
+        # 只查"缺席"：写了但写成 null / 越界，上面 R-DOE-10 的注册表真域校验先拒
+        # （实测确认：null ⇒ DoeError[R-DOE-10]）。所以这里再判 is not None 就是
+        # 一条进不去的支路——㉚ 立的规矩：不留进不去的分支。
+        _require(k in pins, "R-DOE-11", f"<doe>/pins/{k}",
+                 "注册表声明该参数 required_no_default（**无默认值**）⇒ 必须在 doe.yaml 的 "
+                 "pins 里显式给出实测/声明值。它不是可选项：render_clock_hz 是停摆阈值"
+                 "station_stall_ms 的分母，给不出就等于本批没有测量口径",
+                 pins.get(k, "<pins 里未出现>"), "非空显式值")
+
     # ---------- R-DOE-06（§8.6⑦）：元素一律全限定参数 id ----------
     # measurement_set 与 requires_measured_by 同形式（模块id.参数id）；被要求项
     # assessment_only 须为 false——判据真值不能当测量件，否则 A3 隔离漏气。

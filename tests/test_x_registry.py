@@ -24,7 +24,7 @@ V0 = REPO / "docs/research/params/module_registry_v0.yaml"
 
 @pytest.fixture(scope="module")
 def v0() -> Registry:
-    """真实注册表（v0.5.0：9 模块 66 参数；版本钉见 test_registry_impl_parity.py）。
+    """真实注册表（v0.6.0：9 模块 69 参数；版本钉见 test_registry_impl_parity.py）。
 
     这里用 ``side="source"``（管理员视角）：v0.4.0 起本文件内含 assessment_only 项，
     ``side="public"`` 读合订本**必须**被 R-ISO-01 拒（那正是隔离闸，见
@@ -62,11 +62,15 @@ def _one_param(mutate, **kw) -> Registry:
 # 正向：v0 可加载
 # ---------------------------------------------------------------------------
 
-def test_real_registry_loads_9_modules_66_params(v0):
-    """规模钉子：9 模块 66 参数（v0.5.0；参数**条数**钉，改条目数必须过台账）。"""
+def test_real_registry_loads_9_modules_69_params(v0):
+    """规模钉子：9 模块 69 参数（v0.6.0；参数**条数**钉，改条目数必须过台账）。
+
+    69 = 66（v0.5.0）+3（㉛ §7.18：m3_station 的 seat_disconnect_ms /
+    render_clock_hz / max_visible_entities——三个原本**不进哈希**的行为旋钮）。
+    """
     assert v0.module_count() == 9
-    assert v0.param_count() == 66
-    assert v0.registry_version == "0.5.0"   # 版本钉的另一处是 test_registry_impl_parity.py::REGISTRY_VERSION
+    assert v0.param_count() == 69
+    assert v0.registry_version == "0.6.0"   # 版本钉的另一处是 test_registry_impl_parity.py::REGISTRY_VERSION
     assert v0.registry_version in SUPPORTED_REGISTRY_VERSIONS
 
 
@@ -236,7 +240,7 @@ def test_split_disjoint_and_subset(tmp_path, v0):
     assert split_keys_overlap(info["public"], info["assessment"]) == set()
     # 派生 public 文件本身可被被测侧加载器加载（round-trip）
     reg2 = Registry.load(info["public"], side="public")
-    assert reg2.param_count() == 60
+    assert reg2.param_count() == 63          # v0.6.0：69 − 6 项 assessment 外置
 
 
 def test_split_assessment_side_cannot_read_public(tmp_path):
@@ -267,7 +271,7 @@ def test_split_assessment_side_cannot_read_public(tmp_path):
 def test_export_pending_counts(v0):
     """R-SRC-01 落地后的导出口径：自由文本清零，(锚)/(derived) 各归各桶。"""
     out = v0.export_pending()
-    assert out["counts"].get("(自)") == 63
+    assert out["counts"].get("(自)") == 66   # v0.6.0：㉛ 入册 3 项也是 (自)（无外部锚点）
     assert out["counts"].get("(待核)", 0) == 0
     assert out["counts"]["untagged"] == 0            # v0.4.0 已归一，出现即回潮
     assert out["counts"]["(锚)"] == 2                # p_los / insertion_db
@@ -293,7 +297,7 @@ def test_strict_mode_accepts_real_registry():
     现在反过来钉：谁把必填项删了，严格档立刻拒。
     """
     reg = Registry.load(V0, side="source", validate_strict=True)
-    assert reg.registry_version == "0.5.0"
+    assert reg.registry_version == "0.6.0"
     assert any("assessment_only" in d for d in SPEC_DEVIATIONS)   # 台账不删，防复发
 
 
@@ -405,3 +409,87 @@ def test_split_drift_is_caught(tmp_path, seg, expect):
 
     drift = _split_drift(out_dir=tmp_path / "regen", v0_path=mut)
     assert expect in drift, f"{seg} 新增参数未被抓到（{drift}）——隔离面漂移检查失效"
+
+
+# ---------------------------------------------------------------------------
+# ㉛ R-FLD-05：「必填但没有默认值」的合法表达（SPEC §7.18）
+#
+# 为什么不放宽 `default` 必填：漏写 `default:` 会被 YAML 读成 null，若"缺 default"
+# 也算"无默认"，R-RANGE-01（默认值必须落在合法域内）就被整个掏空。所以只认
+# 显式三件套：default: null + required_no_default: true + 非空 note。
+# 反向三条都必须红——它们各自对应一种"看起来 harmless"的写法。
+# ---------------------------------------------------------------------------
+
+_NO_DEFAULT_BASE = {"id": "render_clock_hz", "kind": "temporal", "type": "float",
+                    "unit": "Hz", "default": None, "range": [30.0, 360.0],
+                    "source": "(自)", "enters_manifest": True,
+                    "assessment_only": False, "sensitivity": "medium"}
+
+
+def _rnd_reg(**over):
+    spec = dict(_NO_DEFAULT_BASE, **over)
+    return _registry_from_dict({"registry_version": "0.6.0", "modules": [
+        {"id": "m3_station", "version": "0.1.0", "params": [spec]}]})
+
+
+def test_required_no_default_positive_loads_and_is_flagged():
+    reg = _rnd_reg(required_no_default=True,
+                   note="停摆阈值分母，必须由宿主以实测帧率注入")
+    pd = reg.param("m3_station.render_clock_hz")
+    assert pd.default is None
+    assert pd.spec["required_no_default"] is True
+    # R-RANGE-01 的"默认值在域内"检查为此类参数让路（default 恒 null，形状归 R-FLD-05 管）
+    assert list(pd.spec["range"]) == [30.0, 360.0]   # spec 保留 YAML 原形状（list）
+
+
+def test_null_default_without_flag_rejected():
+    """反向①：只写 null 不声明 ⇒ 拒（漏写默认值不许伪装成"无默认"）。"""
+    with pytest.raises(ParamError) as ei:
+        _rnd_reg()
+    assert ei.value.rule == "R-FLD-05"
+    assert "required_no_default" in str(ei.value)
+
+
+def test_flag_with_non_null_default_rejected():
+    """反向②：声明无默认却给了值 ⇒ 口径自相矛盾。"""
+    with pytest.raises(ParamError) as ei:
+        _rnd_reg(required_no_default=True, default=60.0)
+    assert ei.value.rule == "R-FLD-05"
+
+
+def test_flag_must_be_boolean_literal():
+    """反向③："true"/"yes"/1 这类近似写法不许蒙混（字符串 "false" 会为真）。"""
+    for bad in ("true", "yes", 1, ""):
+        with pytest.raises(ParamError) as ei:
+            _rnd_reg(required_no_default=bad)
+        assert ei.value.rule == "R-FLD-05", bad
+
+
+def test_flag_without_note_rejected():
+    """反向④：声明"无默认"必须留理由，否则下一个人会顺手补一个好看的数。"""
+    for empty in (None, "", "   "):
+        spec = dict(_NO_DEFAULT_BASE, required_no_default=True)
+        if empty is None:
+            spec.pop("note", None)
+        else:
+            spec["note"] = empty
+        with pytest.raises(ParamError) as ei:
+            _registry_from_dict({"registry_version": "0.6.0", "modules": [
+                {"id": "m3_station", "version": "0.1.0", "params": [spec]}]})
+        assert ei.value.rule == "R-FLD-05"
+
+
+def test_l1_defaults_omits_key_entirely_not_none(v0):
+    """后果钉子：l1_defaults 为此类参数**整键缺席**，不是塞一个 None。
+
+    塞 None 会被装配层 _drop_none() 悄悄丢掉 ⇒ "必填"降级成"看不见"；整键缺席
+    才让消费者的 fail-fast（m3 R-M3-02）真的触发。同时证明普通参数没被牵连。
+    """
+    l1 = v0.l1_defaults()
+    assert "m3_station.render_clock_hz" not in l1
+    assert "m3_station.seat_disconnect_ms" in l1 and l1["m3_station.seat_disconnect_ms"] == 2000
+    assert "m3_station.max_visible_entities" in l1
+    # 注册表里"无默认"的只有这一项 ⇒ 哪天有人多加，必须同时给它写 MISSING_HINTS
+    flagged = {f"{mid}.{pid}" for mid, mod in v0.modules.items() for pid, pd in mod.params.items()
+               if pd.spec.get("required_no_default")}
+    assert flagged == {"m3_station.render_clock_hz"}, flagged

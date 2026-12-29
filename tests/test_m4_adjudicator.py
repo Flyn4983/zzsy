@@ -84,7 +84,7 @@ def test_m4_param_ids_ledger_shape() -> None:
 def test_version_pins_match_source_files() -> None:
     """④ 版本钉集中在 params.py 一处；本测试读**真实文件**对账。
 
-    上游升版（registry 0.5.0 / effect_resolver 1.1.0）⇒ 这里**一次性红**并点名改动处
+    上游升版（registry 0.6.0 / effect_resolver 1.1.0）⇒ 这里**一次性红**并点名改动处
     （半途红=只钉住一半，比一次性红更糟）。除 params.py 外不得再有第三处版本字面量。
     """
     import importlib.util

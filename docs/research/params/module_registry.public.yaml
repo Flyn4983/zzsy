@@ -687,6 +687,46 @@ modules:
     source: (自)
     type: bool
     unit: ''
+  - assessment_only: false
+    default: 2000
+    enters_manifest: true
+    id: seat_disconnect_ms
+    kind: temporal
+    note: '掉线静默推断阈值: 曾有输入的席位连续静默超过它 ⇒ SeatDisconnected。与 m4 规则 R-M4-21(人因 run 整场作废)是同一件事的两端——这里定阈值, 那里判作废, 改它等于改人因数据的作废边界。原为构造参数 DEFAULT_SEAT_DISCONNECT_MS(机制量, L24 记过契约缺口), ㉛ 入册后构造参数取消(同一量两个入口=两个真源)'
+    range:
+    - 500
+    - 10000
+    sensitivity: medium
+    source: (自)
+    type: int
+    unit: ms
+  - assessment_only: false
+    default: null
+    enters_manifest: true
+    id: render_clock_hz
+    kind: temporal
+    note: '本 run 的**渲染/呈现**帧率声明, 是 station_stall_ms 的分母(=2×1000/render_clock_hz)。为何无默认: 旧实现缺失时回退 E4_DEVICE_POLL_HZ(输入设备**轮询**率: keyboard 125 / rc_crsf 400), 而停摆阈值按渲染帧率算 ⇒ rc_crsf 席位阈值算成 5 ms 而 60 Hz 真实两帧是 33.3 ms, 最多差 8 倍且只记 diag 不拒。与 sys.meas.display_hz_min 不得互相顶替: 这里答『本 run 实际用了多少帧率』, 那里答『申报要求至少多少』。type=float 是因为 59.94 Hz(NTSC)一类非整数帧率合法'
+    range:
+    - 30.0
+    - 360.0
+    required_no_default: true
+    sensitivity: high
+    source: (自)
+    type: float
+    unit: Hz
+  - assessment_only: false
+    default: 0
+    enters_manifest: true
+    id: max_visible_entities
+    kind: structural
+    note: 可见性裁剪上限(0=不裁剪)。它改变的是**信息可见集**而非画质 ⇒ 影响 A1 对称性与评估隔离, 所以 kind=structural(变更=新 run), 也正因如此**不走** L4 run_overrides(L4 只放行 resource/presentation, 想让裁剪档进例外通道本身就是把 structural 当 resource 用)。>0 时被裁项必须发 ViewCulled 留痕。原为 BandwidthBudget 构造私配, ㉛ 起批级唯一真源是本参数, 私配值不等于它 ⇒ R-M3-16 拒
+    range:
+    - 0
+    - 4096
+    sensitivity: high
+    source: (自)
+    type: int
+    unit: ''
   stage: S2
   version: 0.1.0
 - id: m5_trace
@@ -835,5 +875,5 @@ modules:
   stage: S0/S3
   version: 0.1.0
 registry_date: '2026-12-28'
-registry_version: 0.5.0
+registry_version: 0.6.0
 side: public

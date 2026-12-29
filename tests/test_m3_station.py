@@ -17,8 +17,10 @@ import pytest
 
 from testbed.modules.m3_station import (
     DECLARED_NOT_CONSUMED,
+    E4_DEVICE_POLL_HZ,
     LOCKSTEP_MAX_SEATS,
     MECHANISM_KEYS,
+    MISSING_HINTS,
     M3_PARAM_IDS,
     M3ParamError,
     M3SeatError,
@@ -41,7 +43,7 @@ PERIOD_US = 11111  # 渲染周期测试值（~90 Hz）
 # --------------------------------------------------------------------------- #
 
 def eff_base(**over):
-    """m3_station 全 14 个注册参数 + 机制键的基准配置。"""
+    """m3_station 全 17 个注册参数 + 机制键的基准配置（v0.6.0；㉛ 新增 3 项）。"""
     base = {
         "n_seats": 2,
         "device_kind": "rc_crsf",
@@ -58,7 +60,12 @@ def eff_base(**over):
         "hud_enabled": True,
         "postfx_enabled": False,
         "sys.clock.dt_s": DT,
+        # ㉛ 三个"行为旋钮"入册后成了必填参数。render_clock_hz 在注册表里**无默认**
+        # （default: null + required_no_default），所以装配层不给就是 R-M3-02 红——
+        # 这里给 90 Hz 是"宿主已实测"的模拟，不是模块自己造的。
         "render_clock_hz": 90,
+        "seat_disconnect_ms": 2000,
+        "max_visible_entities": 0,
     }
     base.update(over)
     return base
@@ -240,12 +247,13 @@ def test_namespaced_eff_keys_accepted():
     assert "m3_station.n_seats" in m.used_all_param_ids()
 
 
-def test_dt_fallback_diag():
-    eff = eff_base()
-    del eff["sys.clock.dt_s"]
-    m = mk()
-    m.configure(eff)
-    assert any("dt_s" in d for d in m.diag())
+# ㉛ 原来这里叫 test_dt_fallback_diag()，断言的是"dt_s 缺失 ⇒ 回退 0.1 s 并记一条 diag"。
+# 那个行为本身就是缺陷（0.1 s 是 10 Hz 时代的数，要求档 120 Hz 下差 12 倍，而它进
+# input_lag 换算与 tick_rate 判定），所以测试不保留——留着一个"守住回退"的绿测试，
+# 等于给下一次把回退加回来的人发通行证。替代钉子：
+#   test_dt_s_missing_is_rejected_not_fallback（缺失必须拒）
+#   test_dt_s_illegal_reading_rejected_r_m3_14（非法读数走另一条规则）
+# diag 通道现在只留给"读了但按语义不生效"这类真信息（见 takeover_threshold 那条）。
 
 
 # --------------------------------------------------------------------------- #
@@ -352,7 +360,9 @@ def test_unregistered_seat_id_on_entity_rejected():
 
 
 def test_bandwidth_cull_and_view_events():
-    m = configured(mk(bandwidth=BandwidthBudget(2)), n_seats=1)
+    # ㉛：裁剪上限的真源是 m3_station.max_visible_entities（eff 里给 2）。带宽机制对象
+    # 同时私配 2 —— **相等** ⇒ 放行，这条因此兼作"R-M3-16 不误伤"的正例。
+    m = configured(mk(bandwidth=BandwidthBudget(2)), n_seats=1, max_visible_entities=2)
     v = {"entities": [
         {"entity_id": "FAR4", "position_m": [400.0, 0.0, 0.0]},
         {"entity_id": "NEAR1", "position_m": [10.0, 0.0, 0.0]},
@@ -464,18 +474,22 @@ def test_module_never_opens_files_or_wallclock():
 # --------------------------------------------------------------------------- #
 
 def test_seat_disconnect_and_reconnect_semantics():
+    # ㉛：阈值原来从 Module(seat_disconnect_ms=100) 进，现走 eff（唯一真源=注册表参数）。
+    # 值也从 100 改成 500——注册表把下限钉在 500 ms（真实链路抖动就会误判掉线），
+    # **没有为了让测试省事去放宽注册表**：拍数加长是测试该付的代价。
     m = configured(mk([
         ScriptedEvent("S-001", 0, 5_000, event_us=1_000),
-        ScriptedEvent("S-001", 9, 190_000, event_us=189_000),
-    ], seat_disconnect_ms=100), n_seats=2)
-    infos, evs, _ = run_ticks(m, 12)
+        ScriptedEvent("S-001", 33, 660_000, event_us=659_000),
+    ]), seat_disconnect_ms=500, n_seats=2)
+    infos, evs, _ = run_ticks(m, 40)
     dc = [e for e in evs if e.name == "SeatDisconnected"]
     assert len(dc) == 1 and dc[0].seat_id == "S-001"
-    assert dc[0].payload["silent_ms"] >= 100
+    assert dc[0].payload["silent_ms"] >= 500
     by = {(r.tick, r.seat_id): r for r in infos}
-    assert by[(9, "S-001")].disconnected is True      # 静默超阈：判掉线
-    assert by[(10, "S-001")].disconnected is False    # g=9 输入到达 ⇒ 留痕恢复
-    assert by[(11, "S-001")].disconnected is False
+    assert by[(27, "S-001")].disconnected is True     # 静默 540 ms > 500 ms ⇒ 判掉线
+    assert by[(28, "S-001")].disconnected is True
+    assert by[(33, "S-001")].disconnected is False    # 输入到达 ⇒ 留痕恢复
+    assert by[(34, "S-001")].disconnected is False
     # 从未有输入的席位不判掉线（无证据不定罪）
     assert not any(r.disconnected for r in infos if r.seat_id == "S-002")
     assert m.summary()["seat_disconnect_total"] == 1
@@ -517,9 +531,9 @@ def test_four_seat_events_are_distinct():
     m = configured(mk(), n_seats=1, timing_contract="TC_LOCKSTEP")
     _, evs, _ = run_ticks(m, 1)
     names |= {e.name for e in evs if e.name == "InputTimeout"}
-    m2 = configured(mk([ScriptedEvent("S-001", 0, 1_000, event_us=0)],
-                       seat_disconnect_ms=100), n_seats=1)
-    _, evs2, _ = run_ticks(m2, 20)
+    m2 = configured(mk([ScriptedEvent("S-001", 0, 1_000, event_us=0)]),
+                    seat_disconnect_ms=500, n_seats=1)   # ㉛ 注册表下限 500 ms
+    _, evs2, _ = run_ticks(m2, 40)
     names |= {e.name for e in evs2 if e.name == "SeatDisconnected"}
     m3 = configured(mk(clock=FrozenClock(PERIOD_US)), n_seats=1)
     _, evs3, _ = run_ticks(m3, 2)
@@ -689,3 +703,105 @@ def test_dependency_audit_whitelist():
     assert used <= allowed, f"读了注册表外的键: {used - allowed}"
     # 信息层账本 ∩ presentation = ∅（I2 的路径级钉死）
     assert not (set(m.used_param_ids()) & set(PRESENTATION_IDS))
+
+
+# --------------------------------------------------------------------------- #
+# ㉛ 三个"不进哈希的行为旋钮"入册（SPEC §7.18）：必填性 + 两处静默回退已灭
+#
+# 这批钉子管的不是"功能对不对"，而是**回退有没有可能偷偷回来**。旧实现里
+# render_clock_hz 缺失会去读输入设备轮询率表、dt_s 缺失回退 0.1 s，两处都只记
+# diag ⇒ 测试全绿、run 照跑、阈值差 8 倍/12 倍。所以每条都配"不注入必须红"。
+# --------------------------------------------------------------------------- #
+
+def test_registry_v060_m3_segment_has_seventeen_ids():
+    """m3 段清单逐项相等（DECLARED 对拍之外的直白钉：数量与三个新 id）。"""
+    assert len(M3_PARAM_IDS) == 17, M3_PARAM_IDS
+    for pid in ("seat_disconnect_ms", "render_clock_hz", "max_visible_entities"):
+        assert pid in M3_PARAM_IDS, pid
+    # 机制键只剩 param_domains：render_clock_hz 已升为注册表参数，
+    # 留在机制键里 = 允许它不进 manifest（这正是本批要关的门）
+    assert MECHANISM_KEYS == ("param_domains",)
+
+
+def test_render_clock_hz_missing_is_rejected_not_fallback():
+    """反向对照①：不注入渲染帧率 ⇒ 必须拒，而不是回退设备表后记一条 diag。"""
+    eff = eff_base()
+    del eff["render_clock_hz"]
+    with pytest.raises(M3ParamError) as ei:
+        Module().configure(eff)
+    msg = str(ei.value)
+    assert msg.startswith("m3_station.render_clock_hz R-M3-02"), msg
+    # 错误串必须把"为什么不许代配"写进去——否则下一个人会顺手补个好看的数
+    for kw in ("station_stall_ms", "E4_DEVICE_POLL_HZ", "轮询"):
+        assert kw in msg, kw
+
+
+def test_stall_threshold_uses_declared_frame_rate_not_poll_table():
+    """行为钉：停摆阈值分母是**声明的渲染帧率**，不是 rc_crsf 的 400 Hz 轮询率。
+
+    这条是上面那个 8 倍错的正面证据：设备档故意选 rc_crsf（轮询 400 Hz），声明
+    60 Hz ⇒ 阈值须是 33.33 ms。旧实现下 rc_crsf 回退会算成 5 ms。
+    """
+    assert E4_DEVICE_POLL_HZ["rc_crsf"] == 400          # 前提：这张表确实是轮询率
+    m = configured(mk(clock=FrozenClock(PERIOD_US)),
+                   device_kind="rc_crsf", render_clock_hz=60, n_seats=1)
+    _, evs, _ = run_ticks(m, 4)
+    stall = [e for e in evs if e.name == "StationStall"]
+    assert len(stall) == 1
+    th = stall[0].payload["threshold_ms"]
+    assert th == pytest.approx(2000.0 / 60.0), th
+    assert th != pytest.approx(5.0), "又用输入轮询率当渲染帧率了（400 Hz ⇒ 5 ms）"
+
+
+def test_dt_s_missing_is_rejected_not_fallback():
+    """反向对照②：不注入 sys.clock.dt_s ⇒ 拒（旧行为回退 0.1 s，与 120 Hz 差 12 倍）。"""
+    eff = eff_base()
+    del eff["sys.clock.dt_s"]
+    with pytest.raises(M3ParamError) as ei:
+        Module().configure(eff)
+    msg = str(ei.value)
+    assert msg.startswith("m3_station.sys.clock.dt_s R-M3-02"), msg
+    assert "无权自造" in msg or "R-TIME-02" in msg, msg
+
+
+def test_dt_s_illegal_reading_rejected_r_m3_14():
+    """非法读数走 R-M3-14（与"缺失"分开：一条规则只管一件事）。"""
+    for bad in (0, -0.02, float("nan"), True, "0.02"):
+        with pytest.raises(M3ParamError, match="R-M3-14|R-M3-02"):
+            configured(mk(), **{"sys.clock.dt_s": bad})
+
+
+def test_bandwidth_private_cap_mismatch_rejected():
+    """反向对照③：机制对象私配裁剪上限 ≠ 批级参数 ⇒ R-M3-16 拒（两个真源）。"""
+    m = Module(input_port=ScriptedSeatInputPort([]),
+               render_clock=ScriptedRenderClock(PERIOD_US),
+               bandwidth=BandwidthBudget(32))
+    with pytest.raises(M3SeatError) as ei:
+        configured(m, max_visible_entities=8)
+    msg = str(ei.value)
+    assert "R-M3-16" in msg and "32" in msg and "8" in msg, msg
+    assert "max_visible_entities" in msg, msg
+
+
+def test_bandwidth_private_cap_matched_or_zero_accepted():
+    """正例（防误伤）：私配 0 = 不表态；私配与批级相等 ⇒ 都放行。"""
+    for cap, batch in ((0, 8), (8, 8)):
+        m = Module(input_port=ScriptedSeatInputPort([]),
+                   render_clock=ScriptedRenderClock(PERIOD_US),
+                   bandwidth=BandwidthBudget(cap))
+        configured(m, max_visible_entities=batch)
+        assert m.summary()["n_seats"] == 2
+
+
+def test_missing_hints_cover_every_no_default_param():
+    """注册表标了"无默认"的参数，代码侧必须带解释（否则提示与真源脱钩）。"""
+    from testbed.x.registry import Registry
+    from pathlib import Path
+    reg = Registry.load(Path(__file__).resolve().parents[1]
+                        / "docs/research/params/module_registry_v0.yaml", side="source")
+    no_default = {f"{mid}.{pid}" for mid, mod in reg.modules.items()
+                  for pid, pd in mod.params.items()
+                  if pd.spec.get("required_no_default")}
+    assert no_default == {"m3_station.render_clock_hz"}, no_default
+    seg = {k.split(".", 1)[1] for k in no_default if k.startswith("m3_station.")}
+    assert seg <= set(MISSING_HINTS), seg - set(MISSING_HINTS)

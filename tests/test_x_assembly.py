@@ -181,6 +181,34 @@ def test_canonical_bytes_order_independent(reg):
     assert ea.params_hash() == eb.params_hash()
 
 
+# ---------------------------------------------------------------------------
+# ㉛ SPEC §7.18 钉子④：原本"不进哈希的行为旋钮"必须进哈希
+#     （旧洞：裁剪上限/掉线阈值都不在注册表 ⇒ 两个行为不同的 run 得到同一份 manifest）
+# ---------------------------------------------------------------------------
+
+def test_formerly_silent_knobs_now_change_params_hash(reg):
+    """改这两个值 ⇒ params_hash 必变。反向证据：注册表入册前这两组哈希完全相同。"""
+    for pid, va, vb in (("max_visible_entities", 0, 32),      # 信息可见集被裁
+                        ("seat_disconnect_ms", 500, 8000)):   # run 是否整场作废
+        ea = assemble(None, {"m3_station": {pid: va}}, None, None, registry=reg)
+        eb = assemble(None, {"m3_station": {pid: vb}}, None, None, registry=reg)
+        assert ea.params_hash() != eb.params_hash(), pid
+        assert _mk(ea)["params_hash"] != _mk(eb)["params_hash"], pid   # manifest 同样出证
+
+
+def test_required_no_default_param_absent_from_assembled_values(reg):
+    """无默认参数在装配产物里**整键缺席**（不是 null）⇒ 消费者的 fail-fast 真会触发。
+
+    口径链：注册表 `required_no_default: true` → `Registry.l1_defaults()` 跳过 →
+    `assemble()` 的 values 里没有这个键 → m3 `configure()` 撞 R-M3-02 拒。
+    只要有人把它塞成 None，`_drop_none()` 会让它"消失得无痕"，链条就断了。
+    """
+    eff = assemble(None, None, None, None, registry=reg)
+    doc = yaml.safe_load(eff.to_canonical_bytes().decode("utf-8"))
+    assert "m3_station.render_clock_hz" not in doc["values"]
+    assert "m3_station.seat_disconnect_ms" in doc["values"]   # 同批入册、有默认 ⇒ 在场
+
+
 def test_canonical_bytes_shape(reg):
     eff = assemble(None, None, None, None, registry=reg)
     b = eff.to_canonical_bytes()
@@ -300,7 +328,7 @@ def test_manifest_required_fields(reg):
               "reps_per_cell", "batch_class", "rep_variance_source",
               "run_overrides", "plan_ref"):
         assert k in man, k
-    assert man["registry_version"] == "0.5.0"
+    assert man["registry_version"] == "0.6.0"   # 版本升档时这里红是**设计行为**（另见 parity 钉子）
     assert man["spec_version"] == "1.1.0"            # SPEC v1.1 接口版本（§7.17）
     assert man["plan_ref"] == _ref()                 # R-MAN-02 溯源字段原样入档
     assert "presentation" in man and "presentation_hash" in man

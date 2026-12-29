@@ -64,7 +64,7 @@ def test_pinned_by_doe_covers_all_non_factor_public_params(tmp_path, reg):
         assert not missing and not extra, (
             f"钉住清单须恰为『全部非 assessment 且未列因子』参数: "
             f"缺={sorted(missing)} 多={sorted(extra)}")
-        assert len(got) == 66 - 6 - 2          # 66 参数 − 6 assessment − 2 因子
+        assert len(got) == 69 - 6 - 2          # 69 参数(v0.6.0) − 6 assessment − 2 因子
 
 
 def test_pinned_values_equal_registry_defaults_except_batch_declarations(
@@ -74,7 +74,9 @@ def test_pinned_values_equal_registry_defaults_except_batch_declarations(
     for k, v in p.items():
         if k in ("m3_station.timing_contract", "m6_harness.reps_per_cell",
                  "m6_harness.scenario_sample_seed",
-                 "m6_harness.rep_variance_source", "m6_harness.batch_class"):
+                 "m6_harness.rep_variance_source", "m6_harness.batch_class",
+                 # ㉛ 无默认值的参数没有 default 可比——它的钉住值来自 doe.yaml（R-DOE-11）
+                 "m3_station.render_clock_hz"):
             continue
         assert v == reg.param(k).default, f"{k} 钉住值须=注册表 default"
 
@@ -91,24 +93,28 @@ def test_batch_level_fields_override_pinned_values(tmp_path, reg):
 def test_pins_override_defaults_in_pinned_and_summary(tmp_path, reg):
     """§8.6④：pins 覆盖 default 并计入 pinned_by_doe（批次常量通道）。"""
     d = copy.deepcopy(BASE)
-    d["pins"] = {"m3_station.n_seats": 8, "m1_channel.video_latency_ms": 60}
+    # ㉛：BASE 的 pins 里那条 render_clock_hz 无默认值，必须一起带（整键替换会撞 R-DOE-11）
+    d["pins"] = {**BASE["pins"], "m3_station.n_seats": 8,
+                 "m1_channel.video_latency_ms": 60}
     res = compile_doe(write_doe(tmp_path, d), registry=reg)
     p = rows_of(res)[0]["pinned_by_doe"]
     assert p["m3_station.n_seats"] == 8            # registry default 1 被覆盖
     assert p["m1_channel.video_latency_ms"] == 60  # registry default 120 被覆盖
     assert res.summary_dict["pins"] == {"m1_channel.video_latency_ms": 60,
-                                        "m3_station.n_seats": 8}   # 排序出证
-    assert res.summary_dict["其中 pins 覆盖数"] == 2
-    assert res.pinned_param_count == 58            # pins 不新增键，只改值
+                                        "m3_station.n_seats": 8,
+                                        # ㉛ 无默认值参数在 summary 里同样出证（不是隐身键）
+                                        "m3_station.render_clock_hz": 120.0}   # 排序出证
+    assert res.summary_dict["其中 pins 覆盖数"] == 3
+    assert res.pinned_param_count == 61            # 69−6 assessment−2 因子；pins 不新增键
 
 
 def test_pins_change_must_change_cell_ids(tmp_path, reg):
     """§8.6④ 反向控制：只改 pin 值（语义变了），全部 cell_id/run_id 必变——
     证明 pins 确实计入 cell_id（钉法不同的格不许撞 id）。"""
     d1 = copy.deepcopy(BASE)
-    d1["pins"] = {"m3_station.n_seats": 8}
+    d1["pins"] = {**BASE["pins"], "m3_station.n_seats": 8}   # ㉛ 带上无默认参数
     d2 = copy.deepcopy(BASE)
-    d2["pins"] = {"m3_station.n_seats": 9}
+    d2["pins"] = {**BASE["pins"], "m3_station.n_seats": 9}
     a = compile_doe(write_doe(tmp_path, d1, "pin8.doe.yaml"), registry=reg)
     b = compile_doe(write_doe(tmp_path, d2, "pin9.doe.yaml"), registry=reg)
     ca = {r["cell_id"] for r in rows_of(a)}
@@ -156,7 +162,7 @@ def test_positive_all_conclusive_factors_empty_list(tmp_path, reg):
 
 def test_cell_id_includes_pinned_params(tmp_path, reg):
     d = copy.deepcopy(BASE)
-    d["pins"] = {"m3_station.n_seats": 8}
+    d["pins"] = {**BASE["pins"], "m3_station.n_seats": 8}   # ㉛ 带上无默认参数
     res = compile_doe(write_doe(tmp_path, d), registry=reg)
     for row in rows_of(res):
         want = cell_id_of({**row["pinned_by_doe"], **row["cell"]})
@@ -321,7 +327,7 @@ def test_tc_lockstep_over_4_seats_rejected(tmp_path, reg):
 def test_positive_tc_lockstep_small_n_passes(tmp_path, reg):
     d = copy.deepcopy(BASE)
     d["timing_contract"] = "TC_LOCKSTEP"
-    d["pins"] = {"m3_station.n_seats": 2}
+    d["pins"] = {**BASE["pins"], "m3_station.n_seats": 2}   # ㉛
     res = compile_doe(write_doe(tmp_path, d, "lock.doe.yaml"), registry=reg)
     assert res.n_runs == 90
 
@@ -359,11 +365,12 @@ def test_ba001_summary_accounting(reg):
     """BA001 收口后的实算账目（§8.6②③④⑦ 全部生效的新口径）。"""
     res = compile_doe(BA001, registry=reg)
     s = res.summary_dict
-    assert (s["格数"], s["试次数"], s["钉住参数数"]) == (3, 90, 58)
-    assert s["其中 pins 覆盖数"] == 1
+    assert (s["格数"], s["试次数"], s["钉住参数数"]) == (3, 90, 61)   # 69−6−2（v0.6.0）
+    assert s["其中 pins 覆盖数"] == 2
     assert s["预计字节"] == 90 * 10 * 300 * 20 * DEFAULT_TRACE_BYTES_PER_RECORD
     assert s["strength_level"] == 2 and s["strength_g_生效值"] == "G2"
-    assert s["pins"] == {"m3_station.n_seats": 8}
+    assert s["pins"] == {"m3_station.n_seats": 8,
+                         "m3_station.render_clock_hz": 120.0}   # ㉛ R-DOE-11 显式钉住
     assert s["timing_contract"] == "TC_ASYNC"
     assert s["batch_class"] == "main"
     assert s["measurement_set"] == ["sys.meas.display_hz_min",

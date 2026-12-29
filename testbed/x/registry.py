@@ -39,7 +39,7 @@ from .errors import IsolationError, ParamError, RegistryVersionError
 #: 加载器支持的注册表版本（SPEC §2 版本闸；高/低均拒）
 # 0.5.0（㉘ m4 收口轮）：gauge_rr_max 改名 u_margin_ratio_max + 首挂 requires_measured_by。
 # 加版本≠放开校验：版本闸的语义是"不认识就拒"，故新数据必须显式登记到这里才许加载。
-SUPPORTED_REGISTRY_VERSIONS = frozenset({"0.3.0", "0.4.0", "0.5.0"})
+SUPPORTED_REGISTRY_VERSIONS = frozenset({"0.3.0", "0.4.0", "0.5.0", "0.6.0"})
 
 #: 本工具链实现所依据的 SPEC 版本
 #  SPEC 接口版本（三段式 X.Y.Z；㉔ SPEC v1 裁决落地 => 1.0.0）。manifest 必带本值，
@@ -61,7 +61,8 @@ SOURCE_ALIASES = {"[自]": "(自)", "[锚]": "(锚)", "[待核]": "(待核)"}
 #: SPEC §2 的 12 字段 + 条件字段 note/assessment_only（字段词表，未知键即拒 R-FLD-01）
 SPEC_FIELDS = ("id", "kind", "type", "unit", "default", "range", "values",
                "source", "enters_manifest", "hot_reload", "sensitivity",
-               "note", "assessment_only", "requires_measured_by")
+               "note", "assessment_only", "requires_measured_by",
+               "required_no_default")
 
 #: 参数级额外允许的遗留键（v0 数据在用，v0 兼容档放行；SPEC 字面档下同样放行，
 #  因为它们不在 12 字段禁令内、且是 §14.3 已出现的 levels/anchor 惯例）
@@ -73,12 +74,24 @@ LEGACY_PARAM_FIELDS = ("levels", "anchor", "item_values", "verify", "on_invalid"
 ALWAYS_REQUIRED_FIELDS = ("id", "kind", "type", "unit", "default",
                           "source", "enters_manifest")
 
+#: 「必填但没有默认值」怎么在注册表里表达（㉛ SPEC §7.18 的 m3_station.render_clock_hz）。
+#: `default` 在 ALWAYS_REQUIRED_FIELDS 里 ⇒ 少写这个键就是 R-FLD-02 红；**故意**不放宽它——
+#: 否则 YAML 里一个漏写的 `default:`（编辑器折叠成 null）会静默变成"无默认"，把 R-RANGE-01
+#: 那条"默认值必须落在合法域内"的保护整个掏空。所以另立显式键：
+#:   default: null + required_no_default: true + note(写明为什么不许有默认)  ⇒ 合法
+#:   default: null 而没有 required_no_default                              ⇒ R-FLD-05 红
+#:   required_no_default: true 而 default 非 null                          ⇒ R-FLD-05 红
+#: 后果（不是一句声明就完事）：:meth:`Registry.l1_defaults` **不**为此类参数提供 L1 值，
+#: 装配产物里根本没有这个键 ⇒ 消费者必须自己注入，没注入就在 configure() 里 fail-fast。
+REQUIRED_NO_DEFAULT_FIELD = "required_no_default"
+
 #: 自 registry_version >= 0.4.0 起必填（SPEC v1 R-FLD-04）。
 #  assessment_only 必填是 A3 评估隔离机检的前提：缺它 ⇒ --split 无从判定 ⇒ 判据可能泄漏进 public。
 REQUIRED_FROM_V040 = ("assessment_only", "sensitivity")
 
 #: SPEC v1 明确列为**可选**（缺省不阻断；CI 只统计条数并打印，不替数据虚构取值）
-OPTIONAL_FIELDS = ("note", "hot_reload", "levels", "anchor", "requires_measured_by")
+OPTIONAL_FIELDS = ("note", "hot_reload", "levels", "anchor", "requires_measured_by",
+                     "required_no_default")
 
 #: sensitivity 允许域（none = 不进结论链(resource/presentation)，**不是**"不重要"）
 SENSITIVITIES = ("high", "medium", "low", "none")
@@ -345,8 +358,34 @@ class Registry:
             raise ParamError("R-UNIT-01", key, "physical 类 unit 必填",
                              p.get("unit"), "非空单位串, 如 m/s/Hz/dB")
 
+        # R-FLD-05: 「必填且无默认」必须成对出现且写明理由（㉛，语义见
+        # REQUIRED_NO_DEFAULT_FIELD 的注释）。三条反向都是红，正向只有 null+true+note。
+        rnd = p.get(REQUIRED_NO_DEFAULT_FIELD)
+        if rnd is not None and not isinstance(rnd, bool):
+            raise ParamError("R-FLD-05", key,
+                             f"{REQUIRED_NO_DEFAULT_FIELD} 只认布尔字面量 true/false",
+                             rnd, ("true", "false"))
+        if rnd:
+            if p.get("default") is not None:
+                raise ParamError("R-FLD-05", key,
+                                 "required_no_default=true 却给了 default ⇒ 口径自相矛盾"
+                                 "（要么真无默认，要么撤掉该键走默认值路径）",
+                                 p.get("default"), "default: null")
+            if not str(p.get("note", "")).strip():
+                raise ParamError("R-FLD-05", key,
+                                 "声明『无默认』必须写 note 说明为什么不许给默认值"
+                                 "（否则下一个读表的人会顺手补一个好看的数）",
+                                 None, "非空 note")
+        elif p.get("default", 0) is None and "default" in p:
+            raise ParamError("R-FLD-05", key,
+                             "default 为 null 但未声明 required_no_default ⇒ 疑似漏写默认值"
+                             "（真要无默认就显式声明，别让它静默变成 null）",
+                             None, "required_no_default: true")
+
         # R-RANGE-01: default 必须落在合法域内（校验的是默认值，绝不 clamp）
-        self._check_in_domain(key, p, p.get("default"), "default")
+        # 唯一例外：required_no_default=true 时 default 恒为 null（R-FLD-05 已管住形状）。
+        if not rnd:
+            self._check_in_domain(key, p, p.get("default"), "default")
 
         # R-PEND-01: (待核) 不允许出现在 enters_manifest 的判据链上
         if classify_source(src) == "待核" and p.get("enters_manifest"):
@@ -443,8 +482,15 @@ class Registry:
                 for mid, m in sorted(self.modules.items())}
 
     def l1_defaults(self) -> dict:
-        """L1 层 = 全部已登记参数的 default（SPEC §3 装配第 1 层输入）。"""
-        return {k: pd.default for k, pd in sorted(self._params.items())}
+        """L1 层 = 全部已登记参数的 default（SPEC §3 装配第 1 层输入）。
+
+        ㉛：`required_no_default: true` 的参数**整键不出现**在这里——不是塞一个 None。
+        区别是实质的：塞 None 会让下游 `_drop_none()` 把它当作"可省略字段"悄悄丢掉，
+        于是"必填"变成"看不见"；整键缺席才逼消费者显式注入（没注入 ⇒ 模块 configure()
+        当场拒，而不是带着一个 None 跑到运行中途）。
+        """
+        return {k: pd.default for k, pd in sorted(self._params.items())
+                if not pd.spec.get(REQUIRED_NO_DEFAULT_FIELD)}
 
     def export_pending(self) -> dict:
         """一键导出 ``source ∈ {"(自)", "(待核)"}`` 的清单（ARCH §14.3 硬规矩③）。

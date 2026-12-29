@@ -86,7 +86,7 @@ from .errors import M4ParamError, fmt_err
 # 两个常量分别钉：① 参数注册表 registry_version；② 对拍参照件 effect_resolver.SPEC_VERSION。
 # tests/test_m4_adjudicator.py::test_version_pins_match_source_files 读真实文件对账——
 # 上游升版 ⇒ 这里一次性红并提示改动点（半途红=只钉住一半，比一次性红更糟）。
-REGISTRY_BASELINE = "0.5.0"
+REGISTRY_BASELINE = "0.6.0"
 RESOLVER_SPEC_VERSION = "1.1.0"   # 钉死 tools/effect_resolver.py 的 SPEC_VERSION（升版须重核公式并同步）
 
 # 五个 assessment 注册参数的兜底安全域：与注册表 v0.5.0 的 range 逐项一致。

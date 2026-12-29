@@ -7,13 +7,14 @@
 #          assessment 侧目标 OS 用户/容器隔离属部署项, 见 ARCH §20.1 A3。
 schema_version: 0
 registry_date: "2026-12-28"
-registry_version: "0.5.0"
+registry_version: "0.6.0"
 changelog:                        # ㊲ 自审 D2: 旧 run 必须能被新 registry 解释
   - {version: "0.1.0", date: "2026-12-28", change: "初版 8 模块 41 参数", supersedes: null}
   - {version: "0.2.0", date: "2026-12-28", change: "补 C 组三参数(sequence_id/task_profile/protocol_version)、A 组 reps_per_cell/batch_class、disk_quota_gb、min_tick_rate_human_factors_hz、host_topology; replay_mode 增 statistical", supersedes: "0.1.0"}
   - {version: "0.3.0", date: "2026-12-28", change: "㊳ 复核: 增 rep_variance_source(重复的方差来源须声明)/scenario_sample_seed(与 reps 分开)/strength_per_batch(V1′ 强度档=批级); 撤回 V1『下标写死0』不实指控", supersedes: "0.2.0"}
   - {version: "0.4.0", date: "2026-12-28", change: "㊴ SPEC v1 裁决落地: ①㉔判据驱动 tick 基线 10→120 Hz(range 上探 240, 60 降为下限)且 dt_s 须=1/tick_rate_hz(R-TIME-02) ②新增 sys.meas 模块承载 7 项测量门(光学触发/每日时统自检/盲法/catch/眼动校准/双人标注/真RF参考链路), 每项挂 requires_measured_by[]. ㊵ 更正(2026-12-28 m4 收口对账): 此句两处失实——表内实为 9 件(另有 display_hz_min/judge_isolated_host 未计入), 且每项挂 requires_measured_by[] 当时并未落地(实测 0/66, 挂法随 0.5.0 落). changelog 写的是意图而表内为空, 属记录不诚实, 就地标注不抹除 ③6 项 adjudication 参数全部标 assessment_only:true(使『判据不在 public』的 CI 断言不再真空通过) ④m1_channel 补 ctrl_latency_ms(此前缺该参数, 模块被迫用 2*dt_s 猜停摆阈值) ⑤m3_station 补 4 项 presentation 参数(此前 registry 内 presentation 参数数=0, 表现无关性测试的白名单无源可查) ⑥assessment_only 升为必填字段", supersedes: "0.3.0"}
   - {version: "0.5.0", date: "2026-12-29", change: "㉘ m4 收口轮裁决: ①gauge_rr_max **改名** u_margin_ratio_max(名实相符: 该闸算的是 u_meas/判据余量, 与 Gauge R&R 的 %GRR 不是同一统计量, 曾用名见该参数 note); ②给 u_margin_ratio_max 与 kappa_min 补 note 写明分子/分母与出处等级(全为 (自), 不得挂 AIAG/ILAC 肯定性出处); ③首挂 requires_measured_by —— 只挂**全批次通用**的一条(u_margin_ratio_max <- sys.meas.sync_check_daily), 仅人因批次才需要的测量件**故意不挂**, 理由见 SPEC §7.16: S0 的 R-DOE-06 是无条件遍历, 挂『仅 C 组需要』的件会逼 A 组(无人在环)在 measurement_set 里声明双人标注/光学触发 = **假声明**, 比不挂更坏; ④兼容性: 0.4.0 及更早 manifest 里的 gauge_rr_max 须按曾用名映射", supersedes: "0.4.0"}
+  - {version: "0.6.0", date: "2026-12-29", change: "㉛ SPEC §7.18 裁决落地: 三个此前**不进哈希的行为旋钮**入册(全在 m3_station 段, 66→69) — ①seat_disconnect_ms(掉线静默推断阈值, 原构造参数) ②render_clock_hz(渲染帧率声明, station_stall_ms 的分母, **必填无默认**) ③max_visible_entities(可见性裁剪上限, 原 BandwidthBudget 私配)。入册理由不是补齐洁癖: 这三个量都改变行为, 而此前**两个行为不同的 run 会得到完全相同的 manifest**, 直接撞本文件头纪律②(只有 enters_manifest:true 进结论)。连带灭掉 m3 两处静默回退(render_clock_hz 回退**输入设备轮询率表**当渲染帧率 ⇒ 停摆阈值最多差 8 倍; sys.clock.dt_s 回退 0.1 s)。④新增可选键 required_no_default: 表达「必填但无默认」(default: null + 该键 true + note 写理由), 由 R-FLD-05 三向把守; 后果是 l1_defaults() 为此类参数**整键缺席**而非塞 None。兼容性: 0.5.0 及更早的 manifest 不写这三个键 ⇒ 由 m6 注入, 无历史数据映射需求(此前它们根本不在 manifest 里)", supersedes: "0.5.0"}
 # 迁移纪律: manifest 必带 registry_version; 读到高于自身的版本 ⇒ S0 拒绝启动并提示升级(不猜测语义)
 
 kinds:                       # 参数八类(种类定死)
@@ -111,6 +112,12 @@ modules:
       - {id: render_scale_pct, kind: presentation, assessment_only: false, type: int,  unit: "%",  default: 100, range: [50, 100], source: "(自)", enters_manifest: true, hot_reload: true, sensitivity: none, note: "同上; 帧率变化属表现层, 不得改变任何判据时间戳的解释(时间戳一律取内核 tick 与硬件戳)"}
       - {id: hud_enabled,      kind: presentation, assessment_only: false, type: bool, unit: "", default: true, source: "(自)", enters_manifest: true, hot_reload: true, sensitivity: none, note: "HUD 是呈现选择; 关掉它不得改变操作员可见的**信息集合**(信息层由 view_policies + m1_channel 决定)"}
       - {id: postfx_enabled,   kind: presentation, assessment_only: false, type: bool, unit: "", default: true, source: "(自)", enters_manifest: true, hot_reload: true, sensitivity: none, note: "后处理(运动模糊/泛光)只许影响观感; 注意: 若用它来**模拟**图传退化即越界——退化必须走 m1_channel 信息层"}
+      # ㉛ 以下 3 项 = 三个"不进哈希的行为旋钮"入册(SPEC §7.18)。入册前的状态: 它们只活在
+      #    构造参数/机制键里 ⇒ 不进 params_hash、不进 manifest ⇒ 两个行为不同的 run 得到
+      #    **完全相同的 manifest**, 而 m3 的表现无关性测试与"零空旋钮"审计都照绿。
+      - {id: seat_disconnect_ms, kind: temporal, assessment_only: false, type: int, unit: ms, default: 2000, range: [500, 10000], source: "(自)", enters_manifest: true, sensitivity: medium, note: "掉线静默推断阈值: 曾有输入的席位连续静默超过它 ⇒ SeatDisconnected。与 m4 规则 R-M4-21(人因 run 整场作废)是同一件事的两端——这里定阈值, 那里判作废, 改它等于改人因数据的作废边界。原为构造参数 DEFAULT_SEAT_DISCONNECT_MS(机制量, L24 记过契约缺口), ㉛ 入册后构造参数取消(同一量两个入口=两个真源)"}
+      - {id: render_clock_hz, kind: temporal, assessment_only: false, type: float, unit: Hz, default: null, required_no_default: true, range: [30.0, 360.0], source: "(自)", enters_manifest: true, sensitivity: high, note: "本 run 的**渲染/呈现**帧率声明, 是 station_stall_ms 的分母(=2×1000/render_clock_hz)。为何无默认: 旧实现缺失时回退 E4_DEVICE_POLL_HZ(输入设备**轮询**率: keyboard 125 / rc_crsf 400), 而停摆阈值按渲染帧率算 ⇒ rc_crsf 席位阈值算成 5 ms 而 60 Hz 真实两帧是 33.3 ms, 最多差 8 倍且只记 diag 不拒。与 sys.meas.display_hz_min 不得互相顶替: 这里答『本 run 实际用了多少帧率』, 那里答『申报要求至少多少』。type=float 是因为 59.94 Hz(NTSC)一类非整数帧率合法"}
+      - {id: max_visible_entities, kind: structural, assessment_only: false, type: int, unit: "", default: 0, range: [0, 4096], source: "(自)", enters_manifest: true, sensitivity: high, note: "可见性裁剪上限(0=不裁剪)。它改变的是**信息可见集**而非画质 ⇒ 影响 A1 对称性与评估隔离, 所以 kind=structural(变更=新 run), 也正因如此**不走** L4 run_overrides(L4 只放行 resource/presentation, 想让裁剪档进例外通道本身就是把 structural 当 resource 用)。>0 时被裁项必须发 ViewCulled 留痕。原为 BandwidthBudget 构造私配, ㉛ 起批级唯一真源是本参数, 私配值不等于它 ⇒ R-M3-16 拒"}
 
   - id: m4_adjudicator
     version: 0.1.0

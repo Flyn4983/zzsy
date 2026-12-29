@@ -16,6 +16,10 @@ measurement_set:             # 本批真的有的测量件，一律全限定参�
   - sys.meas.sync_check_daily
 pins:                        # 批次常量通道（§8.6④：非默认批条件不再借单水平因子表达）
   m3_station.n_seats: 8      # 8 席；计入 cell_id 与 pinned_by_doe；不得与 factors 重叠
+  # ㉛ R-DOE-11：该参数在注册表 v0.6.0 里 default: null + required_no_default（**无默认值**），
+  # 计划必须显式给值，否则编译不过。它是 station_stall_ms = 2×1000/render_clock_hz 的分母。
+  # 120.0 与 sys.meas.display_hz_min 的 120 Hz 要求档同轴（ARCH §22.3）；开试前以实测帧率替换。
+  m3_station.render_clock_hz: 120.0
 factors:                     # 因子表（全因子笛卡尔积 ⇒ 格数 = 3×1 = 3）
   - {param: m1_channel.video_loss_rate, levels: [0.0, 0.2, 0.4]}  # 标定主梯度
   - {param: m2_blue.strength_g,         levels: [G2]}             # 单强度档：恰一水平且 = G{strength_level}
@@ -27,6 +31,7 @@ budget:                      # 对账用（缺项 ⇒ 该维度不校，summary 
   entity_count: 20
   trace_sample_hz: 10
   run_duration_s: 300
-  # trace_bytes_per_record 缺省 ⇒ 取实测默认 286（§8.6⑥：telemetry 封套记录实测值；
-  # 信息层记录不同量级，T1 期用真 run checksums.json 替换——见 summary 两句口径）。
-  # 预计字节 = 10×300×20×286 B/试次 × 90 试次 = 1,544,400,000 B
+  # trace_bytes_per_record 缺省 ⇒ 取实测默认 308（㉚ 纠偏：原写 286，实测锚点条 283 B、
+  # 36 000 条稳态 max=众数=308 B；§8.6⑥：telemetry 封套记录实测值，信息层记录不同量级，
+  # T1 期用真 run checksums.json 替换——见 summary 两句口径）。
+  # 预计字节 = 10×300×20×308 B/试次 × 90 试次 = 1,663,200,000 B
