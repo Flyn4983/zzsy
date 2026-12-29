@@ -74,6 +74,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Platform|Manager")
 	TArray<IFpvPlatform*> FindPlatformsByType(EUnmannedPlatformType Type) const;
 
+	// 设置距离动态降采样阈值(米)，超过此距离的非主控平台自动降至 L1
+	UFUNCTION(BlueprintCallable, Category = "Platform|Manager")
+	void SetDistanceFidelityThresholds(float NearM, float FarM);
+
+	// 获取当前距离阈值
+	UFUNCTION(BlueprintCallable, Category = "Platform|Manager")
+	float GetNearDistanceThreshold() const { return NearDistanceM; }
+	UFUNCTION(BlueprintCallable, Category = "Platform|Manager")
+	float GetFarDistanceThreshold() const { return FarDistanceM; }
+
 	// 事件
 	UPROPERTY(BlueprintAssignable, Category = "Platform|Manager")
 	FOnPlatformRegistered OnPlatformRegistered;
@@ -85,6 +95,13 @@ private:
 	TArray<FRegisteredPlatform> RegisteredPlatforms;
 	TWeakObjectPtr<UObject> PrimaryPlatformObj;
 
+	// 距离动态降采样阈值(米)
+	float NearDistanceM = 500.f;    // 近距离：保持原保真
+	float FarDistanceM = 2000.f;    // 远距离：非主控降至 L1
+
 	// 内部：按保真等级更新所有平台(高保真平台全帧更新，低保真平台降频)
 	void UpdateFidelityScheduling(float DeltaTime);
+
+	// 内部：根据主控平台距离动态调整非主控平台保真等级
+	void UpdateDistanceBasedFidelity(IFpvPlatform* PrimaryPlatform);
 };
