@@ -18,6 +18,8 @@ R-CLAIM-01 位级绝对句：`位级/逐位/bit-for-bit` + `已达|100%|任意|�
                        未落在合规窄式（同 seed / 同 dt / eventwise / §13.6）或禁例语境里 ⇒ 违规。
 R-CLAIM-02 蓝方无漏洞：出现 `无漏洞` 且该行不是禁令句 ⇒ 违规（唯一合法形式："声明体检集内 =0"）。
 R-CLAIM-03 谱系误挂 ：`Gauge R&R 口径` 直接修饰 `1/3`/`判据余量` ⇒ 违规（%GRR 分母是公差或过程变差）。
+R-CLAIM-06 出处不存在：`JCGM 106:2007`/`Gen Ref 12`/`JJP 1094`/`MIL-HDBK-2151A` 出现在申报面 ⇒ 违规
+            （㉘ L27 逐字核实：版次不存在/疑虚构/误写/原文未获取——属事实性错误，不是措辞强弱）。
 R-CLAIM-04 裸阶梯号：出现裸 `L1`/`L2`/`L0` 且同一行无 `§13.6`/`路线`/`阶梯`/`重放` 限定 ⇒ **信息项**
                        （两条阶梯同号不同义，见 ARCH §13.6 ㉖ 消歧注；只列不拦，量太大）。
 R-CLAIM-05 台账防腐 ：`NARROW_OK`（合规窄式）里任何一条若**在本仓无任何文档使用** ⇒ 违规，
@@ -77,6 +79,16 @@ RE_NOHOLE = re.compile(r"无漏洞")
 # "Gauge R&R 先行，判据余量 < 测量不确定度 ⇒ 结论作废" 是**正当用法**(体检程序)，不是误挂。
 RE_GAUGE_HIT = re.compile(r"Gauge ?R&R\s*口径|把.{0,6}1\s*/\s*3.{0,8}Gauge")
 RE_MARGIN = re.compile(r"1\s*/\s*3|判据余量")
+# R-CLAIM-06（㉘ L27 结论落地）：**查无此件/疑虚构**的出处串。申报面出现即违规。
+# 与 R-CLAIM-01…03 的区别：那三条咬的是"措辞越界"，这一条咬的是**事实性错误**——
+# 该版次/该文件根本不存在，怎么写都是错，所以连"弱化表述"都不给通道。
+# 同 BAN_CTX 豁免（引用禁令本身合法），沿用"误报即失效"的既有教训。
+FABRICATED_CITATIONS = {
+    "JCGM 106:2007": "该版次不存在（唯一版次 JCGM 106:2012 = ISO/IEC Guide 98-4:2012）",
+    "Gen Ref 12": "『NIST GMP Gen Ref 12 / Kevin Douglass 10:1 规则』疑虚构（GMP 12 实为 SOP Selections）",
+    "JJP 1094": "JJF 1094《测量仪器特性评定》的误写",
+    "MIL-HDBK-2151A": "原文未获取，不得当 4:1 TUR 的出处（真源头 MIL-STD-45662A §5.2）",
+}
 RE_BARE_LADDER = re.compile(r"(?<![A-Za-z0-9_])L[0-4](?![0-9A-Za-z_])")
 RE_LADDER_QUAL = re.compile(r"§\s*13\.6|路线|阶梯|重放|`eventwise`|bitwise")
 
@@ -137,6 +149,12 @@ def check_line(text: str):
     # R-CLAIM-03
     if RE_GAUGE_HIT.search(text) and RE_MARGIN.search(text) and not has_ban and "非 %GRR" not in text:
         hits.append("R-CLAIM-03")
+    # R-CLAIM-06
+    if not has_ban:
+        for cit in FABRICATED_CITATIONS:
+            if cit in text:
+                hits.append("R-CLAIM-06")
+                break
     return hits, narrow
 
 

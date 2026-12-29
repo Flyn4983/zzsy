@@ -8,12 +8,21 @@
 后者如果做不到，闸门就会天天误报，而天天误报的闸门比没有闸门更坏。
 """
 
+import pytest
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CHECKER = ROOT / "tools" / "check_claim_wording.py"
+
+# 用例需要**读**闸门里的清单（FABRICATED_CITATIONS 等）来生成参数化，
+# 而不是在测试里手抄一遍——手抄的那份会与工具里的真源各自漂移。
+import importlib.util as _ilu  # noqa: E402
+
+_spec = _ilu.spec_from_file_location("claim_gate_under_import", CHECKER)
+claim_gate = _ilu.module_from_spec(_spec)
+_spec.loader.exec_module(claim_gate)
 
 CLEAN_DECL = """# 题卡
 
@@ -188,3 +197,41 @@ def test_real_repo_is_clean():
     """真仓当前必须绿（否则本文件的其它用例只在"本来就红"的世界里成立）。"""
     p = subprocess.run([sys.executable, str(CHECKER)], capture_output=True, text=True)
     assert p.returncode == 0, p.stdout + p.stderr
+
+
+# ---------------------------------------------------------------------------
+# R-CLAIM-06（㉘ L27 落地）：申报面禁止出现"查无此件/疑虚构"的出处串
+# ---------------------------------------------------------------------------
+# 为什么单独立一条：R-CLAIM-01…03 咬的是"措辞越界"（可以弱化后合法），
+# 而这几条是**事实性错误**——版次不存在(JCGM 106:2007)、文件疑虚构(Gen Ref 12)、
+# 标准号误写(JJP 1094)、原文未获取(MIL-HDBK-2151A)。写成任何语气都是错的，
+# 所以不给"弱化表述"留通道，只保留"引用禁令本身"这一种合法出现。
+
+@pytest.mark.parametrize("cit", sorted(claim_gate.FABRICATED_CITATIONS))
+def test_fabricated_citation_in_declaration_is_red(tmp_path, cit):
+    """每个查无此件的出处串，出现在申报面 ⇒ 必须红（一条不漏，防清单与用例脱钩）。"""
+    tree = tmp_path / "submission"
+    tree.mkdir()
+    (tree / "clean.md").write_text(CLEAN_DECL, encoding="utf-8")
+    (tree / "bad.md").write_text(f"测量不确定度按 {cit} 的 1/3 规则取值。\n", encoding="utf-8")
+    p = subprocess.run([sys.executable, str(CHECKER), "--paths", str(tmp_path), "--json"],
+                       capture_output=True, text=True)
+    assert p.returncode == 1, f"{cit} 未拦下: {p.stdout}"
+    hit = [x for x in _payload(p)["problems"] if x["rule"] == "R-CLAIM-06"]
+    assert hit and cit in hit[0]["line"], hit
+
+
+def test_fabricated_citation_quoted_as_ban_is_allowed(tmp_path):
+    """正例：把这些串当**禁令**引用（研究笔记/口径表常见）不得误报——误报即失效。"""
+    tree = tmp_path / "submission"
+    tree.mkdir()
+    (tree / "clean.md").write_text(CLEAN_DECL, encoding="utf-8")
+    (tree / "ban.md").write_text(
+        "禁写：不得引用 JCGM 106:2007（该版次不存在，唯一版次 2012）、"
+        "不得引用 Gen Ref 12（疑虚构）。\n", encoding="utf-8")
+    # 地板文件：窄式台账防空转（与 R-CLAIM-05 无关，缺它会被别条规则拦下，误判成本条）
+    (tree / "floor.md").write_text(LEDGER_FLOOR, encoding="utf-8")
+    p = subprocess.run([sys.executable, str(CHECKER), "--paths", str(tmp_path), "--json"],
+                       capture_output=True, text=True)
+    assert p.returncode == 0, p.stdout
+    assert not [x for x in _payload(p)["problems"] if x["rule"] == "R-CLAIM-06"]
