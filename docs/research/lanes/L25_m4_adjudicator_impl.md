@@ -91,7 +91,7 @@ telemetry 兼容收的 snake_case ⇒ m4 必拒（SPEC §7.7 新写从严）
 
 ```
 $ python3 -m pytest tests/test_m4_adjudicator*.py -o addopts="" -p no:cacheprovider -q
-94 passed, 1 warning in 19.04s        # EXIT=0
+96 passed, 1 warning in 17.00s        # EXIT=0
 $ python3 tools/check_event_names.py ; echo $?   # 结论一致, rc=0
 $ python3 tools/check_claim_wording.py ; echo $? # 无谱系误挂, rc=0
 ```
@@ -123,9 +123,9 @@ $ python3 tools/check_claim_wording.py ; echo $? # 无谱系误挂, rc=0
   只有撤证语义的动作，缺件登记必须与撤证动作可区分，否则追溯链说谎）。
 - **R-M4-33 诊断（新规则号）**：`σ_within / SD(逐 run 均值, n−1)`，**永不撤证、不生成
   缺陷**。结构性理由已写死进代码注释：分母是批间散布，批做得越干净 SD 越小、比值越大
-  ⇒ "越干净越容易被伪撤证"，方向性是反的。仅当 `u_meas` 缺失（资格闸 NOT_ASSESSED）
-  时作为**次优证据**输出 `WARN`。产物里分母写死：`method` 串 + `denominator_sd_run_means_ms`
-  字段 + `lineage` 字段。
+  ⇒ "越干净越容易被伪撤证"，方向性是反的。`WARN` 触发条件经二次裁决收紧为"缺 `u_meas`
+  注入 **且** 比值超上限"（详见 §10，本条是对上游裁决的收窄实现）。产物里分母写死：
+  `method` 串 + `denominator_sd_run_means_ms` 字段 + `lineage` 字段。
 - 两条比的 `method` 串各自写明分子/分母/数据来源（注入键名、合成公式、规则文件出处）。
 - 反向对照测试（全部实跑红→绿验证）：超阈撤证 `test_uncertainty_over_limit_revokes_only_that_claim`
   （注：注入的 u=30 同时把 δ_min 抬到 90>50，粒度闸同撤——**同一注入真值喂两条闸、各自
@@ -168,16 +168,53 @@ spec 1.1.0 落地当天该测试**一次性红**，报错文案直接点名改�
 与 `m1_channel.M1_PARAM_IDS` 同形、内容逐 id 存在于注册表 m4_adjudicator 段。
 parity 接线可直接 `from testbed.modules.m4_adjudicator import M4_PARAM_IDS`。
 
-### 我对你裁决的异见/待裁项（未照办式不同意见，等你回读）
+### 我对你裁决的异见/待裁项（2026-12-28 提出，2026-12-29 裁决已回，处置见各条尾注与 §10）
 
 1. **参数命名建议**：① 落地后 `gauge_rr_max` 这个参数名与实际语义（不确定度/判据余量
    比上限）已经名实不符——它不再管任何 Gauge R&R 量。建议 registry 0.5.0 升版时顺手
    改名（如 `u_margin_ratio_max`），m4 侧跟着改一处映射即可。**我没有**擅自改名，
    因为参数 id 属注册表写域。
+   **裁决（12-29）：采纳**——改名随 registry v0.5.0 做（上游写域，本包暂不动；
+   升版当天 `test_version_pins_match_source_files` 一次性红时一并接线）。
 2. **跨量纲缺件不登记缺陷（本地解释，裁决未明说）**：winprob 类判据（R-BLUE-01）的
    资格闸记 `NOT_ASSESSED` 但**不**生成缺陷条目——ms 的 `u_meas` 与 winprob 的
    intended_delta 相除本来就是量纲造假，"缺 ms 注入"对它不构成可执行义务。缺陷登记
    只针对 ms 量化判据。若你认为 winprob 也该收一张"资格未评估"登记单，改动只有两行。
+   **裁决（12-29）：采纳**本地解释，维持现状（winprob 不登记，量纲理由成立）。
 3. **"次优证据 WARN"的触发宽度**：我实现为"资格闸未评估且 σ/SD 可算出 ⇒ WARN"
    （不论比值是否超上限），理由：WARN 的语义是"资格只剩这条弱证据垫背"，与超没超阈
    无关。若你的本意是"缺 u_meas **且** 比值超阈才 WARN"，说一声，我收紧。
+   **裁决（12-29）：不采纳现状，收紧**——已按裁决落地，见 §10。
+
+## 10. 异见 3 收口（2026-12-29 二次裁决）：WARN 收紧——本条是对上游裁决的收窄实现
+
+裁决落地：`WARN ⇔ "缺 u 注入" ∧ "σ/SD 比值超 gauge_rr_max"`，唯一语义 =
+"**唯一还能算的次优证据本身也超标**"。旧实现只要资格闸未评估就无条件 WARN，一个信号
+同时代表"我们没有 u"与"诊断值难看"两件事——前者已由 `NOT_ASSESSED` + note 缺陷登记在案，
+两义挤一个信号事后统计分不开，等于没有信号。收紧**只收信号语义、不动登记**：缺 u 而比值
+未超 ⇒ `INFO` 照出数，note 缺陷照常。实现上给资格闸打 `blocked_by:"missing_u_meas"` 成因
+标记，诊断块按成因+超限双条件发 WARN（理由已写死进 `module.py` 代码注释，不在文档里自夸）。
+收紧后全链路只有两处会发 WARN：A1 镜像容差（原有）与本诊断；两者语义各自单一。
+
+4 条反向对照实跑读数（场景构造均为 happy 批注入变体，`EXP_SD=√720≈26.83`）：
+
+1. **缺 u + 比值超阈**（σ=40，40/√720≈1.49>0.33）
+   `test_missing_u_and_exceeding_diagnostic_warns_exactly_once`：
+   WARN 集恰为 `[R-TAKE-01, R-ORD-01, R-ANN-01]`（每判据一条、无第三处冒发）；
+   R-M4-33 缺陷 **0**；note 缺陷 3（缺 u 登记仍在）；ANN verdict=PASS、revoke=[]，
+   TAKE 撤证 id 只指 R-GRAN-01——WARN 不进撤证链钉死。
+2. **缺 u + 比值未超阈**（σ=8，8/√720≈0.298）
+   `test_uncertainty_missing_injection_not_assessed_neither_revokes_nor_passes`（加强断言）：
+   全报告 WARN 集 `[]`；三条诊断 `INFO`；资格闸三条仍 `NOT_ASSESSED`、note 缺陷仍 3 张——
+   "收紧不许把登记一起收掉"由此钉住。
+3. **u 已注入 + 比值超阈**（σ=40，u=9.85 注入）
+   `test_injected_u_exceeding_diagnostic_never_warns`：
+   WARN 集 `[]`；三条诊断 `INFO` 且 `exceeds_limit=True`；资格闸三条 `PASS`——
+   "诊断值难看"不得伪装成"我们没有 u"。
+4. **σ=200 + 小 u**（f=240，分量 0.1/0.1/0.1 ⇒ u≈1.17）
+   `test_large_sigma_small_u_never_revoked_by_diagnostic`（原有，继续绿）：
+   诊断比值 7.454 全为 `INFO`；R-M4-19/R-M4-33 缺陷 0/0；撤证全部来自粒度闸
+   （δ_min=400>intended）——撤证只来自粒度闸/资格闸。
+
+回退可红性验证（非空断言）：monkeypatch 把诊断写回"未评估即 WARN"的旧语义后重放场景 2，
+零-WARN 扫描立即捕获 `[R-TAKE-01, R-ORD-01, R-ANN-01]` ⇒ 收紧钉子实测能红。

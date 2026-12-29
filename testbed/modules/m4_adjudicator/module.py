@@ -661,6 +661,7 @@ class Module:
                             {"gauge_rr_max": self._params["gauge_rr_max"],
                              "intended_delta": r.intended_delta})
                 gate["defect_id"] = d.defect_id
+                gate["blocked_by"] = "missing_u_meas"   # 供诊断块区分"未评估"的成因
             else:
                 ratio = float(u) / float(r.intended_delta)
                 gate["ratio"] = ratio
@@ -680,7 +681,8 @@ class Module:
             # 为什么它不配当资格闸：分母是批间散布 SD，SD 越小=数据越干净，可分母越小比值
             # 越大 ⇒ "批做得越干净 ⇒ 越容易被伪撤证"，方向性错误是结构性的（旧实现拿它走
             # R-M4-19 撤证，收口对账 ① 认定口径混用，2026-12-28 降级为诊断）。
-            # 仅当 u_meas 缺失（资格闸 NOT_ASSESSED）时，它作为**次优证据**输出 WARN，仍不撤证。
+            # 仅当"缺 u 注入" **且** "本比值超上限"同时成立才输出 WARN（2026-12-28 二次
+            # 裁决收紧），其余一律 INFO；任何情形都不撤证。
             # 谱系（自定口径）：分母=逐 run 均值的样本 SD(n−1)，**不是** AIAG《MSA 参考手册》
             # 表 II-D 1 的 %GRR——那条分母是公差或过程变差。出处调研泳道结论回来之前，本包
             # 任何地方不写 AIAG/ISO/ILAC 字样的肯定性谱系挂法。
@@ -713,10 +715,21 @@ class Module:
                         diag["ratio"] = ratio
                         diag["denominator_sd_run_means_ms"] = sd_b
                         diag["exceeds_limit"] = bool(ratio > self._params["gauge_rr_max"])
-                        if gate["status"] == G.STATUS_NOT_ASSESSED:
+                        # WARN 收紧后的唯一语义（对上游裁决的收窄实现，2026-12-28）：
+                        # WARN ⇔ "缺 u 注入" 且 "σ/SD 比值超上限"，即"**唯一还能算的次优
+                        # 证据本身也超标**"。旧实现只要资格闸未评估就无条件 WARN，一个信号
+                        # 同时代表"我们没有 u"与"诊断值难看"两件事——前者已由 NOT_ASSESSED +
+                        # note 缺陷登记在案，两义挤在一个信号上事后统计分不开，等于没有信号。
+                        # 收紧只收信号语义、不动登记：缺 u 而比值未超 ⇒ INFO 照出数，note
+                        # 缺陷照常（收紧不许把登记一起收掉）。
+                        if gate.get("blocked_by") == "missing_u_meas" and diag["exceeds_limit"]:
                             diag["status"] = G.STATUS_WARN
-                            diag["reason"] = ("资格闸未评估（缺 u_meas 注入）⇒ 本诊断作为**次优证据**"
-                                              "以 WARN 出证（仅提示：永不进撤证链，也不替代资格闸）")
+                            diag["reason"] = ("缺 u_meas 注入且本比值超上限 ⇒ 唯一还能算的次优"
+                                              "证据本身也超标（仅提示：永不进撤证链，也不替代资格闸）")
+                        elif gate.get("blocked_by") == "missing_u_meas":
+                            diag["status"] = G.STATUS_INFO
+                            diag["reason"] = ("缺 u_meas 一事已由资格闸 NOT_ASSESSED + note 缺陷"
+                                              "登记在案；本比值未超上限 ⇒ 不再重复发信号（仅出数）")
                         else:
                             diag["status"] = G.STATUS_INFO
             info["grr_diagnostic"] = diag

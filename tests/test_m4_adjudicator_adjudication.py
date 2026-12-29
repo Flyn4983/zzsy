@@ -457,11 +457,15 @@ def test_uncertainty_missing_injection_not_assessed_neither_revokes_nor_passes()
     # verdict 不因缺注入被"抬"成过——它本来就该过（480≥50），但资格闸文本必须自认未评估
     u_gate_txt = claims_by(rep)["R-TAKE-01"]["measurement_gates"]["uncertainty_gate"]["reason"]
     assert "不默认过" in u_gate_txt
-    # 资格闸未评估 ⇒ σ/SD 诊断以次优证据身份 WARN（提示，不是撤证）
+    # 收紧后（二次裁决）：σ/SD=8/√720≈0.298 **未**超上限 ⇒ 零 WARN。
+    # "缺 u"已由上面的 NOT_ASSESSED + note 缺陷登记在案，不再重复发信号——
+    # 这条同时钉住"收紧不许把登记一起收掉"：gate/defect 断言在上文，一条未减。
     for rid in ("R-TAKE-01", "R-ORD-01", "R-ANN-01"):
         dg = claims_by(rep)[rid]["measurement_gates"]["grr_diagnostic"]
-        assert dg["status"] == "WARN" and dg["revokes"] is False
-        assert "次优证据" in dg["reason"]
+        assert dg["status"] == "INFO" and dg["revokes"] is False
+        assert dg["exceeds_limit"] is False and "登记在案" in dg["reason"]
+    assert not [c for c in rep["claims"]                # R-ABS-01 为 skipped 主张，无诊断块
+                if (c["measurement_gates"].get("grr_diagnostic") or {}).get("status") == "WARN"]
     # winprob 判据不跨量纲混算：无缺陷也不装评估过
     assert claims_by(rep)["R-BLUE-01"]["measurement_gates"]["uncertainty_gate"]["status"] \
         == "NOT_ASSESSED"
@@ -529,3 +533,49 @@ def test_gauge_gate_definition_not_reverted_to_old_style() -> None:
     # 台账文本同钉（params 账本若漂回 σ_obs/intended 也红）
     from testbed.modules.m4_adjudicator import params as _P
     assert "u_meas/intended_delta" in _P.__doc__ and "σ_obs/intended" not in _P.__doc__
+
+
+# ==================== 异见 3 收口（2026-12-28 二次裁决）：WARN 收紧的反向对照 ====================
+def test_missing_u_and_exceeding_diagnostic_warns_exactly_once() -> None:
+    """收紧正向半：缺 u **且** σ/SD 超上限 ⇒ 每条 ms 量化判据恰一条 WARN，不进撤证链。
+
+    σ=40 ⇒ 比值 40/√720≈1.49 > 0.33；WARN 唯一语义="唯一还能算的次优证据本身也超标"。
+    """
+    eff = eff_happy(sigma_within_ms=40.0)
+    eff.pop("u_meas_components")
+    rep = adjudicated(eff)
+    warns = sorted(c["rule_id"] for c in rep["claims"]
+                   if (c["measurement_gates"].get("grr_diagnostic") or {}).get("status") == "WARN")
+    assert warns == ["R-ANN-01", "R-ORD-01", "R-TAKE-01"]     # 恰一条/判据，无第三处冒发
+    for rid in warns:
+        dg = claims_by(rep)[rid]["measurement_gates"]["grr_diagnostic"]
+        assert dg["revokes"] is False and dg["exceeds_limit"] is True
+        assert dg["ratio"] == pytest.approx(40.0 / EXP_SD_RUN_MEANS)
+        assert "次优证据本身也超标" in dg["reason"]
+    assert not defects_with_code(rep, "R-M4-33")               # 诊断仍不生成缺陷
+    d19 = defects_with_code(rep, "R-M4-19")
+    assert len(d19) == 3 and all(x["action"] == ACT_NOTE_NOT_ASSESSED for x in d19)
+    # WARN 不进撤证链的正面证据：ANN（δ_min=80<intended 100）全程无撤；
+    # TAKE 的撤证 id 只指粒度闸条目（R-GRAN-01），与 WARN/诊断无涉。
+    ann = claims_by(rep)["R-ANN-01"]
+    assert ann["verdict"] == V_PASS and ann["revoke_defect_ids"] == []
+    assert set(claims_by(rep)["R-TAKE-01"]["revoke_defect_ids"]) == \
+        {d["defect_id"] for d in defects_with_code(rep, "R-GRAN-01")
+         if d["subject"] == "R-TAKE-01"}
+
+
+def test_injected_u_exceeding_diagnostic_never_warns() -> None:
+    """收紧反向半：资格闸已评估（u 已注入）⇒ 诊断比值爆表也**零 WARN**，保持 INFO。
+
+    钉"一个信号只说一件事"："诊断值难看"不得伪装成"我们没有 u"（后者是 NOT_ASSESSED 的
+    语义，且自带 note 缺陷登记）。σ=40 + 默认 u=9.85 ⇒ 资格闸 PASS、诊断 1.49 超限。
+    """
+    rep = adjudicated(eff_happy(sigma_within_ms=40.0))
+    assert not [c for c in rep["claims"]                # R-ABS-01 为 skipped 主张，无诊断块
+                if (c["measurement_gates"].get("grr_diagnostic") or {}).get("status") == "WARN"]
+    for rid in ("R-TAKE-01", "R-ORD-01", "R-ANN-01"):
+        mg = claims_by(rep)[rid]["measurement_gates"]
+        assert mg["uncertainty_gate"]["status"] == "PASS"
+        dg = mg["grr_diagnostic"]
+        assert dg["status"] == "INFO" and dg["exceeds_limit"] is True
+        assert dg["revokes"] is False
