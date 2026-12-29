@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -25,6 +26,11 @@ from testbed.x.registry import Registry
 REPO = Path(__file__).resolve().parents[1]
 V0 = REPO / "docs/research/params/module_registry_v0.yaml"
 
+#: 形如 S0 §8.4 真出形的 doe_hash/plan_hash（64 位小写 hex）；端到端真值见
+#: test_plan_ref_end_to_end_s0_plan_feeds_manifest
+_DOE_HASH = hashlib.sha256(b"BA001.doe.yaml").hexdigest()
+_PLAN_HASH = hashlib.sha256(b"BA001.plan.jsonl").hexdigest()
+
 
 @pytest.fixture(scope="module")
 def reg() -> Registry:
@@ -32,11 +38,26 @@ def reg() -> Registry:
     return Registry.load(V0, side="source")
 
 
+def _ref(**over):
+    """合法"指认计划"形 plan_ref（R-MAN-02），默认与 BA001__00000000__r0000 自洽。"""
+    ref = {"batch_id": "BA001", "doe_hash": _DOE_HASH,
+           "plan_hash": _PLAN_HASH, "cell_id": "00000000"}
+    ref.update(over)
+    return ref
+
+
 def _mk(eff, run_id="BA001__00000000__r0000", **kw):
-    """build_manifest 的测试快捷方式（默认值合法，按需覆写单字段）。"""
+    """build_manifest 的测试快捷方式（默认值合法，按需覆写单字段）。
+
+    plan_ref 缺省时从 run_id 反推 batch/cell8 ⇒ 恒自洽（R-MAN-03 可过）；
+    要测交叉不一致的用例须显式传不匹配的 plan_ref。
+    """
     args = dict(run_id=run_id, seed_ctx={"master_seed": 1},
                 scenario_sample_seed=7, reps_per_cell=30, batch_class="main",
                 rep_variance_source="rng_streams_and_scenario")
+    if "plan_ref" not in kw:
+        batch, cell8, _rep = run_id.split("__")
+        args["plan_ref"] = _ref(batch_id=batch, cell_id=cell8)
     args.update(kw)
     return build_manifest(eff, **args)
 
@@ -218,13 +239,14 @@ def test_dt_s_and_tick_rate_must_agree_r_time_02(reg):
 
 
 def test_manifest_carries_presentation_and_spec_version(reg):
-    """manifest 必带 spec_version=1.0.0 与 presentation 段（R-HSH-02 的留痕侧）。"""
+    """manifest 必带 spec_version=1.1.0 与 presentation 段（R-HSH-02 的留痕侧）。"""
     eff = assemble(None, None, None, None, registry=reg)
-    m = build_manifest(eff, run_id="BA001__00000000__r0000", seed_ctx={"master": 1},
+    m = build_manifest(eff, run_id="BA001__00000000__r0000",
+                       plan_ref=_ref(), seed_ctx={"master": 1},
                        scenario_sample_seed=0, reps_per_cell=30,
                        rep_variance_source="rng_streams_and_scenario",
                        batch_class="main", git_sha="deadbeef")
-    assert m["spec_version"] == "1.0.0"
+    assert m["spec_version"] == "1.1.0"
     assert "presentation" in m and "presentation_hash" in m
     assert m["presentation_hash"] == eff.presentation_hash()
 # ---------------------------------------------------------------------------
@@ -276,10 +298,11 @@ def test_manifest_required_fields(reg):
     for k in ("registry_version", "spec_version", "params_hash",
               "module_digests", "git_sha", "seed_ctx", "scenario_sample_seed",
               "reps_per_cell", "batch_class", "rep_variance_source",
-              "run_overrides"):
+              "run_overrides", "plan_ref"):
         assert k in man, k
     assert man["registry_version"] == "0.5.0"
-    assert man["spec_version"] == "1.0.0"            # SPEC v1 接口版本
+    assert man["spec_version"] == "1.1.0"            # SPEC v1.1 接口版本（§7.17）
+    assert man["plan_ref"] == _ref()                 # R-MAN-02 溯源字段原样入档
     assert "presentation" in man and "presentation_hash" in man
     assert man["module_digests"]["m1_channel"] == "m1_channel@0.1.0"
     # L4 逐条带 reason 落 run_overrides[]（R-L4-02；不进哈希由
@@ -327,3 +350,144 @@ def test_materialize_run_atomic_and_replay(reg, tmp_path):
         materialize_run(runs, man, eff)
     # 无临时目录残留
     assert not list(runs.glob(".*.tmp"))
+
+
+# ---------------------------------------------------------------------------
+# R-MAN-02 / R-MAN-03: plan_ref 必带 + 计划↔run 交叉机检（SPEC §7.17）
+# ---------------------------------------------------------------------------
+
+def test_plan_ref_identifies_plan_passes(reg):
+    """正例①：指认计划的 plan_ref 与 run_id 自洽 ⇒ 过，且原样进 manifest。"""
+    eff = assemble(None, None, None, None, registry=reg)
+    man = _mk(eff, plan_ref=_ref())
+    assert man["plan_ref"] == _ref()
+
+
+def test_plan_ref_ad_hoc_passes(reg):
+    """正例②：计划外 run 显式承认 ad_hoc + 非空 reason ⇒ 过（不许留空）。"""
+    eff = assemble(None, None, None, None, registry=reg)
+    ref = {"origin": "ad_hoc", "reason": "一次性环境冒烟，不属 DoE 计划"}
+    man = _mk(eff, plan_ref=ref)
+    assert man["plan_ref"] == ref
+
+
+def test_plan_ref_omitted_is_param_error_not_type_error(reg):
+    """反向对照：漏传 plan_ref ⇒ 可诊断 ParamError(R-MAN-02)，不是裸 TypeError。"""
+    eff = assemble(None, None, None, None, registry=reg)
+    with pytest.raises(ParamError) as ei:
+        build_manifest(eff, run_id="BA001__00000000__r0000",
+                       seed_ctx={"master_seed": 1}, scenario_sample_seed=7,
+                       reps_per_cell=30, batch_class="main",
+                       rep_variance_source="rng_streams_and_scenario")
+    assert ei.value.rule == "R-MAN-02"
+    assert "plan_ref" in str(ei.value)
+
+
+@pytest.mark.parametrize("bad", [
+    None,                                            # 写 None 也不行
+    {},                                              # 空 dict 也不行
+    "BA001__00000000__r0000",                        # 非映射
+    42,                                              # 非映射
+    {"origin": "ad_hoc"},                            # ad_hoc 缺 reason
+    {"batch_id": "BA001"},                           # 四键只齐其一
+    {"origin": "planned", "reason": "origin 不是 ad_hoc"},
+    {**_ref(), "origin": "ad_hoc", "reason": "两种形态混写"},
+])
+def test_plan_ref_shape_violations_rejected(reg, bad):
+    """反向对照：None/{}/缺键/多键/形态混用/非映射 ⇒ 一律 R-MAN-02。"""
+    eff = assemble(None, None, None, None, registry=reg)
+    with pytest.raises(ParamError) as ei:
+        _mk(eff, plan_ref=bad)
+    assert ei.value.rule == "R-MAN-02"
+    s = str(ei.value)
+    assert "plan_ref" in s and "<plan_ref" in s      # 字段定位 + 规则号 + 实得 + 允许域
+
+
+def test_plan_ref_cell_id_must_equal_run_id_cell8(reg):
+    """反向对照（R-MAN-03）：cell_id 与 run_id 的 cell8 段不符 ⇒ 拒，
+    错误串同时给出两个实得值（一眼看出"计划指错"还是"run_id 拼错"）。"""
+    eff = assemble(None, None, None, None, registry=reg)
+    with pytest.raises(ParamError) as ei:
+        _mk(eff, plan_ref=_ref(cell_id="deadbeef"))
+    assert ei.value.rule == "R-MAN-03"
+    s = str(ei.value)
+    assert "deadbeef" in s and "00000000" in s       # 两个实得值同场出现
+
+
+def test_plan_ref_batch_must_equal_run_id_prefix(reg):
+    """反向对照（R-MAN-03）：batch_id 与 run_id 前缀不符 ⇒ 拒，两实得值同场。"""
+    eff = assemble(None, None, None, None, registry=reg)
+    with pytest.raises(ParamError) as ei:
+        _mk(eff, plan_ref=_ref(batch_id="BB002"))
+    assert ei.value.rule == "R-MAN-03"
+    s = str(ei.value)
+    assert "BB002" in s and "BA001" in s
+
+
+@pytest.mark.parametrize("hk", ["doe_hash", "plan_hash"])
+@pytest.mark.parametrize("bad", [
+    "a" * 63, "a" * 64 + "a" * 1 + "g", "A" * 64, "g" * 64, "",
+])
+def test_plan_ref_hashes_must_be_64_lowercase_hex(reg, hk, bad):
+    """反向对照（R-MAN-02）：doe_hash/plan_hash 长度≠64 / 含大写 / 非 hex ⇒ 拒。"""
+    eff = assemble(None, None, None, None, registry=reg)
+    with pytest.raises(ParamError) as ei:
+        _mk(eff, plan_ref=_ref(**{hk: bad}))
+    assert ei.value.rule == "R-MAN-02"
+    assert hk in str(ei.value)
+
+
+@pytest.mark.parametrize("reason", ["", "   ", "\t\n ", None, 42])
+def test_ad_hoc_reason_must_be_nonblank(reg, reason):
+    """反向对照（R-MAN-02）：ad_hoc 的 reason 为空/纯空白/非字符串 ⇒ 拒（禁静默）。"""
+    eff = assemble(None, None, None, None, registry=reg)
+    with pytest.raises(ParamError) as ei:
+        _mk(eff, plan_ref={"origin": "ad_hoc", "reason": reason})
+    assert ei.value.rule == "R-MAN-02"
+    assert "reason" in str(ei.value)
+
+
+def test_plan_ref_not_in_params_hash_but_in_canonical_bytes(reg):
+    """钉死 §7.17 两句：plan_ref 是溯源不是配置——改它**不改** params_hash；
+    但改它**必改** manifest_canonical_bytes（canonical 输出必须含 plan_ref）。"""
+    eff = assemble(None, None, None, None, registry=reg)
+    m1 = _mk(eff, plan_ref=_ref())
+    m2 = _mk(eff, plan_ref=_ref(doe_hash="f" * 64))          # 只换 doe_hash
+    m3 = _mk(eff, plan_ref={"origin": "ad_hoc",
+                            "reason": "同参数、计划外"})        # 换整个形态
+    assert m1["params_hash"] == m2["params_hash"] == m3["params_hash"]
+    b1 = manifest_canonical_bytes(m1)
+    assert b'"plan_ref"' in b1
+    assert manifest_canonical_bytes(m2) != b1
+    assert manifest_canonical_bytes(m3) != b1
+
+
+def test_plan_ref_end_to_end_s0_plan_feeds_manifest(tmp_path, reg):
+    """端到端正例（最有价值的钉子）：用 S0 编一份真计划，取该行的真
+    doe_hash/plan_hash/cell_id 与其 run_id 装 manifest ⇒ S0→manifest 这条链
+    真的接得上，不是两个模块各自自洽。反向对照：同一 run_id 指到本批
+    另一格的 cell_id ⇒ 必红（R-MAN-03，证明交叉机检真在把关）。"""
+    # 复用 S0 泳道的基准 DoE 与编译器（口径同 test_s0_doe_plan.py，两文件均不动）
+    from testbed.s0.doe import compile_doe
+    from test_s0_doe_rules import BASE, write_doe
+    res = compile_doe(write_doe(tmp_path, BASE), registry=reg)
+    rows = [json.loads(l) for l in res.plan_bytes.decode("utf-8").splitlines()]
+    row = rows[0]
+    eff = assemble(None, None, None, None, registry=reg)
+    ref0 = {"batch_id": row["batch_id"], "doe_hash": res.doe_hash,
+            "plan_hash": res.plan_hash, "cell_id": row["cell_id"]}
+    man = _mk(eff, run_id=row["run_id"], seed_ctx=row["seed_ctx"], plan_ref=ref0)
+    assert man["plan_ref"] == ref0
+    assert man["run_id"].split("__")[1] == row["cell_id"]   # run_id ↔ cell_id 同源
+    # 反向对照：把 manifest 指到本批另一格的 cell_id（doe/plan 哈希仍真）⇒ 拒
+    other = next(r for r in rows if r["cell_id"] != row["cell_id"])
+    with pytest.raises(ParamError) as ei:
+        _mk(eff, run_id=row["run_id"], seed_ctx=row["seed_ctx"],
+            plan_ref={**ref0, "cell_id": other["cell_id"]})
+    assert ei.value.rule == "R-MAN-03"
+    assert other["cell_id"] in str(ei.value) and row["cell_id"] in str(ei.value)
+    # 正例反证：那个"另一格"用**自己的** run_id 指认 ⇒ 过（机检只认自洽，不误伤）
+    man2 = _mk(eff, run_id=other["run_id"], seed_ctx=other["seed_ctx"],
+               plan_ref={"batch_id": other["batch_id"], "doe_hash": res.doe_hash,
+                         "plan_hash": res.plan_hash, "cell_id": other["cell_id"]})
+    assert man2["plan_ref"]["cell_id"] == other["run_id"].split("__")[1]

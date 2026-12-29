@@ -44,7 +44,7 @@ SUPPORTED_REGISTRY_VERSIONS = frozenset({"0.3.0", "0.4.0", "0.5.0"})
 #: 本工具链实现所依据的 SPEC 版本
 #  SPEC 接口版本（三段式 X.Y.Z；㉔ SPEC v1 裁决落地 => 1.0.0）。manifest 必带本值，
 #  读到不认识的版本 ⇒ 拒读，不猜字段语义。
-SPEC_VERSION = "1.0.0"
+SPEC_VERSION = "1.1.0"   # ㉙ v1.1.0：R-TIME-04 clock_dev_us + R-MAN-02 plan_ref（SPEC §7.17）
 
 #: 参数八类（种类定死，ARCH §14.2）
 KINDS = ("structural", "physical", "stochastic", "temporal", "boundary",

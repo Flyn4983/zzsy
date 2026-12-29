@@ -4,12 +4,32 @@
     ``run_id = {batch_id}__{cell_id}__r{rep:04d}``，``cell_id`` = 因子格
     canonical JSON 的 sha256 前 8 位；禁止时间戳/UUID。
 
-manifest 必带字段（SPEC §3.6/§3.7）：
+manifest 必带字段（SPEC §3.6/§3.7 + §7.17 R-MAN-02）：
     ``registry_version spec_version params_hash module_digests git_sha seed_ctx
     scenario_sample_seed reps_per_cell batch_class rep_variance_source
-    run_overrides[]``。
+    run_overrides[] plan_ref``。
     ``reps_per_cell`` 与 ``scenario_sample_seed`` 是两个独立字段（§20.6），
     本模块分别校验、绝不互相顶替。
+    ``plan_ref`` 只有两种合法形态：指认计划
+    ``{"batch_id","doe_hash","plan_hash","cell_id"}``（hash 须 64 位小写 hex），
+    或显式承认计划外 ``{"origin":"ad_hoc","reason":"<非空>"}``；
+    省略/``None``/``{}``/混合形态一律拒。
+
+    R-MAN-02/03 理由（SPEC §7.17 压缩）：S0 产 doe_hash/plan_hash 而 run 侧不认
+    ⇒ 计划↔run 断链——同一 params_hash 可能来自两份不同的 doe.yaml（DoE 里还有
+    非因子的钉住/试次/豁免配置），事后无法反查数据出自哪份计划。故每个 run 必须
+    指认计划、或显式承认 ad-hoc 并写理由（显式可审计，fail-fast 不静默）。
+    ``plan_ref`` 是**溯源不是配置**：不进 ``params_hash``，但必进
+    ``manifest_canonical_bytes`` 输出。
+
+规则号（反查索引，对应各抛出点）：
+    ``R-NAM-01/02/03`` 命名；``R-SEP-01`` reps/seed 独立；``R-VRV-01``
+    rep_variance_source 枚举；``R-MAN-01`` 必带字段为空；``R-MAN-02``
+    plan_ref 形态违规（漏传/None/{}/键集缺或多/形态混用/hash 非 64 位小写
+    hex/batch_id 或 cell_id 形违规/ad_hoc reason 去空白为空）；``R-MAN-03``
+    plan_ref 与 run_id 交叉不一致（batch 前缀或 cell8 段对不上，错误串同给
+    两个实得值，可一眼分辨"计划指错"与"run_id 拼错"）；``R-IO-01/02``
+    物化 IO 闸。
 
 ``git_sha`` 取 ``git rev-parse HEAD``；取不到写 ``"unknown"``，不编造。
 """
@@ -35,6 +55,16 @@ REP_VARIANCE_SOURCES = ("rng_streams_and_scenario", "rng_streams_only",
                         "scenario_only")
 
 _RUN_ID_RE = re.compile(r"^(B[A-Z]\d{3})__([0-9a-f]{8})__r(\d{4})$")
+
+#: plan_ref 形态（SPEC §7.17 R-MAN-02）：指认计划须四键齐备、承认计划外须恰两键
+_PLAN_REF_PLAN_KEYS = frozenset({"batch_id", "doe_hash", "plan_hash", "cell_id"})
+_PLAN_REF_ADHOC_KEYS = frozenset({"origin", "reason"})
+_HEX64_RE = re.compile(r"[0-9a-f]{64}")     # doe_hash/plan_hash（§8.4 sha256 出形）
+_CELL8_RE = re.compile(r"[0-9a-f]{8}")      # cell_id 前 8 位（§1）
+_BATCH_ID_RE = re.compile(r"B[A-Z]\d{3}")   # batch_id（§1）
+
+#: 必带参数哨兵：漏传 plan_ref ⇒ 可诊断的 ParamError(R-MAN-02)，而非裸 TypeError
+_PLAN_REF_UNSET = object()
 
 
 def get_git_sha(cwd: "str | Path" = ".") -> str:
@@ -82,7 +112,85 @@ def check_run_id(run_id: str) -> None:
                          "{batch_id}__{cell_id8}__r{rep:04d}")
 
 
-def build_manifest(eff: EffectiveConfig, *, run_id: str, seed_ctx: object,
+def _validate_plan_ref(plan_ref: object):
+    """plan_ref 形态校验（R-MAN-02）：指认计划返回 ``(batch_id, cell_id)``，
+    承认 ad_hoc 返回 ``None``；其余形态一律拒。"""
+    allowed = ('指认计划 {"batch_id","doe_hash","plan_hash","cell_id"}（hash 须 '
+               '64 位小写 hex）或承认计划外 {"origin":"ad_hoc","reason":"<非空>"}')
+    if plan_ref is _PLAN_REF_UNSET:
+        raise ParamError("R-MAN-02", "<plan_ref>",
+                         "plan_ref 必带：要么指认计划，要么显式承认 ad_hoc+reason"
+                         "（不许省略）", "<未传>", allowed)
+    if not isinstance(plan_ref, dict) or not plan_ref:
+        raise ParamError("R-MAN-02", "<plan_ref>",
+                         "plan_ref 须为非空映射（None/{}/非映射一律拒）",
+                         plan_ref, allowed)
+    keys = set(plan_ref)
+    if keys == _PLAN_REF_PLAN_KEYS:
+        for hk in ("doe_hash", "plan_hash"):
+            hv = plan_ref[hk]
+            if not (isinstance(hv, str) and _HEX64_RE.fullmatch(hv)):
+                raise ParamError("R-MAN-02", f"<plan_ref>/{hk}",
+                                 "doe_hash/plan_hash 须为 64 位小写 hex"
+                                 "（S0 §8.4 sha256 出形，长度/大写/非 hex 均拒）",
+                                 hv, "[0-9a-f]{64}")
+        bid = plan_ref["batch_id"]
+        if not (isinstance(bid, str) and _BATCH_ID_RE.fullmatch(bid)):
+            raise ParamError("R-MAN-02", "<plan_ref>/batch_id",
+                             "batch_id 形违规（§1）", bid, "B[A-Z]\\d{3}")
+        cid = plan_ref["cell_id"]
+        if not (isinstance(cid, str) and _CELL8_RE.fullmatch(cid)):
+            raise ParamError("R-MAN-02", "<plan_ref>/cell_id",
+                             "cell_id 须为 8 位小写 hex（§1 sha256 前 8 位）",
+                             cid, "[0-9a-f]{8}")
+        return bid, cid
+    if keys == _PLAN_REF_ADHOC_KEYS:
+        origin = plan_ref["origin"]
+        if origin != "ad_hoc":
+            raise ParamError("R-MAN-02", "<plan_ref>/origin",
+                             "非计划形态下 origin 只许字面量 ad_hoc（不猜语义）",
+                             origin, ("ad_hoc",))
+        reason = plan_ref["reason"]
+        if not (isinstance(reason, str) and reason.strip()):
+            raise ParamError("R-MAN-02", "<plan_ref>/reason",
+                             "ad_hoc 必须带非空 reason（None/空串/纯空白＝静默，"
+                             "与 fail-fast 不容）", reason,
+                             "str 且去空白后非空")
+        return None
+    raise ParamError(
+        "R-MAN-02", "<plan_ref>",
+        f"plan_ref 键集不符（只此两种形态，缺={sorted(_PLAN_REF_PLAN_KEYS - keys)} "
+        f"多={sorted(keys - _PLAN_REF_PLAN_KEYS - _PLAN_REF_ADHOC_KEYS)}）",
+        sorted(keys), allowed)
+
+
+def _cross_check_plan_ref(ref, run_id: str) -> None:
+    """R-MAN-03 交叉机检（本条的价值所在）：指认计划的 plan_ref 必须与 run_id
+    自洽——batch 前缀、cell8 段逐一比对；``ref is None``（ad_hoc 形态，无对照
+    键）跳过。调用前 run_id 已过 :func:`check_run_id`、ref 已过
+    :func:`_validate_plan_ref`。
+
+    错误串同时给出**两个实得值**，评审一眼分辨"计划指错"还是"run_id 拼错"。
+    """
+    if ref is None:
+        return
+    rid_batch, rid_cell8, _rep = _RUN_ID_RE.match(run_id).groups()
+    if ref[0] != rid_batch:
+        raise ParamError("R-MAN-03", "<plan_ref.batch_id>",
+                         "plan_ref.batch_id ≠ run_id 的 batch 前缀（据此一眼分辨"
+                         "『计划指错』还是『run_id 拼错』）",
+                         {"plan_ref.batch_id": ref[0], "run_id.batch前缀": rid_batch},
+                         "plan_ref.batch_id == run_id.batch前缀")
+    if ref[1] != rid_cell8:
+        raise ParamError("R-MAN-03", "<plan_ref.cell_id>",
+                         "plan_ref.cell_id ≠ run_id 的 cell8 段（据此一眼分辨"
+                         "『计划指错』还是『run_id 拼错』）",
+                         {"plan_ref.cell_id": ref[1], "run_id.cell8段": rid_cell8},
+                         "plan_ref.cell_id == run_id.cell8段")
+
+
+def build_manifest(eff: EffectiveConfig, *, run_id: str,
+                   plan_ref: object = _PLAN_REF_UNSET, seed_ctx: object,
                    scenario_sample_seed: int, reps_per_cell: int,
                    batch_class: str, rep_variance_source: str,
                    registry: Registry = None,
@@ -92,6 +200,10 @@ def build_manifest(eff: EffectiveConfig, *, run_id: str, seed_ctx: object,
     - ``params_hash`` 只含 L1–L3（R-L4-02：L4 单独进 ``run_overrides[]``）。
     - ``reps_per_cell`` 与 ``scenario_sample_seed`` 各自独立校验（R-SEP-01），
       值类型/必填缺一不可，绝不混用。
+    - ``plan_ref`` **必带**（R-MAN-02，漏传抛可诊断 ParamError 而非 TypeError）：
+      指认计划或显式承认 ad_hoc，二选一；指认计划时与 ``run_id`` 交叉机检
+      （R-MAN-03）。它是溯源不是配置：不进 ``params_hash``，但进 manifest
+      与 canonical bytes。
     """
     reg = registry or eff.registry
     # R-SEP-01: reps_per_cell 与 scenario_sample_seed 是两个独立字段
@@ -109,8 +221,12 @@ def build_manifest(eff: EffectiveConfig, *, run_id: str, seed_ctx: object,
                          "rep_variance_source 枚举外", rep_variance_source,
                          REP_VARIANCE_SOURCES)
     check_run_id(run_id)
+    ref = _validate_plan_ref(plan_ref)      # R-MAN-02 形态（漏传/None/{}/混形态均拒）
+    _cross_check_plan_ref(ref, run_id)      # R-MAN-03 与 run_id 交叉机检
     manifest = {
         "run_id": run_id,
+        # R-MAN-02: 计划↔run 溯源（不进 params_hash，进 canonical bytes）
+        "plan_ref": plan_ref,
         "spec_version": SPEC_VERSION,           # SPEC §0/§7（改接口须升此值）
         "registry_version": reg.registry_version,
         "params_hash": eff.params_hash(),

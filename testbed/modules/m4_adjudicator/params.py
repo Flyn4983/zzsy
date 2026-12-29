@@ -87,7 +87,7 @@ from .errors import M4ParamError, fmt_err
 # tests/test_m4_adjudicator.py::test_version_pins_match_source_files 读真实文件对账——
 # 上游升版 ⇒ 这里一次性红并提示改动点（半途红=只钉住一半，比一次性红更糟）。
 REGISTRY_BASELINE = "0.5.0"
-RESOLVER_SPEC_VERSION = "1.0.0"   # 钉死 tools/effect_resolver.py 的 SPEC_VERSION（升版须重核公式并同步）
+RESOLVER_SPEC_VERSION = "1.1.0"   # 钉死 tools/effect_resolver.py 的 SPEC_VERSION（升版须重核公式并同步）
 
 # 五个 assessment 注册参数的兜底安全域：与注册表 v0.5.0 的 range 逐项一致。
 # 唯一真源是注册表；此处是二次兜底拦截（与 m1_channel/params.py 同一纪律）。
