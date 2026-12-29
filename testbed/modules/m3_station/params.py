@@ -1,6 +1,6 @@
 """m3_station 参数契约（与 docs/research/params/module_registry_v0.yaml 逐 id 对齐）。
 
-对齐基准：registry_version "0.6.1"（YAML 头部；㉞ 起由 parity 机检逐模块校验，见 test_every_module_registry_baseline_is_fresh）。本文件的"安全域"仅作**二次
+对齐基准：注册表**当前版本**（本文件 `REGISTRY_BASELINE` 是唯一版本钉；㉟ 起注释里不再重复版本号）；㉞ 起由 parity 机检逐模块校验常量新鲜度，㉟ 起连注释里的版本串也不允许再出现。本文件的"安全域"仅作**二次
 兜底拦截**，范围/水平的唯一真源是注册表；若本模块日后需要注册表里没有的参数，
 必须先在 YAML 登记，不得先在代码里出现（判据 3）。
 
@@ -29,11 +29,11 @@ from __future__ import annotations
 
 from typing import Any, Dict, Tuple
 
-REGISTRY_BASELINE = "0.6.1"
+REGISTRY_BASELINE = "0.6.2"
 
 MODULE_ID = "m3_station"
 
-# int 参数：kind + 兜底安全域（与注册表 v0.4.0 的 range 逐项一致）
+# int 参数：kind + 兜底安全域（与注册表当前版本的 range 逐项一致）
 INT_PARAMS: Dict[str, Dict[str, Any]] = {
     # N ∈ [0,100]（ARCH §13：人数弹性；对外承诺 N≤8，100 只作架构支持档）
     "n_seats": {"kind": "structural", "range": (0, 100)},

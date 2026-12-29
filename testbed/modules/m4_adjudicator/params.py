@@ -1,6 +1,6 @@
 """m4_adjudicator 参数契约与规则号台账（与注册表 m4_adjudicator 段逐 id 对齐）。
 
-对齐基准：``docs/research/params/module_registry_v0.yaml`` registry_version "0.5.0"。
+对齐基准：注册表**当前版本**（本文件 `REGISTRY_BASELINE` 是唯一版本钉；㉟ 起注释里不再重复版本号）（文件：``docs/research/params/module_registry_v0.yaml``）。
 本段的 5 个参数全部 ``assessment_only: true``——即本模块是它们唯一的消费者；
 被测侧（S1/S2）加载器读到其中任何一项都应报 IsolationError（那是 x/registry 的闸，
 本文件只登记口径，不重复实现加载隔离）。
@@ -35,7 +35,7 @@
 规则号台账（错误串可反查；单测与自检共用）：
   R-M4-01 数值参数须为有限数（bool 拒）
   R-M4-02 缺失必填 assessment 参数（不补默认）
-  R-M4-03 越界（范围=注册表 v0.5.0 同值，fail-fast 不 clamp）
+  R-M4-03 越界（范围=注册表当前版本同值，fail-fast 不 clamp）
   R-M4-04 bool/str 类型不符
   R-M4-07 规则文件路径不可解析/不可读
   R-M4-08 规则文件 schema 违规（词表外键/缺键/类型错）
@@ -86,10 +86,10 @@ from .errors import M4ParamError, fmt_err
 # 两个常量分别钉：① 参数注册表 registry_version；② 对拍参照件 effect_resolver.SPEC_VERSION。
 # tests/test_m4_adjudicator.py::test_version_pins_match_source_files 读真实文件对账——
 # 上游升版 ⇒ 这里一次性红并提示改动点（半途红=只钉住一半，比一次性红更糟）。
-REGISTRY_BASELINE = "0.6.1"
+REGISTRY_BASELINE = "0.6.2"
 RESOLVER_SPEC_VERSION = "1.1.0"   # 钉死 tools/effect_resolver.py 的 SPEC_VERSION（升版须重核公式并同步）
 
-# 五个 assessment 注册参数的兜底安全域：与注册表 v0.5.0 的 range 逐项一致。
+# 五个 assessment 注册参数的兜底安全域：与注册表当前版本的 range 逐项一致。
 # 唯一真源是注册表；此处是二次兜底拦截（与 m1_channel/params.py 同一纪律）。
 FLOAT_PARAMS: Dict[str, Dict[str, Any]] = {
     "u_margin_ratio_max": {"range": (0.1, 0.5)},   # 测量不确定度/判据余量 上限（R-M4-19；曾用名 gauge_rr_max）

@@ -813,7 +813,7 @@ modules:
     enters_manifest: true
     id: rep_variance_source
     kind: structural
-    note: '㊳ 复核结论: 随机流由 util/rng.py 的 SeedSequence.split(n) 派生独立子流(故换种子构成独立抽样); 但解析/查表路径(毁伤标定, aero_table)换 seed 不产生分布差异. 必须声明本次重复的方差到底来自哪里'
+    note: '㊳ 复核结论: 必须声明本次重复的方差到底来自哪里。㉟ 更正出处(原写 util/rng.py 的 SeedSequence.split(n)): 该文件在**我方执行路径之外**(只存在于只读参考副本 third_party/uavsim_ref/uavsim/util/rng.py, 且其 split(n) 底层是 SeedSequence.spawn); 我方 S1 参考内核不 import uavsim, 全部取数经 testbed/s1/rng.py 的 KernelRng(按 SPEC §7.22 的 spawn 流域号派生独立流), m1 通道另有 video_loss/ctrl_loss/gnss_noise/los_draw 四路。解析/查表路径(毁伤标定, aero_table)换 seed 不产生分布差异这条复核结论**不变** ⇒ 重复次数再多也不会给查表路径任何方差'
     sensitivity: high
     source: (自)
     type: enum
@@ -875,5 +875,5 @@ modules:
   stage: S0/S3
   version: 0.1.0
 registry_date: '2026-12-28'
-registry_version: 0.6.1
+registry_version: 0.6.2
 side: public

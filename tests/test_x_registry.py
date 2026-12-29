@@ -71,7 +71,7 @@ def test_real_registry_loads_9_modules_69_params(v0):
     """
     assert v0.module_count() == 9
     assert v0.param_count() == 69
-    assert v0.registry_version == "0.6.1"   # 版本钉的另一处是 test_registry_impl_parity.py::REGISTRY_VERSION
+    assert v0.registry_version == "0.6.2"   # 版本钉的另一处是 test_registry_impl_parity.py::REGISTRY_VERSION
     assert v0.registry_version in SUPPORTED_REGISTRY_VERSIONS
 
 
@@ -298,7 +298,7 @@ def test_strict_mode_accepts_real_registry():
     现在反过来钉：谁把必填项删了，严格档立刻拒。
     """
     reg = Registry.load(V0, side="source", validate_strict=True)
-    assert reg.registry_version == "0.6.1"
+    assert reg.registry_version == "0.6.2"
     assert any("assessment_only" in d for d in SPEC_DEVIATIONS)   # 台账不删，防复发
 
 

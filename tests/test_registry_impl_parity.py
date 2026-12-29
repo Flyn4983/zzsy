@@ -16,6 +16,7 @@
 """
 
 import importlib
+import re
 import sys as _sys
 from pathlib import Path
 
@@ -28,7 +29,7 @@ if str(ROOT) not in _sys.path:
 from testbed.x.registry import Registry  # noqa: E402
 
 V0 = ROOT / "docs" / "research" / "params" / "module_registry_v0.yaml"
-REGISTRY_VERSION = "0.6.1"
+REGISTRY_VERSION = "0.6.2"
 
 # 已落地模块: 注册表段 id -> (可导入模块, 该模块导出的 id 元组属性名)
 DECLARED = {
@@ -279,25 +280,92 @@ def audit_module_baselines(sites, registry_version):
 
 
 def test_every_module_registry_baseline_is_fresh():
-    """出证里的 `registry_baseline` 必须真等于注册表当前版本（逐模块，扫描发现）。"""
+    """出证里的 `registry_baseline` 必须真等于注册表当前版本（逐模块，扫描发现）。
+
+    基准取**注册表文件里的版本**而不是本文件的 `REGISTRY_VERSION`：㉟ 第一版拿后者当基准，于是
+    "注册表升到 0.6.2 而三处钉子与测试常量都还停在 0.6.1"这种**一起烂**的情形恰好全绿——只有
+    `test_registry_version_pinned` 会红，而它一红人往往只改常量、不回模块。基准必须是被引用方。
+    """
     sites = _baseline_sites()
-    got = audit_module_baselines(sites, REGISTRY_VERSION)
+    live = Registry.load(V0, side="source").registry_version
+    assert live == REGISTRY_VERSION, (f"注册表已是 {live}，本文件钉子还是 {REGISTRY_VERSION}")
+    got = audit_module_baselines(sites, live)
     assert not got, " | ".join(got)
     # 覆盖面自检：三家常量都在（少了就说明 glob 或导入口径坏了，而那种坏法只会让本条更容易过）
     assert {"m1_channel", "m3_station", "m4_adjudicator"} <= set(sites), sorted(sites)
 
 
+# ㉟ 同族第二处：版本串在**注释里**又写了一遍，而且写的是旧版本。
+#
+# ㉞ 把常量 `REGISTRY_BASELINE` 管住之后，注释里那句"与注册表 v0.4.0 的 range 逐项一致"仍然
+# 各处漂着：m1 写 v0.4.0、m4 写 v0.5.0（常量已是 0.6.1）。这类句子比常量更坏——它是一句
+# **肯定式断言**（"逐项一致"），读的人会据此省掉一次核对，而它说的是三个版本之前的事。
+# 所以本闸只认一个语义：**声明"与当前对齐"的句子不许带版本字面量**；历史陈述句
+# （"曾用名 registry 0.5.0 改名""已进注册表 v0.6.0""v0.3.0 的上界"）不在射程内——它们说的
+# 就是过去某个版本，改成"当前版本"反而失真。
+_ALIGN_WORDS = ("逐项一致", "同值", "对齐基准")
+_VER = re.compile(r"\bv?0\.\d+\.\d+\b")
+
+
+def audit_stale_version_alignment(texts):
+    """`texts` = {路径: 文件文本}；返回问题列表。纯函数，反向对照走同一段逻辑。"""
+    if not texts:
+        return ["一个模块 params.py 都没扫到 ⇒ 机检空转（模块目录布局被改坏也算违规）"]
+    mentions, problems = 0, []
+    for path, text in sorted(texts.items()):
+        for ln, line in enumerate(text.splitlines(), 1):
+            if "注册表" not in line and "registry" not in line:
+                continue
+            mentions += 1
+            ver = _VER.search(line)
+            if not ver or not any(w in line for w in _ALIGN_WORDS):
+                continue
+            problems.append(f"{path}:{ln} 拿 {ver.group(0)} 声明与注册表当前对齐 ⇒ 注释里的版本串"
+                            "与常量必然分叉。改法：删掉版本号、写「注册表当前版本」"
+                            "（历史陈述句不受此限）")
+    if mentions == 0:
+        problems.append("没有任何一行提到注册表 ⇒ 扫描口径坏了，本条等于没跑")
+    return problems
+
+
+def test_no_stale_registry_version_alignment_claim():
+    """模块注释里"与注册表逐项一致"这类断言，不许钉一个具体版本号。"""
+    texts = {f"{p.parent.name}/params.py": p.read_text(encoding="utf-8")
+             for p in sorted((ROOT / "testbed" / "modules").glob("*/params.py"))}
+    assert texts, "testbed/modules 下没有 params.py ⇒ 目录布局变了，先核对扫描口径"
+    got = audit_stale_version_alignment(texts)
+    assert not got, " | ".join(got)
+
+
+def test_reverse_control_stale_version_alignment():
+    """反向对照五种错：旧版本对齐声明 / 同版本对齐声明 / 口径空转 / 无注册表提及 / 历史句放行。"""
+    assert any("当前对齐" in p for p in audit_stale_version_alignment(
+        {"m9/params.py": "# 兜底安全域（与注册表 v0.4.0 的 range 逐项一致）\n"}))
+    assert any("必然分叉" in p for p in audit_stale_version_alignment(
+        {"m9/params.py": f"# 与注册表 v{REGISTRY_VERSION} 的 range 逐项一致\n"})), (
+        "同版本也须红：留着字面量，下一版又分叉")
+    assert audit_stale_version_alignment(
+        {"m9/params.py": "# 曾用名映射（registry 0.5.0 改名）\n# 已进注册表 v0.6.0\n"}) == []
+    assert any("机检空转" in p for p in audit_stale_version_alignment({}))
+    # 口径自检：整个文件一行都不提注册表 ⇒ 说明 glob/关键词坏了（不是"真的没有对齐声明"）
+    assert any("扫描口径坏了" in p for p in audit_stale_version_alignment(
+        {"m9/params.py": "# 与参数表无关的说明\n"}))
+
+
 def test_reverse_control_module_baseline_freshness():
     """反向对照三种错：钉在旧版本 / 扫描空转 / 注册表版本为空 ⇒ 全须红。"""
-    good = {"m1_channel": "0.6.1", "m3_station": "0.6.1", "m4_adjudicator": "0.6.1"}
-    assert audit_module_baselines(good, "0.6.1") == []
+    v = "0.9.9"   # 本组用例只验"相等/不等"，用假版本免得每次升版都要回来改这几行
+    good = {"m1_channel": v, "m3_station": v, "m4_adjudicator": v}
+    assert audit_module_baselines(good, v) == []
     assert any("落后或超前" in p and "m1_channel" in p
-               for p in audit_module_baselines({**good, "m1_channel": "0.3.0"}, "0.6.1"))
-    assert any("空转" in p for p in audit_module_baselines({}, "0.6.1"))
+               for p in audit_module_baselines({**good, "m1_channel": "0.3.0"}, v))
+    assert any("空转" in p for p in audit_module_baselines({}, v))
     assert any("没有基准" in p for p in audit_module_baselines(good, ""))
     # 真扫描也必须抓到 m1（本批抬钉前的状态）：拿源文本反证一次，防止"导入读到的是别的值"
     import testbed.modules.m1_channel.params as m1p
-    assert m1p.REGISTRY_BASELINE == REGISTRY_VERSION
+    assert m1p.REGISTRY_BASELINE == Registry.load(V0, side="source").registry_version
+    # 三处钉子**一起烂**（相互一致但都落后于注册表）也必须红——这正是"基准取测试常量"会漏的情形
+    assert any("落后或超前" in p for p in audit_module_baselines(good, "0.7.0"))
 
 
 # ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 """m1_channel 参数契约（与 docs/research/params/module_registry_v0.yaml 逐 id 对齐）。
 
-对齐基准：registry_version "0.4.0"（YAML 头部）。本文件的"安全域"仅作**二次
+对齐基准：注册表**当前版本**（本文件 `REGISTRY_BASELINE` 是唯一版本钉；㉟ 起注释里不再重复版本号）。本文件的"安全域"仅作**二次
 兜底拦截**，范围/水平的唯一真源是注册表；若本模块日后需要注册表里没有的参数，
 必须先在 YAML 登记，不得先在代码里出现（判据 3）。
 
@@ -14,12 +14,12 @@ from __future__ import annotations
 
 from typing import Any, Dict, Tuple
 
-REGISTRY_BASELINE = "0.6.1"   # ㉞ 此前钉在 "0.3.0" 且**没有任何闸**校验它（详见 tests/test_registry_impl_parity.py::test_every_module_registry_baseline_is_fresh）
+REGISTRY_BASELINE = "0.6.2"   # ㉞ 此前钉在 "0.3.0" 且**没有任何闸**校验它（详见 tests/test_registry_impl_parity.py::test_every_module_registry_baseline_is_fresh）
 #: ——即 m1 的二次兜底区间已连续跨过 0.4.0/0.5.0/0.6.0 三次升版没人复核过。本批逐参数复核：
 #: m1 的 5 个参数在 0.4.0–0.6.1 之间 id、range、default 均未变（对拍见 parity 台账 DECLARED[m1_channel]），
 #: 故只需把钉子抬到当前版本，无需改区间。
 
-# float 参数：kind + 兜底安全域（与注册表 v0.4.0 的 range 逐项一致）
+# float 参数：kind + 兜底安全域（与注册表当前版本的 range 逐项一致）
 # 注: ctrl_latency_ms 在注册表里是 type: int（装配层强制整数）；本模块兜底只查
 #     有限性与范围, 故鸭子类型 eff 传 40 或 40.0 都收——整数性由注册表把, 不在这里重复。
 FLOAT_PARAMS: Dict[str, Dict[str, Any]] = {

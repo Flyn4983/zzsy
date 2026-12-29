@@ -328,7 +328,7 @@ def test_manifest_required_fields(reg):
               "reps_per_cell", "batch_class", "rep_variance_source",
               "run_overrides", "plan_ref"):
         assert k in man, k
-    assert man["registry_version"] == "0.6.1"   # 版本升档时这里红是**设计行为**（另见 parity 钉子）
+    assert man["registry_version"] == "0.6.2"   # 版本升档时这里红是**设计行为**（另见 parity 钉子）
     assert man["spec_version"] == "1.1.0"            # SPEC v1.1 接口版本（§7.17）
     assert man["plan_ref"] == _ref()                 # R-MAN-02 溯源字段原样入档
     assert "presentation" in man and "presentation_hash" in man
