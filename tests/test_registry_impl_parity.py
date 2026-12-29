@@ -39,15 +39,27 @@ DECLARED = {
     "m4_adjudicator": ("testbed.modules.m4_adjudicator", "M4_PARAM_IDS"),
 }
 
-# 尚无实现（或在跑）⇒ 本文件不判，但**必须**逐个写明理由（无说明的豁免台账=腐烂）
+# 本文件不按"一段 ↔ 一个模块逐 id 相等"判的段 ⇒ 挂这里，但**必须**逐个写明理由（无说明的
+# 豁免台账=腐烂；理由本身也不许是假话——㉝ 就抓到两条，见下）。
+# 注意 `sys.clock`/`sys.seed` 同时出现在 PENDING 与 PARTIAL：前者只服务于
+# `test_ledger_covers_every_segment` 的段覆盖，后者才是逐 id 细账。这种"两处登记"容易让人
+# 以为 PENDING 那句话就是结论 ⇒ 理由里必须把"细账在哪"写清楚。
 PENDING = {
     "m2_blue": "未开工（S1 之后）",
     "m5_trace": "未开工",
     "m6_harness": "未开工",
-    "sys.clock": "部署/标定项，随 m6 落地",
-    "sys.seed": "由 x/seed 消费，待与 x 段一并建对拍",
-    "sys.meas": "测量标定项；由 m4 的规则文件 requires_measured_by 引用（R-M4-12/13），"
-                "但本段没有自己的实现模块 ⇒ 待 v0.5.0 挂 requires_measured_by 后改写理由",
+    "sys.clock": "逐 id 细账在 PARTIAL['sys.clock']（S1 已读 dt_s/tick_rate_hz；其余 5 项"
+                 "㉗ 实测零消费者，待 m6/m5）。本行只用于段覆盖，不表示整段无人读",
+    # ㉝ 更正：原写"由 x/seed 消费"——**全仓没有 testbed/x/seed**（x 段只有 registry/assembly/
+    # manifest/errors）。真实消费者是 testbed.s1（S1_PARAM_IDS 里的 master_seed/stream_map）。
+    "sys.seed": "逐 id 细账在 PARTIAL['sys.seed']（消费者 testbed.s1 的 S1_PARAM_IDS；"
+                "replay_mode ㉗ 实测零消费者）。本行只用于段覆盖，不表示整段无人读",
+    # ㉝ 更正：原写"待 v0.5.0 挂 requires_measured_by 后改写理由"——v0.5.0（2026-12-29）早挂上了，
+    # 这句是过期假话。把两条方向真摊开量的结果：9 项里 8 项被规则引用、1 项没有 ⇒ 见
+    # MEAS_UNREFERENCED_OK 与 test_measurement_items_are_wired_both_ways。
+    "sys.meas": "测量标定项（9 项），本段无实现模块 ⇒ 不走 PARAM_IDS 对拍。真接线是 m4 规则文件"
+                "的 requires_measured_by（R-M4-12 必填、R-M4-13 缺件停用）+ S0 的全限定 id 校验"
+                "（R-DOE-06）⇒ 由本文件 test_measurement_items_are_wired_both_ways 双向对拍",
 }
 
 # ---------------------------------------------------------------------------
@@ -122,7 +134,11 @@ def _registry_segment_ids(seg_id: str):
 
 
 def test_registry_version_pinned():
-    """对拍基准版本要钉住：升 0.5.0（挂 requires_measured_by 那批）时必须回来复核本文件。"""
+    """对拍基准版本要钉住：注册表每升一版都必须回来复核本文件（DECLARED/PENDING/PARTIAL 三张台账）。
+
+    ㉝ 顺手把这句本身过期的大白话改了：原文写"升 0.5.0（挂 requires_measured_by 那批）时"——
+    0.5.0 早已发生、现在钉的是 0.6.0，留着就是下一句"看起来永远没错但已经错"的注释。
+    """
     reg = Registry.load(V0, side="source")
     assert reg.registry_version == REGISTRY_VERSION, (
         f"注册表已升到 {reg.registry_version}，本对拍仍按 {REGISTRY_VERSION} 写；"
@@ -220,6 +236,82 @@ def test_reverse_control_rejects_stale_uncovered(seg_id, monkeypatch):
             test_partial_ledger_partitions_segment(seg_id)
     finally:
         PARTIAL[seg_id]["uncovered"].pop("zz_removed_knob")
+
+
+# ---------------------------------------------------------------------------
+# sys.meas 段的双向接线（㉝）：这一段没有实现模块，DECLARED/PARTIAL 两种模型都套不上，
+# 于是它此前只靠 PENDING 里的一句话——而那句话是假的。真把两条方向量出来就有一件测量件
+# 谁也不引用。§22.3 说测量件是判据的前提、不是加分项 ⇒ "登记了、做了也不接进任何结论"的
+# 测量件，等于一条永远不生效的闸；反过来，规则里写错的测量件 id（R-M4-12 只校"非空列表"，
+# 不校名字）会在运行期被 R-M4-13 判成"缺件停用"，看上去像"这场没做测量"而不是"名字写错了"。
+# ---------------------------------------------------------------------------
+MEAS_RULES_SPEC = "rules/v0.yaml"
+
+#: 注册表里有、v0 规则集没有任何判据以之为前提的测量件（逐个写理由；条目本身也要防腐）
+MEAS_UNREFERENCED_OK = {
+    "gaze_calibration_max_deg":
+        "㉝ 实测：v0 规则集全部 requires_measured_by 都没引用它。它自己的注册表 note 把这个闸挂在"
+        "事件 `GazeCalibrationFail` 上，而该名字**既不在 ARCH §18.6 事件真源表、也没有任何发射点**"
+        "（即 note 引用了一个不存在的真源）；ARCH 外购清单一节记'眼动设备缺位 ⇒ 题卡里注视时间占比"
+        "已删，不得用问卷替代'⇒ 本期它确实既无判据也无设备，只是一条登记着的采集上限。注视类指标"
+        "若回来，必须**同一次**补齐三件：设备、§18.6 事件行、以它为前置的判据；缺任何一件本条不放行。",
+}
+
+
+def _referenced_meas_ids() -> set:
+    """m4 规则文件里被真引用的测量件 id（走 m4 自己的装载器 ⇒ 与运行期同一份解析）。"""
+    from testbed.modules.m4_adjudicator.rules import load_rule_table, resolve_rule_table_path
+    table = load_rule_table(resolve_rule_table_path(MEAS_RULES_SPEC, ROOT))
+    return {m for r in table.rules for m in r.requires_measured_by}
+
+
+def test_measurement_items_are_wired_both_ways():
+    """注册表 sys.meas 每项都得有判据要它（或被点名豁免）；规则引用的 id 也得真在注册表里。"""
+    registry = _registry_segment_ids("sys.meas")
+    referenced = _referenced_meas_ids()
+    assert referenced, (
+        f"{MEAS_RULES_SPEC} 里一个测量件都没解析出来 ⇒ 本对拍空转（装载器或字段名被改坏也算违规）")
+    ok_full = {f"sys.meas.{k}" for k in MEAS_UNREFERENCED_OK}
+    stale = sorted(ok_full - registry)
+    assert not stale, f"豁免台账里的条目已不在注册表: {stale} ⇒ 台账腐烂，删条目或补回注册表"
+    dead = sorted(registry - referenced - ok_full)
+    assert not dead, (
+        f"测量件 {dead} 在注册表里挂着，但 v0 规则集没有任何判据以它为前置 ⇒ 它永远不会接进结论"
+        f"（§22.3：测量件是前提不是加分项）。要么挂到该管的判据上，要么进 MEAS_UNREFERENCED_OK 写明理由")
+    typo = sorted(referenced - registry)
+    assert not typo, (
+        f"规则文件引用了注册表里没有的测量件 id: {typo} ⇒ R-M4-12 只校'非空列表'不校名字，"
+        "写错的 id 运行期会被 R-M4-13 判成缺件停用，表现成'这场没测'而不是'名字写错'")
+
+
+def test_reverse_control_measurement_wiring(monkeypatch):
+    """反向对照四种错：新增测量件没人引用 / id 写错 / 解析空转 / 豁免台账塞僵尸 ⇒ 全须红。"""
+    real = _registry_segment_ids("sys.meas")
+    ref = _referenced_meas_ids()
+    assert real - ref == {f"sys.meas.{k}" for k in MEAS_UNREFERENCED_OK}, "前提不平，注入失去意义"
+
+    monkeypatch.setattr(_SELF, "_registry_segment_ids",
+                        lambda _s: real | {"sys.meas.zz_new_meas"})
+    with pytest.raises(AssertionError, match="没有任何判据"):
+        test_measurement_items_are_wired_both_ways()
+    monkeypatch.undo()
+
+    monkeypatch.setattr(_SELF, "_referenced_meas_ids", lambda: ref | {"sys.meas.blindingg"})
+    with pytest.raises(AssertionError, match="注册表里没有"):
+        test_measurement_items_are_wired_both_ways()
+    monkeypatch.undo()
+
+    monkeypatch.setattr(_SELF, "_referenced_meas_ids", lambda: set())
+    with pytest.raises(AssertionError, match="空转"):
+        test_measurement_items_are_wired_both_ways()
+    monkeypatch.undo()
+
+    MEAS_UNREFERENCED_OK["zz_gone"] = "故意塞的僵尸条目"
+    try:
+        with pytest.raises(AssertionError, match="台账腐烂"):
+            test_measurement_items_are_wired_both_ways()
+    finally:
+        MEAS_UNREFERENCED_OK.pop("zz_gone")
 
 
 @pytest.mark.parametrize("seg_id", sorted(DECLARED))
