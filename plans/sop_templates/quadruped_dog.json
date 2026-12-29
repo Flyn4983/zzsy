@@ -1,0 +1,178 @@
+{
+  "platform_type": "Quadruped",
+  "platform_type_name": "四足无人狗",
+  "version": "1.0.0",
+  "description": "四足无人狗标准使用过程 SOP 模板，涵盖预检→解锁→启动→任务→交战→返航→回收→维护全流程。",
+  "fidelity_default": "L2",
+  "default_gait": "Stand",
+  "steps": [
+    {
+      "step": "PreCheck",
+      "step_name": "预检",
+      "precondition_desc": "关节完好、足端传感器正常、电池电量>=20%、链路正常、稳态自检通过",
+      "max_duration_sec": 120.0,
+      "target_platform_state": "Standby",
+      "required_elements": [
+        "关节活动度检查",
+        "足端传感器自检",
+        "电池电量检查 (>=20%)",
+        "遥控器/数据链路连通性检查",
+        "平衡/稳态自检 (IMU)",
+        "步态切换自检 (站立/行走/趴下)"
+      ]
+    },
+    {
+      "step": "Unlock",
+      "step_name": "解锁",
+      "precondition_desc": "预检全部通过，武器安全开关关闭，电池锁解除",
+      "max_duration_sec": 30.0,
+      "target_platform_state": "Unlocked",
+      "required_elements": [
+        "武器安全开关 -> OFF",
+        "电池锁解除",
+        "电机解锁指令发送",
+        "地面站确认解锁状态"
+      ]
+    },
+    {
+      "step": "Start",
+      "step_name": "启动",
+      "precondition_desc": "已解锁，站立姿态稳定，四足电机怠速，IMU 零点校准",
+      "max_duration_sec": 60.0,
+      "target_platform_state": "Started",
+      "required_elements": [
+        "四足电机怠速启动",
+        "站立姿态稳定性确认",
+        "IMU 零点校准",
+        "足端接触力基线建立"
+      ]
+    },
+    {
+      "step": "MissionPlan",
+      "step_name": "任务规划",
+      "precondition_desc": "已启动，航点/路径下发，任务区域确认，返回点(Home)设定，越障评估",
+      "max_duration_sec": 180.0,
+      "target_platform_state": "Started",
+      "required_elements": [
+        "航点/路径文件上传",
+        "任务区域几何确认",
+        "返航点(Home)坐标设定",
+        "越障能力评估 (台阶/坡度/缝隙)",
+        "紧急返航电量阈值设定 (>=15%)",
+        "失联自动趴下/返航设定"
+      ]
+    },
+    {
+      "step": "TaxiTakeoff",
+      "step_name": "站立/出发",
+      "precondition_desc": "任务规划确认，出发场地清障，四足站立平稳",
+      "max_duration_sec": 60.0,
+      "target_platform_state": "Missioning",
+      "required_elements": [
+        "出发场地清障确认",
+        "四足站立稳定",
+        "步态切换到行走模式",
+        "无异常振动"
+      ]
+    },
+    {
+      "step": "Transit",
+      "step_name": "前往任务区",
+      "precondition_desc": "已出发，沿预设路径前往任务区，保持步态与平衡",
+      "max_duration_sec": 600.0,
+      "target_platform_state": "Missioning",
+      "required_elements": [
+        "沿预设路径行进",
+        "保持步态稳定 (稳定裕度>=0.6)",
+        "链路质量 >= 0.7",
+        "电量监控，剩余电量 >= 30%",
+        "障碍物规避与越障"
+      ]
+    },
+    {
+      "step": "Engage",
+      "step_name": "交战/侦察/载荷投放",
+      "precondition_desc": "到达任务区，目标锁定，武器安全开关按规则开启/关闭，平衡稳定",
+      "max_duration_sec": 300.0,
+      "target_platform_state": "Engaging",
+      "required_elements": [
+        "到达任务区中心点",
+        "目标搜索与锁定",
+        "载荷(相机/武器/投放装置)就绪",
+        "交战规则(ROE)确认",
+        "武器安全开关状态设定",
+        "平衡稳定性确认 (稳定裕度>=0.5)",
+        "投放/打击动作执行",
+        "战损评估(BDA)"
+      ]
+    },
+    {
+      "step": "Loiter",
+      "step_name": "待命/盘旋",
+      "precondition_desc": "交战/侦察完成，原地站立待命，等待进一步指令",
+      "max_duration_sec": 600.0,
+      "target_platform_state": "Missioning",
+      "required_elements": [
+        "进入站立待命模式",
+        "保持位置和平衡",
+        "链路保持连通",
+        "电量监控，准备返航"
+      ]
+    },
+    {
+      "step": "Return",
+      "step_name": "返航",
+      "precondition_desc": "任务完成或电量低于阈值，开始返航至 Home 点",
+      "max_duration_sec": 600.0,
+      "target_platform_state": "Returning",
+      "required_elements": [
+        "返航指令触发(手动/自动)",
+        "路径规划至 Home 点",
+        "保持行进速度和平衡",
+        "链路保持连通"
+      ]
+    },
+    {
+      "step": "LandingStop",
+      "step_name": "趴下/停止",
+      "precondition_desc": "到达 Home 点，四足趴下，电机停止",
+      "max_duration_sec": 60.0,
+      "target_platform_state": "Recovered",
+      "required_elements": [
+        "到达 Home 点",
+        "四足趴下姿态",
+        "电机停止",
+        "解锁状态复位"
+      ]
+    },
+    {
+      "step": "Recover",
+      "step_name": "回收",
+      "precondition_desc": "已趴下，无人狗回收至装载/维护区",
+      "max_duration_sec": 300.0,
+      "target_platform_state": "Recovered",
+      "required_elements": [
+        "无人狗回收至指定区域",
+        "电池拆卸/充电",
+        "载荷卸载与检查",
+        "步态日志导出"
+      ]
+    },
+    {
+      "step": "PostCheck",
+      "step_name": "事后检查/维护",
+      "precondition_desc": "回收完成，关节/足端/电池检查，记录故障与维护需求",
+      "max_duration_sec": 600.0,
+      "target_platform_state": "Maintenance",
+      "required_elements": [
+        "关节活动度/磨损检查",
+        "足端传感器检查",
+        "机身高度/平衡检查",
+        "电池循环次数记录",
+        "故障日志记录",
+        "维护需求登记",
+        "下一任务准备就绪评估"
+      ]
+    }
+  ]
+}
