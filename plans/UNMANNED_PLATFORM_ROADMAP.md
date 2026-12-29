@@ -98,6 +98,23 @@
 3. **SOP 驱动**：使用过程（操作步骤）与物理仿真解耦，SOP 状态机可独立运行，便于在无图形服务器上跑 CI。
 4. **复用优先**：`third_party/uavsim_ref` 已做深度复用审计（`DEEP_REUSE_AUDIT.md`），气动/通信/场景模块优先复用。
 
+## 已完成 (Phase 5: 软件系统平台化——三段式架构)
+- [x] 段一：信息前处理器（testbed/s0/scenario_compiler.py）
+  * YAML 想定包 → JSON 想定包编译，带 SHA-256 哈希，不可篡改
+  * fail-fast 不静默 clamp，所有字段与参数注册表对齐
+  * 场景/装备/编成/力量/资产/初始条件/边界条件/目标/仿真控制/界面配置/试验评估 10 大章节
+  * 测试：tests/test_s0_scenario_compiler.py（13 条 pytest 全通过）
+- [x] 数据格式：plans/scenarios/（2 个文件）
+  * scenario.schema.yaml：场景配置 schema（10 大章节，字段来源标注 (自)/(锚)/(待核)）
+  * example_scenario.yaml：城市边缘察打出击示例场景（3 平台 / 2 编成 / 2 目标）
+- [x] 段三：UE5 可视化框架（Source/FPVWar/Visualization/，6 个 C++ 文件）
+  * FpvCameraManager.h/.cpp：摄像头管理器，SceneCaptureComponent2D 回传，链路质量衰减
+  * FpvSplitScreenWidgetBase.h/.cpp：分屏 Widget 基类，槽位绑定，布局切换
+  * FpvGodViewHUD.h/.cpp：上帝视角 HUD，平台标记、判断文本、缺陷登记
+  * FpvScenarioConfigWidgetBase.h/.cpp：参数配置 Widget 基类，GUI 下拉/输入框双向读写，配置文件读写
+- [x] 全量回归：791 条测试全部通过（无回归）
+- [x] 代码提交并推送至 GitHub 远程 main
+
 ## 5. 验证准出标准
 
 - [x] GitHub 远程仓库 `main` 分支包含全部历史与 LFS 对象，可完整 clone
@@ -105,11 +122,15 @@
 - [x] 无人车/无人狗 PAL 实现通过编译，且可在同一场景中与无人机并行仿真
 - [x] 多平台同场景仿真时，帧率与内存不超过基线阈值（计算量可控）
 - [x] 试验真值可标定回 SPEC §7/§9 钉子与 pytest 阈值（`test_m7_ote_*.py` 54 条全绿）
-- [x] 全量回归测试 765 条全部通过（无回归）
+- [x] 段一前处理器 YAML→JSON 编译，哈希稳定，fail-fast 校验（`test_s0_scenario_compiler.py` 13 条全绿）
+- [x] 全量回归测试 791 条全部通过（无回归）
 
 ## 6. 下一步立即动作
 
-1. 所有 Phase 0-4 已完成并推送至 GitHub。
-2. 如需继续，可进入后续优化：SPEC §7/§9 钉子的 m6 编排器集成、m4_adjudicator 裁决标定、真实作战试验数据接入。
+1. UE5 编辑器中创建 UMG 蓝图：继承 UFpvSplitScreenWidgetBase 和 UFpvScenarioConfigWidgetBase，搭建分屏布局与参数输入界面。
+2. 将 AFpvGodViewHUD 绑定到游戏模式，实现大屏上帝视角。
+3. 将 UFpvCameraManager 注册到各平台 BeginPlay，建立摄像头喂流与分屏槽位的绑定。
+4. 将段一想定包 JSON 接入 S1 求解器，实现前处理包 → 求解器初始化的端到端流程。
+5. 如需继续，可进入参数 GUI 蓝图搭建、UE5 编译验证、真实作战试验数据接入。
 
 文件位置：`/home/shy/桌面/llm_project/zzsy/plans/UNMANNED_PLATFORM_ROADMAP.md`

@@ -1,0 +1,213 @@
+# FPV War — 想定包场景配置 schema（段一：信息前处理）
+# 所有字段可通过 GUI（下拉菜单/输入框）或配置文件双向读写。
+# 字段来源：(自)=本项目定义，(锚)=参考商业软件/开源项目，(待核)=需进一步确认
+# 与 testbed/x/registry.py 参数注册表保持一致。
+
+schema_version: "1.0.0"
+
+# ---------------------------------------------------------------
+# 1. 场景信息（Scene）
+# ---------------------------------------------------------------
+scene:
+  id: "scene_city_battle_01"                 # (自) 场景唯一标识
+  name: "城市居民地边缘作战"                  # (自) 场景中文名
+  map: "/Game/Maps/CityBattle"                # (自) UE5 关卡资产路径
+  terrain: "urban"                            # (自) 城市/山地/海岛/沙漠
+  size_m: [2000, 2000]                        # (自) 场地边长 (米)
+  
+  # 环境条件（影响感知、通信、电池性能）
+  environment:
+    weather: "clear"                          # (自) clear/overcast/light_rain/heavy_rain/fog/snow/sandstorm
+    time_of_day: "noon"                       # (自) dawn/morning/noon/afternoon/dusk/night
+    visibility_m: 5000.0                      # (自) 能见度 (米)
+    em_interference_level: 0.1                # (自) 电磁干扰等级 0..1
+    wind_speed_mps: 2.0                       # (自) 风速 (m/s)
+    wind_direction_deg: 180.0                 # (自) 风向 (度)
+    temperature_c: 25.0                       # (自) 温度 (摄氏度)
+    humidity: 0.5                             # (自) 相对湿度 0..1
+
+# ---------------------------------------------------------------
+# 2. 装备信息（Platform Roster）
+# ---------------------------------------------------------------
+platforms:
+  - id: "drone_001"                           # (自) 装备唯一标识
+    type: "multi_rotor"                       # (自) multi_rotor/fixed_wing/wheeled_ugv/tracked_ugv/quadruped/surface_vessel/submersible
+    fidelity: "L3"                            # (自) L0/L1/L2/L3 分级保真
+    primary: true                             # (自) 是否主控平台
+    
+    # 初始状态
+    initial_state:
+      location_m: [0.0, 0.0, 0.0]             # (自) 初始位置 (X, Y, Z) 米
+      rotation_deg: [0.0, 0.0, 0.0]           # (自) 初始姿态 (Roll, Pitch, Yaw) 度
+      velocity_mps: [0.0, 0.0, 0.0]           # (自) 初始速度 (m/s)
+      battery_pct: 100.0                      # (自) 初始电量百分比
+      fuel_pct: 100.0                         # (自) 初始燃油百分比（油动平台使用）
+    
+    # 载荷与武器
+    loadout:
+      ammo_count: 6                           # (自) 弹药数量
+      max_ammo: 6                             # (自) 最大弹药
+      weapon_safety_on: true                  # (自) 武器安全开关（SOP 解锁步骤须关闭）
+      weapon_reload_sec: 3.0                  # (自) 装填时间 (秒)
+    
+    # 感知与通信
+    sensor:
+      radar_quality: 0.8                      # (自) 雷达质量 0..1
+      eo_ir_quality: 0.7                      # (自) 光电/红外质量 0..1
+      comms_quality: 0.9                      # (自) 通信链路质量 0..1
+    
+    # 电源
+    power:
+      battery_capacity_wh: 2000.0             # (自) 电池容量 (Wh)
+      power_draw_idle_watts: 50.0             # (自) 怠速功耗 (W)
+      power_draw_move_watts: 150.0            # (自) 移动功耗 (W)
+    
+    # 底盘/步态参数（不同平台类型使用不同字段）
+    chassis:
+      steer_mode: "ackermann"                 # (自) ackermann/differential/skid_steer（轮式/履带使用）
+      max_speed_mps: 5.0                      # (自) 最大速度 (m/s)
+      wheel_base_m: 1.2                       # (自) 轴距 (m)
+      track_width_m: 1.0                      # (自) 轮距 (m)
+    
+    gait:
+      gait_mode: "stand"                      # (自) stand/walk/trot/bound/crawl/lie_down/climb（四足使用）
+      body_height_m: 0.35                     # (自) 机身高度 (m)
+      stability_margin: 1.0                   # (自) 稳定裕度 0..1
+
+# ---------------------------------------------------------------
+# 3. 编成信息（Force Organization）
+# ---------------------------------------------------------------
+forces:
+  - id: "red_force"                           # (自) 编成唯一标识
+    name: "红方（受试方）"                    # (自) 编成中文名
+    side: "red"                               # (自) red/blue
+    platforms: ["drone_001"]                  # (自) 所属装备 ID 列表
+    roe:                                      # (自) 交战规则
+      weapon_release_authority: "human"       # (自) human/auto（武器释放权限）
+      engagement_range_m: 450.0               # (自) 交战最大距离 (米)
+      no_fire_zones: []                       # (自) 禁火区域坐标列表
+    
+  - id: "blue_force"                          # (自) 编成唯一标识
+    name: "蓝方（对抗方）"                    # (自) 编成中文名
+    side: "blue"
+    platforms: []
+    roe:
+      weapon_release_authority: "auto"
+      engagement_range_m: 350.0
+      no_fire_zones: []
+
+# ---------------------------------------------------------------
+# 4. 力量信息（Force Capability）
+# ---------------------------------------------------------------
+force_capability:
+  red_force:
+    detection_range_m: 500.0                  # (自) 探测最大距离 (米)
+    kill_radius_m: 10.0                       # (自) 杀伤半径 (米)
+    comms_range_m: 5000.0                     # (自) 通信最大距离 (米)
+  blue_force:
+    detection_range_m: 350.0
+    kill_radius_m: 8.0
+    comms_range_m: 3000.0
+
+# ---------------------------------------------------------------
+# 5. 资产信息（Assets）
+# ---------------------------------------------------------------
+assets:
+  cameras:
+    - id: "cam_fpv_001"                       # (自) 摄像头唯一标识
+      platform_id: "drone_001"                # (自) 挂载装备 ID
+      fov_deg: 90.0                           # (自) 视场角 (度)
+      resolution: [1280, 720]                 # (自) 分辨率 [宽, 高]
+      fps: 30                                 # (自) 帧率
+      mount: "front"                          # (自) front/rear/bottom/gimbal（安装位置）
+  
+  sensors:
+    - id: "radar_001"
+      platform_id: "drone_001"
+      type: "radar"                           # (自) radar/eo_ir/ladar/acoustic
+      range_m: 500.0                          # (自) 探测距离 (米)
+      fov_deg: 360.0                          # (自) 探测视场角 (度)
+  
+  hud:
+    id: "hud_001"                             # (自) HUD 标识
+    style: "military_green"                   # (自) military_green/night_vision/thermal
+    font: "DSEG"                              # (自) 字体
+    language: "zh_CN"                         # (自) 界面语言
+
+# ---------------------------------------------------------------
+# 6. 初始条件与边界条件（Initial & Boundary Conditions）
+# ---------------------------------------------------------------
+conditions:
+  initial:
+    spawn_point: [0.0, 0.0, 0.0]              # (自) 出生点坐标 (米)
+    home_point: [0.0, 0.0, 0.0]               # (自) 返航点 (Home) 坐标 (米)
+    random_seed: 20261229                     # (自) 主随机种子（保证可复现）
+    stream_map:                               # (自) RNG 流域映射（与注册表 sys.seed.stream_map 对齐）
+      m1_video: 1
+      m1_ctrl: 2
+      m2_blue: 3
+      sensors: 4
+  
+  boundary:
+    no_fly_zones: []                          # (自) 禁飞区坐标列表
+    restricted_areas: []                      # (自) 限制区坐标列表
+    weather_injection:                        # (自) 天气故障注入
+      enabled: false
+      start_time_sec: 60.0
+      end_time_sec: 120.0
+      type: "fog"
+    comms_jamming:                            # (自) 通信干扰注入
+      enabled: false
+      start_time_sec: 30.0
+      end_time_sec: 90.0
+      intensity: 0.5                          # (自) 干扰强度 0..1
+
+# ---------------------------------------------------------------
+# 7. 目标信息（Mission Objectives）
+# ---------------------------------------------------------------
+objectives:
+  - id: "obj_destroy_radar"                   # (自) 目标唯一标识
+    name: "摧毁敌方雷达站"                    # (自) 目标中文名
+    type: "destroy"                           # (自) destroy/reconnoiter/deliver/escort
+    target_platform_id: "blue_radar_001"      # (自) 目标装备 ID
+    success_criteria:                         # (自) 成功判据
+      - "target_destroyed"
+    failure_criteria:                         # (自) 失败判据
+      - "drone_lost"
+      - "battery_below_15_percent"
+    priority: 1                               # (自) 优先级 1..5
+    reward_points: 1000                       # (自) 完成得分
+
+# ---------------------------------------------------------------
+# 8. 仿真控制（Simulation Control）
+# ---------------------------------------------------------------
+simulation:
+  tick_rate_hz: 120                           # (自) 物理步长频率 (Hz)
+  trace_sample_hz: 10                         # (自) trace 落盘采样率 (Hz)
+  max_duration_sec: 600.0                     # (自) 最大仿真时长 (秒)
+  headless: true                              # (自) 是否无头模式
+  save_trace: true                            # (自) 是否保存 trace
+  save_events: true                           # (自) 是否保存 events
+
+# ---------------------------------------------------------------
+# 9. 界面配置（GUI Configuration）
+# ---------------------------------------------------------------
+gui:
+  language: "zh_CN"                           # (自) 界面语言
+  theme: "military"                           # (自) military/dark/light
+  font_size: 14                               # (自) 字体大小
+  show_grid: true                             # (自) 大屏是否显示网格
+  show_judge_markers: true                    # (自) 是否显示判据标记
+  split_screen_layout: "2x2"                  # (自) 分屏布局 1x1/2x2/1x3/2x3/3x3
+
+# ---------------------------------------------------------------
+# 10. 试验评估（Test & Evaluation）
+# ---------------------------------------------------------------
+evaluation:
+  trial_id: "OT_20261229_001"                 # (自) 试验唯一标识
+  trial_name: "城市边缘察打出击试验"           # (自) 试验中文名
+  conf_level: 0.95                            # (自) 置信水平 0..1
+  min_trials: 3                               # (自) 最少试验次数
+  delta_upper_ms: 100.0                       # (自) 差异报告上界 (毫秒)
+  delta_lower_ms: 0.0                         # (自) 差异报告下界 (毫秒)
+  output_dir: "/tmp/opencode/ote_output"      # (自) 评估结果输出目录
