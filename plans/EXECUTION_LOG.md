@@ -16,8 +16,20 @@
 7. 路线规划文档：`plans/UNMANNED_PLATFORM_ROADMAP.md`。
 8. 代码提交：`b38e284 feat(platform): 多平台无人装备抽象层(PAL)与SOP使用过程复刻引擎`。
 
-## 进行中
-- Phase 2 规划中：多平台扩展——无人车、无人狗 PAL 实现，同一套 SOP 引擎复用。
+## 已完成 (Phase 2: 多平台扩展)
+- [x] 无人车(UGV) PAL 实现：Source/FPVWar/Platform/UGVPlatform.h/.cpp
+  * 底盘动力学：阿克曼/差速/滑移转向模式
+  * 感知：车载雷达/光电/链路质量；载荷：武器安全开关/弹药/装填；电源：电池/怠速/移动功耗
+  * SOP 前置条件：电量>=20%、链路>=0.6
+- [x] 四足无人狗 PAL 实现：Source/FPVWar/Platform/QuadrupedPlatform.h/.cpp
+  * 步态控制：站立/行走/小跑/纵跳/爬行/趴下/攀爬
+  * 足端力感知与平衡稳态 (Roll/Pitch/BodyHeight/StabilityMargin)
+  * 开火受平衡稳态约束 (稳定裕度>=0.4)
+  * SOP 前置条件：电量>=20%、链路>=0.6、稳态>=0.8
+- [x] 两平台均实现 IFpvPlatform 接口，复用同一套 FpvSopEngine 和 FpvPlatformManager
+- [x] SOP 模板：plans/sop_templates/ugv_wheeled.json, quadruped_dog.json (各12步)
+- [x] 测试：tests/test_sop_multiplatform.py (11条pytest全通过)
+- [x] 代码提交 762b7f3 并推送至 GitHub 远程 main
 
 ## 已完成 (Phase 0: 基线固化)
 - [x] 项目整体搬迁至 `/home/shy/桌面/llm_project/zzsy`，完整 git 历史保留。
