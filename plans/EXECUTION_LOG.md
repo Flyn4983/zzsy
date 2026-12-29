@@ -17,13 +17,28 @@
 8. 代码提交：`b38e284 feat(platform): 多平台无人装备抽象层(PAL)与SOP使用过程复刻引擎`。
 
 ## 进行中
-- LFS push 完成后执行 `git push origin main`，验证 GitHub 远程仓库完整。
+- Phase 2 规划中：多平台扩展——无人车、无人狗 PAL 实现，同一套 SOP 引擎复用。
 
-## 下一步计划 (Phase 1: 无人机基线 + SOP 使用过程复刻)
-- [ ] 编写无人机 SOP 配置模板 (JSON/YAML)，涵盖预检/解锁/启动/任务/交战/返航/回收/维护。
-- [ ] 新增 `test_sop_drone_basic.py` 覆盖无人机完整操作流程 pytest。
-- [ ] 完善无人机六维度保真指标（物理/感知/电磁/作战逻辑/环境/人机）。
-- [ ] 复用 `third_party/uavsim_ref` 中已审计的气动与通信模块，不重复造轮子。
+## 已完成 (Phase 0: 基线固化)
+- [x] 项目整体搬迁至 `/home/shy/桌面/llm_project/zzsy`，完整 git 历史保留。
+- [x] 远程关联 `origin` → `github.com/Flyn4983/zzsy`（SSH 认证通过）。
+- [x] git-lfs 安装 3.4.1（`~/.local/bin/`，无 sudo）。
+- [x] 大资源 LFS 化：`.gitattributes` + `git lfs migrate --everything`（211 个 commit 重写，blob 为 134 字节 pointer）。
+- [x] LFS push 完成（5668/5668，3.0 GB），`git push origin main` 成功，远程同步到 `6630f40`。
+- [x] 平台抽象层 (PAL) 代码：`Source/FPVWar/Platform/` 6 文件（FpvPlatformTypes.h, IFpvPlatform.h, FpvPlatformManager.h/.cpp, FpvSopEngine.h/.cpp）。
+- [x] 路线规划文档：`plans/UNMANNED_PLATFORM_ROADMAP.md`。
+- [x] 执行日志：`plans/EXECUTION_LOG.md`。
+
+## 已完成 (Phase 1: 无人机基线 + SOP 使用过程复刻)
+- [x] 无人机 SOP 配置模板：`plans/sop_templates/drone_multirotor.json`（12 步：预检/解锁/启动/任务规划/滑行起飞/前往任务区/交战侦察/盘旋待命/返航/降落停止/回收/事后检查维护）。
+- [x] 无人机 SOP 基线测试：`tests/test_sop_drone_basic.py`（9 条 pytest 全通过），覆盖模板格式、步骤顺序、必要要素、状态兼容性、完整推进、事件记录、前置条件门禁。
+- [x] 代码提交 `6630f40` 并推送至 GitHub 远程 `main`。
+
+## 后续计划 (Phase 2-4)
+- [ ] Phase 2: 多平台扩展——无人车、无人狗 PAL 实现，同一套 SOP 引擎复用。
+- [ ] Phase 3: 高保真多维度补齐（分级保真 L0-L3，计算量可控），多平台同场景仿真。
+- [ ] Phase 4: 作战试验闭环与标准化（试验数据导入→SPEC 钉子→pytest 阈值→标定回填）。
+
 
 ## 后续计划 (Phase 2-4)
 - Phase 2: 多平台扩展——无人车、无人狗 PAL 实现，同一套 SOP 引擎复用。
