@@ -28,7 +28,7 @@ if str(ROOT) not in _sys.path:
 from testbed.x.registry import Registry  # noqa: E402
 
 V0 = ROOT / "docs" / "research" / "params" / "module_registry_v0.yaml"
-REGISTRY_VERSION = "0.4.0"
+REGISTRY_VERSION = "0.5.0"
 
 # 已落地模块: 注册表段 id -> (可导入模块, 该模块导出的 id 元组属性名)
 DECLARED = {

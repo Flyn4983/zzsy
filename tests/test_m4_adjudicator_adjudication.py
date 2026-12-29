@@ -89,7 +89,7 @@ def test_uncertainty_and_diagnostic_ratios_match_hand_spec() -> None:
     u = u_meas_ms(u_tick_ms(120.0), 1.5, 8.0, 5.0)     # 注入分量 RSS（第二份规格）
     assert g["uncertainty_status"] == "PASS"
     assert g["uncertainty_ratio"] == pytest.approx(u / 50.0)   # intended=50（规则文件）
-    assert g["uncertainty_ratio"] <= rep["measurement_system"]["gauge_rr_max"]
+    assert g["uncertainty_ratio"] <= rep["measurement_system"]["u_margin_ratio_max"]
     assert g["grr_diag_status"] == "INFO"
     assert g["grr_diag_ratio"] == pytest.approx(EXP_GAUGE_RATIO)   # 8/√720≈0.298
     # method 串必须写清分子分母与数据来源（禁止一句话含糊带过）

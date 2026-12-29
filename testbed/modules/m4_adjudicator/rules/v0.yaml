@@ -21,7 +21,7 @@ rules:
     title: "接管尝试→越过划定区域的用时差（左右镜像须同向）"
     unit: ms
     intended_delta_ms: 50.0
-    delta_source: "(自) 预试两轮后收窄；当前值取自 §22.3 '链路不确定度 < 判据余量 1/3' 的余量下限"
+    delta_source: "(自) 预试两轮后收窄；本值系我方以 δ_min 目标反推的量级选择，前提'链路不确定度 < 判据余量 1/3'（§22.3）亦为 (自)，非外部推导"
     requires_measured_by:
       - sys.meas.sync_check_daily
       - sys.meas.optical_trigger
@@ -50,7 +50,7 @@ rules:
     title: "蓝方强度档两两对比（Bradley–Terry 排序可分辨性）"
     unit: winprob
     intended_delta_winprob: 0.15
-    delta_source: "(自) 相邻档胜算优势 <0.15 时操作员自陈'感觉不出差别'（预试访谈口径）"
+    delta_source: "(自) 预试后收窄，当前值无实测支撑；截至 2026-12-29 我方无任何真人试点/访谈，不存在'操作员感觉不出差别'类证据"
     requires_measured_by:
       - sys.meas.judge_isolated_host
     event: BlueCountermeasureFired
@@ -95,10 +95,10 @@ rules:
   - rule_id: R-ABS-01
     kind: paired_measure
     claim_form: absolute_numeric
-    title: "图传中断到恢复的绝对时长（演示六分法资格闸：试验床不独家产出）"
+    title: "图传中断到操作员接管尝试的绝对时长（终点为代理：表内无链路恢复事件；演示六分法资格闸：试验床不独家产出）"
     unit: ms
     intended_delta_ms: 20.0
-    delta_source: "(锚) ITU-T G.107 口称量级；缺我方设备对拍 ⇒ 只能锚间插值"
+    delta_source: "(待核) ITU-T G.107 口称量级，但给不出条款/页码/表号级出处 ⇒ 由 (锚) 降 (待核)，申报正文不得引 G.107；缺我方设备对拍 ⇒ 只能锚间插值。终点为代理：表内无'链路恢复'类事件名（§18.6 ㉖ 不发明名），stop_event 取表内真名 TakeoverAttempted（操作员接管尝试）代配'恢复'，判据粒度受 takeover_active 跳变分辨率限制"
     requires_measured_by:
       - sys.meas.optical_trigger
       - sys.meas.sync_check_daily

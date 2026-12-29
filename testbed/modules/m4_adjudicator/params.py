@@ -1,6 +1,6 @@
 """m4_adjudicator 参数契约与规则号台账（与注册表 m4_adjudicator 段逐 id 对齐）。
 
-对齐基准：``docs/research/params/module_registry_v0.yaml`` registry_version "0.4.0"。
+对齐基准：``docs/research/params/module_registry_v0.yaml`` registry_version "0.5.0"。
 本段的 5 个参数全部 ``assessment_only: true``——即本模块是它们唯一的消费者；
 被测侧（S1/S2）加载器读到其中任何一项都应报 IsolationError（那是 x/registry 的闸，
 本文件只登记口径，不重复实现加载隔离）。
@@ -8,9 +8,11 @@
 参数 id 对照（m4_adjudicator 段，5 项，全部消费，无空旋钮；``M4_PARAM_IDS`` 是台账名，
 与 ``ASSESSED_PARAM_IDS`` 同一元组——前者供 parity 测试接线，后者保留向后兼容）：
   rule_table                 → configure() 解析路径并加载规则文件（出内容 sha256）
-  gauge_rr_max               → adjudicate() 资格闸 R-M4-19：u_meas/intended_delta ≤ 上限
+  u_margin_ratio_max         → adjudicate() 资格闸 R-M4-19：u_meas/intended_delta ≤ 上限
                                （注册表 note 口径"测量不确定度/判据余量 上限，超则结论自动
-                               作废"；分子只准注入，缺注入 ⇒ NOT_ASSESED 不默认过）。
+                               作废"；分子只准注入，缺注入 ⇒ NOT_ASSESSED 不默认过）。
+                               **曾用名 gauge_rr_max**（registry ≤0.4.0 的 manifest 用旧名，
+                               解释旧档须按 PARAM_FORMER_NAMES 映射——新旧同名同物）。
                                注意：σ_within/SD(逐 run 均值) 只是**诊断** R-M4-33，
                                **不是**这条资格闸，也永不撤证（分母越小比值越大，
                                "批做得越干净越容易被伪撤证"的结构性理由见 module.py）
@@ -33,7 +35,7 @@
 规则号台账（错误串可反查；单测与自检共用）：
   R-M4-01 数值参数须为有限数（bool 拒）
   R-M4-02 缺失必填 assessment 参数（不补默认）
-  R-M4-03 越界（范围=注册表 v0.4.0 同值，fail-fast 不 clamp）
+  R-M4-03 越界（范围=注册表 v0.5.0 同值，fail-fast 不 clamp）
   R-M4-04 bool/str 类型不符
   R-M4-07 规则文件路径不可解析/不可读
   R-M4-08 规则文件 schema 违规（词表外键/缺键/类型错）
@@ -47,8 +49,9 @@
   R-M4-16 结论缺证据句柄 ⇒ 拒发
   R-M4-17 门/闸证据未注入 ⇒ 该门 NOT_ASSESSED（不许内置真值、不许默认通过）
   R-M4-18 mutation_detect_required=true 而变异标定缺失或未全检出 ⇒ 标定闸 FAIL ⇒ 比较类主张撤证
-  R-M4-19 Gauge R&R 资格闸（注册表 note 口径）：u_meas/intended_delta > gauge_rr_max ⇒
-       该判据的量化主张撤证；u_meas 缺注入 ⇒ NOT_ASSESSED + 缺陷条目（不内置底值不默认过）
+  R-M4-19 测量不确定度资格闸（注册表 note 口径；参数曾用名 gauge_rr_max）：
+       u_meas/intended_delta > u_margin_ratio_max ⇒ 该判据的量化主张撤证；
+       u_meas 缺注入 ⇒ NOT_ASSESSED + 缺陷条目（不内置底值不默认过）
   R-M4-20 κ < kappa_min ⇒ 标注派生结论作废
   R-M4-21 人因 run 掉线（SeatDisconnected/StationCrash/BlindingBroken）⇒ 该 run 作废补跑（D3/D4）
   R-M4-22 KernelAbort ⇒ 波及 batch 内全部 run 作废（内核死亡后 trace 完整性不可主张）
@@ -83,13 +86,13 @@ from .errors import M4ParamError, fmt_err
 # 两个常量分别钉：① 参数注册表 registry_version；② 对拍参照件 effect_resolver.SPEC_VERSION。
 # tests/test_m4_adjudicator.py::test_version_pins_match_source_files 读真实文件对账——
 # 上游升版 ⇒ 这里一次性红并提示改动点（半途红=只钉住一半，比一次性红更糟）。
-REGISTRY_BASELINE = "0.4.0"
+REGISTRY_BASELINE = "0.5.0"
 RESOLVER_SPEC_VERSION = "1.0.0"   # 钉死 tools/effect_resolver.py 的 SPEC_VERSION（升版须重核公式并同步）
 
-# 五个 assessment 注册参数的兜底安全域：与注册表 v0.4.0 的 range 逐项一致。
+# 五个 assessment 注册参数的兜底安全域：与注册表 v0.5.0 的 range 逐项一致。
 # 唯一真源是注册表；此处是二次兜底拦截（与 m1_channel/params.py 同一纪律）。
 FLOAT_PARAMS: Dict[str, Dict[str, Any]] = {
-    "gauge_rr_max": {"range": (0.1, 0.5)},   # 测量不确定度/判据余量 上限（R-M4-19 资格闸）
+    "u_margin_ratio_max": {"range": (0.1, 0.5)},   # 测量不确定度/判据余量 上限（R-M4-19；曾用名 gauge_rr_max）
     "kappa_min": {"range": (0.4, 0.95)},     # 双人标注一致性下限
     "ci_level": {"range": (0.90, 0.99)},     # 置信水平
 }
@@ -106,6 +109,10 @@ ASSESSED_PARAM_IDS: Tuple[str, ...] = (
 # 台账名（与 m1_channel.M1_PARAM_IDS / m3_station.M3_PARAM_IDS 同形，供 parity 测试接线；
 # ASSESSED_PARAM_IDS 保留导出 = 向后兼容，两者是同一个元组对象）
 M4_PARAM_IDS = ASSESSED_PARAM_IDS
+
+# 曾用名映射（registry 0.5.0 改名，changelog ㉘④：0.4.0 及更早 manifest 用旧名，
+# 解释旧档时新旧同名同物；产物 meta/summary 的曾用名声明一律引用本表，禁止他处再写字面量）
+PARAM_FORMER_NAMES: Dict[str, str] = {"u_margin_ratio_max": "gauge_rr_max"}
 
 # 本段 5 项全部从 eff 消费 ⇒ 无豁免条目（空旋钮规矩 R-TIME-03 的白名单为空即最强声明）
 DECLARED_NOT_CONSUMED: Tuple[str, ...] = ()
@@ -182,7 +189,7 @@ def validate_assessment_params(eff: Mapping) -> Dict[str, Any]:
             raise M4ParamError(fmt_err(pid, "R-M4-01", v, "有限数值"))
         lo, hi = spec["range"]
         if not (lo <= float(v) <= hi):
-            raise M4ParamError(fmt_err(pid, "R-M4-03", v, f"[{lo}, {hi}]（注册表 v0.4.0 同域，拒绝夹取）"))
+            raise M4ParamError(fmt_err(pid, "R-M4-03", v, f"[{lo}, {hi}]（注册表 v{REGISTRY_BASELINE} 同域，拒绝夹取）"))
         out[pid] = float(v)
     for pid in BOOL_PARAMS:
         v = fetch(pid)

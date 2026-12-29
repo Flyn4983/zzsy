@@ -24,7 +24,7 @@ V0 = REPO / "docs/research/params/module_registry_v0.yaml"
 
 @pytest.fixture(scope="module")
 def v0() -> Registry:
-    """真实注册表（v0.4.0：9 模块 66 参数）。
+    """真实注册表（v0.5.0：9 模块 66 参数；版本钉见 test_registry_impl_parity.py）。
 
     这里用 ``side="source"``（管理员视角）：v0.4.0 起本文件内含 assessment_only 项，
     ``side="public"`` 读合订本**必须**被 R-ISO-01 拒（那正是隔离闸，见
@@ -62,11 +62,11 @@ def _one_param(mutate, **kw) -> Registry:
 # 正向：v0 可加载
 # ---------------------------------------------------------------------------
 
-def test_v040_loads_9_modules_66_params(v0):
-    """v0.4.0 规模钉子（新增 m4_adjudicator、sys.meas 测量门 ⇒ 9 模块 66 参数）。"""
+def test_real_registry_loads_9_modules_66_params(v0):
+    """规模钉子：9 模块 66 参数（v0.5.0；参数**条数**钉，改条目数必须过台账）。"""
     assert v0.module_count() == 9
     assert v0.param_count() == 66
-    assert v0.registry_version == "0.4.0"
+    assert v0.registry_version == "0.5.0"   # 版本钉的另一处是 test_registry_impl_parity.py::REGISTRY_VERSION
     assert v0.registry_version in SUPPORTED_REGISTRY_VERSIONS
 
 
@@ -97,7 +97,7 @@ def test_out_of_range_default_rejected_not_clamped():
 def test_registry_check_out_of_range():
     reg = Registry.load(V0, side="source")
     with pytest.raises(ParamError) as ei:
-        reg.check("sys.clock.tick_rate_hz", 999)          # 999 > 240（v0.4.0 上界）
+        reg.check("sys.clock.tick_rate_hz", 999)          # 999 > 240（值域上界）
     assert ei.value.rule == "R-RANGE-01"
     assert "sys.clock.tick_rate_hz" in str(ei.value)
 
@@ -229,7 +229,7 @@ def test_split_disjoint_and_subset(tmp_path, v0):
     # ㉔ D3 裁决后 assessment 侧**不再为空**：6 项 adjudication 参数全部外置。
     # 原钉子 `k_asm == set()` 钉的是缺陷（判据泄漏到被测侧），已随 v0.4.0 作废。
     assert len(k_pub) + len(k_asm) == v0.param_count()
-    assert k_asm == {"m4_adjudicator.rule_table", "m4_adjudicator.gauge_rr_max",
+    assert k_asm == {"m4_adjudicator.rule_table", "m4_adjudicator.u_margin_ratio_max",
                      "m4_adjudicator.kappa_min", "m4_adjudicator.ci_level",
                      "m4_adjudicator.mutation_detect_required",
                      "m6_harness.power_target"}
@@ -285,7 +285,7 @@ def test_export_pending_counts(v0):
 # SPEC 字面档与 v0 的分歧固化（防止"默默改 SPEC"）
 # ---------------------------------------------------------------------------
 
-def test_strict_mode_accepts_registry_v040():
+def test_strict_mode_accepts_real_registry():
     """㉔ SPEC v1：v0.4.0 已逐参数补齐必填项 ⇒ 严格档必须能加载自己的数据。
 
     原钉子 `test_strict_mode_rejects_v0_deviation_d1`（"字面档必拒 v0"）随 D1 裁决作废：
@@ -293,7 +293,7 @@ def test_strict_mode_accepts_registry_v040():
     现在反过来钉：谁把必填项删了，严格档立刻拒。
     """
     reg = Registry.load(V0, side="source", validate_strict=True)
-    assert reg.registry_version == "0.4.0"
+    assert reg.registry_version == "0.5.0"
     assert any("assessment_only" in d for d in SPEC_DEVIATIONS)   # 台账不删，防复发
 
 

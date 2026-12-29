@@ -84,10 +84,10 @@ def test_adjudication_override_rejected(reg, layer):
 def test_adjudication_l4_override_rejected(reg):
     with pytest.raises(AssemblyError) as ei:
         assemble(None, None, None,
-                 [{"param": "m4_adjudicator.gauge_rr_max", "value": 0.5,
+                 [{"param": "m4_adjudicator.u_margin_ratio_max", "value": 0.5,
                    "reason": "想放宽判据"}], registry=reg)
     assert ei.value.rule == "R-L4-01"
-    assert "m4_adjudicator.gauge_rr_max" in str(ei.value)
+    assert "m4_adjudicator.u_margin_ratio_max" in str(ei.value)
 
 
 # ---------------------------------------------------------------------------
@@ -278,7 +278,7 @@ def test_manifest_required_fields(reg):
               "reps_per_cell", "batch_class", "rep_variance_source",
               "run_overrides"):
         assert k in man, k
-    assert man["registry_version"] == "0.4.0"
+    assert man["registry_version"] == "0.5.0"
     assert man["spec_version"] == "1.0.0"            # SPEC v1 接口版本
     assert "presentation" in man and "presentation_hash" in man
     assert man["module_digests"]["m1_channel"] == "m1_channel@0.1.0"

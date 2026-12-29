@@ -4,7 +4,7 @@
 与 x/registry.py::ParamError、m1_channel/params.py::fmt_err 同构）。
 
 分类：
-- :class:`M4ParamError`   —— 5 个 assessment 注册参数（gauge_rr_max 等）的契约违规；
+- :class:`M4ParamError`   —— 5 个 assessment 注册参数（u_margin_ratio_max 等）的契约违规；
 - :class:`RuleFileError`  —— 规则文件拒载（缺 ``intended_delta_*`` 即属此类，SPEC §7.11）；
 - :class:`M4EvidenceError`—— 无证据句柄的结论 / 注入证据形状违规（R-M4-16/17）；
 - :class:`M4StateError`   —— 生命周期违规（未 configure 就 step 等）。

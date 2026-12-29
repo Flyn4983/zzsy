@@ -11,13 +11,13 @@
 
 | 文件 | 行数 | 职责 |
 | --- | --- | --- |
-| `module.py` | 1056 | `Module` 契约面 + `adjudicate()` 八步流水线 + 对拍 + 表现通道闸 |
+| `module.py` | 1077 | `Module` 契约面 + `adjudicate()` 八步流水线 + 对拍 + 表现通道闸 |
 | `gates.py` | 449 | 三门 A1/A2/A3 各自独立评估（`GateResult`，无跨门合成 R-M4-25） |
 | `stats.py` | 350 | 纯 stdlib 统计件（BT/κ/Spearman/n 公式/粒度报表/bootstrap CI） |
 | `rules.py` | 296 | 规则文件装载/校验（整文件拒载面）+ 原始字节 sha256 |
 | `collect.py` | 254 | 证据索引：结构 fail-fast、配对/计数、作废触发（不判定） |
-| `params.py` | 191 | 5 注册参数安全域 + 词表 + **版本钉集中处** + R-M4-01…33/R-ST 账本 |
-| `__init__.py` | 137 | 公开面（`__all__`） |
+| `params.py` | 199 | 5 注册参数安全域 + 词表 + **版本钉集中处** + R-M4-01…33/R-ST 账本 |
+| `__init__.py` | 139 | 公开面（`__all__`） |
 | `defects.py` | 132 | 缺陷登记簿（幂等去重、`DEF-####`、jsonl） |
 | `textguard.py` | 79 | ARCH §20.3 申报口径扫描（形状模式，不复制禁用句原文） |
 | `errors.py` | 41 | 异常族 |
@@ -91,7 +91,7 @@ telemetry 兼容收的 snake_case ⇒ m4 必拒（SPEC §7.7 新写从严）
 
 ```
 $ python3 -m pytest tests/test_m4_adjudicator*.py -o addopts="" -p no:cacheprovider -q
-96 passed, 1 warning in 17.00s        # EXIT=0
+97 passed, 1 warning in 19.50s        # EXIT=0
 $ python3 tools/check_event_names.py ; echo $?   # 结论一致, rc=0
 $ python3 tools/check_claim_wording.py ; echo $? # 无谱系误挂, rc=0
 ```
@@ -218,3 +218,47 @@ parity 接线可直接 `from testbed.modules.m4_adjudicator import M4_PARAM_IDS`
 
 回退可红性验证（非空断言）：monkeypatch 把诊断写回"未评估即 WARN"的旧语义后重放场景 2，
 零-WARN 扫描立即捕获 `[R-TAKE-01, R-ORD-01, R-ANN-01]` ⇒ 收紧钉子实测能红。
+
+## 11. 接 registry v0.5.0 + 四处证据味整改（2026-12-29）
+
+### A. `gauge_rr_max → u_margin_ratio_max` 改名接线
+
+注册表事实（已回读真源，非转述）：id 已改、default 0.33 / range [0.1,0.5] /
+assessment_only 不变；新挂 `requires_measured_by: [sys.meas.sync_check_daily]`；
+`registry_version: "0.5.0"`；changelog ㉘④ 规定旧 manifest 按曾用名映射。
+
+- **曾用名唯一源表**：`params.PARAM_FORMER_NAMES = {"u_margin_ratio_max": "gauge_rr_max"}`，
+  meta 的 `model_constants.param_former_names` 与产物 summary 的
+  `u_margin_ratio_max_former_name` 都从它出——旧名在包内只剩三处合法出现
+  （docstring 曾用名句、meta 曾用名句、表现通道禁词表），其余 11 个取值/输出点
+  全部换新名；`errors.py`/账本/注释同步；`rules/v0.yaml` 与 `textguard.py` grep
+  旧名零残留。
+- `REGISTRY_BASELINE → "0.5.0"`；版本扫描钉改为**从常量派生**
+  （`f'"{P.REGISTRY_BASELINE}"'` 不得出现在 params.py 之外的任何 py），下次升版不用再来改测试。
+  `test_meta_contract_shape` 里钉死的 `"0.4.0"` 字面量同改为引 `REGISTRY_BASELINE`。
+- 新钉 `test_meta_and_summary_declare_new_name_with_former_name`：meta 与 summary
+  **必须同时**可见 `u_margin_ratio_max` 与曾用名声明；反向对照实演——monkeypatch 删
+  meta 条目 ⇒ KeyError 红 ✓；删 summary 键 ⇒ KeyError 红 ✓。
+- parity 复绿读数：`python3 -m pytest tests/test_registry_impl_parity.py -o addopts=""
+  -p no:cacheprovider -q` → `17 passed, 1 warning in 1.09s`，EXIT=0（原红的
+  `[m4_adjudicator]` 两条已过；`M4_PARAM_IDS is ASSESSED_PARAM_IDS` 恒真，内容=新名 5 项）。
+
+### B. `rules/v0.yaml` 四处证据味整改（改前 → 改后原文）
+
+1. **R-BLUE-01**（把不存在的访谈当出处）
+   改前：`"(自) 相邻档胜算优势 <0.15 时操作员自陈'感觉不出差别'（预试访谈口径）"`
+   改后：`"(自) 预试后收窄，当前值无实测支撑；截至 2026-12-29 我方无任何真人试点/访谈，不存在'操作员感觉不出差别'类证据"`
+2. **R-ABS-01 谱系降级**（标 (锚) 却给不出条款级出处）
+   改前：`"(锚) ITU-T G.107 口称量级；缺我方设备对拍 ⇒ 只能锚间插值"`
+   改后：`"(待核) ITU-T G.107 口称量级，但给不出条款/页码/表号级出处 ⇒ 由 (锚) 降 (待核)，申报正文不得引 G.107；缺我方设备对拍 ⇒ 只能锚间插值。终点为代理：……"`（全文见 3.）
+3. **R-ABS-01 代理终点**——**选了第 2 条路（显式声明代理），未换事件名**。
+   理由：§18.6 表内根本没有"链路恢复"类事件名，第 1 条路（改表内真名）没有候选名可用——
+   `VideoLinkDown` 是起点，`TakeoverAttempted` 语义是"操作员接管尝试"不是"恢复"，
+   发明 `VideoLinkUp` 撞㉖裁决。诚实做法是把代理关系写死在产物里：
+   title 改 `"图传中断到操作员接管尝试的绝对时长（终点为代理：表内无链路恢复事件；演示六分法资格闸：试验床不独家产出）"`，
+   delta_source 尾句 `"终点为代理：表内无'链路恢复'类事件名（§18.6 ㉖ 不发明名），stop_event 取表内真名 TakeoverAttempted（操作员接管尝试）代配'恢复'，判据粒度受 takeover_active 跳变分辨率限制"`。
+4. **R-TAKE-01**（"取自"伪装外部推导）
+   改前：`"(自) 预试两轮后收窄；当前值取自 §22.3 '链路不确定度 < 判据余量 1/3' 的余量下限"`
+   改后：`"(自) 预试两轮后收窄；本值系我方以 δ_min 目标反推的量级选择，前提'链路不确定度 < 判据余量 1/3'（§22.3）亦为 (自)，非外部推导"`
+
+规则文件改动后装载正常（rules.py 溯源档位校验通过；sha256 现算于原始字节，无钉死值需同步）。

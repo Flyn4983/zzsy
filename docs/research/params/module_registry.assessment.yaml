@@ -18,12 +18,14 @@ modules:
   - assessment_only: true
     default: 0.33
     enters_manifest: true
-    id: gauge_rr_max
+    id: u_margin_ratio_max
     kind: adjudication
-    note: 测量不确定度/判据余量 上限, 超则结论自动作废
+    note: '㉘ 曾用名 gauge_rr_max(0.4.0 及更早 manifest 用旧名, 解释旧档时须映射)。口径唯一: 分子 = u_meas(ms, 由 §22.2 四分量 RSS 合成或逐判据注入, 缺注入 => 该量化主张记 NOT_ASSESSED, 不默认过), 分母 = 该判据的 intended_delta(ms, 取自规则文件); 判定 = 比值 > 本值 ⇒ 撤**该条**量化主张。超阈语义: 测量不确定度吃掉判据余量, 结论自动作废。执行处 R-M4-19。实现侧另有一个 σ_within/SD(逐 run 均值) 比值, 已降级为 R-M4-33 **诊断**(不撤证): 拿批间散布当分母会造成『批间做得越干净 => 比值越大 => 越容易伪撤证』, 故不配当资格闸。㉘ 出处纪律: 本值 0.33 属我方自定 (自), **不得**挂 AIAG MSA 表 II-D 1 的 %GRR(那条分母=公差或过程变差, 不是同一统计量); AIAG/ILAC 类肯定性挂法在 L27 核实回来前一律禁写。测量件依赖: 分子里的 u_sync 分量只有在当日 N=0 时统自检出证后才存在, 缺 sync_check_daily 时本比值无定义'
     range:
     - 0.1
     - 0.5
+    requires_measured_by:
+    - sys.meas.sync_check_daily
     sensitivity: high
     source: (自)
     type: float
@@ -33,6 +35,7 @@ modules:
     enters_manifest: true
     id: kappa_min
     kind: adjudication
+    note: '㉘ 双人独立标注一致性下限, 低于本值 => 相应标注类结论作废。阈值属我方自定 (自): Landis & Koch(1977) 的分级表只是**惯例参考**(p.165 无编号表, 原作者自称 clearly arbitrary), 不是本值的依据, 申报正文不引该表。测量件依赖写在 sys.meas.double_annotation(κ 的定义前提是双人标注, 单标注下本参数无意义), 此处**不**挂 requires_measured_by: S0 R-DOE-06 无条件遍历全注册表, 挂了会逼无标注的 A/B 组虚假声明(见 SPEC §7.16)'
     range:
     - 0.4
     - 0.95
@@ -85,5 +88,5 @@ modules:
   stage: S0/S3
   version: 0.1.0
 registry_date: '2026-12-28'
-registry_version: 0.4.0
+registry_version: 0.5.0
 side: assessment

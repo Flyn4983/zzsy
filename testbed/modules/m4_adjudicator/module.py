@@ -21,7 +21,7 @@
   （作废补跑、判据停用）。这两类的行为差别是判据引擎该有的样子。
 
 三门（独立出结论、不合成得分；见 gates.py）：A1 镜像对称 / A2 序一致 / A3 战术可达区。
- 五道资格闸：粒度闸 R-GRAN-01（主闸）· 测量不确定度资格闸 R-M4-19(``gauge_rr_max``：
+ 五道资格闸：粒度闸 R-GRAN-01（主闸）· 测量不确定度资格闸 R-M4-19(``u_margin_ratio_max``，曾用名 ``gauge_rr_max``：
  u_meas/intended_delta，注册表 note 口径，u_meas 只准注入、缺注入 ⇒ NOT_ASSESSED) ·
  双人标注 κ(``kappa_min``) · 裁判灵敏度标定(``mutation_detect_required``) · 测量件齐备
  (``requires_measured_by`` ⊆ ``measurement_set``，R-M4-13)。
@@ -62,6 +62,7 @@ from .defects import (
 )
 from .errors import M4EvidenceError, M4StateError, fmt_err
 from .params import (
+    PARAM_FORMER_NAMES,
     ASSESSED_PARAM_IDS,
     DECLARED_NOT_CONSUMED,
     FORM_LABELS,
@@ -178,10 +179,16 @@ class Module:
             model_constants={
                 "six_forms": ":= TESTBED_DIRECTION.md §4 结论六分法（词表在 params.SIX_FORMS）",
                 "human_void_events": ":= ARCH §18.2 事件名 + D3/D4 口径（params.HUMAN_RUN_VOID_EVENTS）",
-                "uncertainty_gate": "u_meas/intended_delta ≤ gauge_rr_max（注册表 note 口径：测量不确定度/"
+                "uncertainty_gate": "u_meas/intended_delta ≤ u_margin_ratio_max（注册表 note 口径：测量不确定度/"
                                     "判据余量 上限，超则该量化主张自动作废）。u_meas 只准注入："
                                     "per_rule_gauge[rid].u_meas_ms 优先，否则 u_meas_components 按 "
-                                    "R-UNC-01 RSS 合成；缺注入 ⇒ NOT_ASSESSED+缺陷，不内置底值不默认过（自）",
+                                    "R-UNC-01 RSS 合成；缺注入 ⇒ NOT_ASSESSED+缺陷，不内置底值不默认过（自）。"
+                                    "曾用名 gauge_rr_max（registry ≤0.4.0 的 manifest 用旧名，"
+                                    "解释旧档须映射——新旧同名同物，见 param_former_names）",
+                "param_former_names": "参数曾用名映射（registry 0.5.0 changelog ㉘④）："
+                                    "u_margin_ratio_max ← registry ≤0.4.0 manifest 旧名 "
+                                    "gauge_rr_max，新旧同名同物；唯一源表 := "
+                                    "params.PARAM_FORMER_NAMES",
                 "grr_diagnostic": "R-M4-33：σ_within / SD(逐 run 均值)。**只诊断、永不撤证**——批做得"
                                   "越干净 SD 越小、比值越大，当资格闸会制造伪撤证。分母为自定口径"
                                   "（逐 run 均值样本 SD, n−1），**不是** AIAG MSA 表 II-D 1 的 %GRR"
@@ -631,7 +638,7 @@ class Module:
                               "可分辨性由该判据自身的抽样区间承担（BT: CI 下界 vs intended_delta）",
                 }
             # —— 资格闸 R-M4-19（注册表 note 唯一口径：测量不确定度/判据余量 上限）：
-            #       u_meas / intended_delta ≤ gauge_rr_max。分子 u_meas **只准注入**：
+            #       u_meas / intended_delta ≤ u_margin_ratio_max。分子 u_meas **只准注入**：
             #       per_rule_gauge[rid].u_meas_ms 优先，否则 u_meas_components 四分量按
             #       ARCH §22.2 / R-UNC-01 RSS 合成 u=√(u_tick²+u_sync²+u_display²+u_inject²)，
             #       u_tick=1/(√12·f_tick)。缺注入 ⇒ NOT_ASSESSED + 缺陷登记（沿用 R-M4-17
@@ -643,7 +650,7 @@ class Module:
                                "R-UNC-01 RSS 合成：√(u_tick²+u_sync²+u_display²+u_inject²)，"
                                "u_tick=1/(√12·f_tick)）；分母 intended_delta_ms 来自规则文件"
                                "（delta_source 见 rule_table 块）"),
-                    "limit": self._params["gauge_rr_max"], "u_meas_ms": u,
+                    "limit": self._params["u_margin_ratio_max"], "u_meas_ms": u,
                     "intended_delta": r.intended_delta, "ratio": None,
                     "status": G.STATUS_NOT_ASSESSED}
             if r.intended_delta is None:
@@ -658,18 +665,18 @@ class Module:
                 d = reg.add("R-M4-19", SUBJECT_CLAIM, r.rule_id, ACT_NOTE_NOT_ASSESSED,
                             "测量不确定度资格闸所需 u_meas 未注入 ⇒ 该量化主张的资格停在未评估"
                             "（登记不撤证：撤证与否只由资格闸自己的比值判定）",
-                            {"gauge_rr_max": self._params["gauge_rr_max"],
+                            {"u_margin_ratio_max": self._params["u_margin_ratio_max"],
                              "intended_delta": r.intended_delta})
                 gate["defect_id"] = d.defect_id
                 gate["blocked_by"] = "missing_u_meas"   # 供诊断块区分"未评估"的成因
             else:
                 ratio = float(u) / float(r.intended_delta)
                 gate["ratio"] = ratio
-                if ratio > self._params["gauge_rr_max"]:
+                if ratio > self._params["u_margin_ratio_max"]:
                     gate["status"] = G.STATUS_FAIL
                     d = reg.add("R-M4-19", SUBJECT_CLAIM, r.rule_id, ACT_REVOKE_CLAIM,
-                                f"u_meas/intended_delta={ratio:.4g} 超上限 gauge_rr_max="
-                                f"{self._params['gauge_rr_max']} ⇒ 测量不确定度吃掉判据余量，"
+                                f"u_meas/intended_delta={ratio:.4g} 超上限 u_margin_ratio_max="
+                                f"{self._params['u_margin_ratio_max']} ⇒ 测量不确定度吃掉判据余量，"
                                 "该量化主张自动作废",
                                 {"ratio": ratio, "u_meas_ms": u,
                                  "intended_delta": r.intended_delta})
@@ -690,7 +697,7 @@ class Module:
                     "method": ("σ_within_ms / SD(逐 run 均值, n−1)；分子 σ_within_ms 为注入值"
                                "（per_rule_gauge[rid].sigma_within_ms 优先，否则 sigma_within_ms），"
                                "分母=该判据扣除作废 run 后的逐 run 均值 Δ 的样本 SD"),
-                    "limit": self._params["gauge_rr_max"], "ratio": None,
+                    "limit": self._params["u_margin_ratio_max"], "ratio": None,
                     "revokes": False, "status": G.STATUS_NOT_ASSESSED,
                     "lineage": ("(自) 分母=逐 run 均值样本 SD(n−1)。**不是** AIAG MSA 表 II-D 1 的 "
                                 "%GRR（那条分母=公差或过程变差）；出处调研泳道结论前不做肯定性谱系挂法")}
@@ -714,7 +721,7 @@ class Module:
                         ratio = float(sw) / sd_b
                         diag["ratio"] = ratio
                         diag["denominator_sd_run_means_ms"] = sd_b
-                        diag["exceeds_limit"] = bool(ratio > self._params["gauge_rr_max"])
+                        diag["exceeds_limit"] = bool(ratio > self._params["u_margin_ratio_max"])
                         # WARN 收紧后的唯一语义（对上游裁决的收窄实现，2026-12-28）：
                         # WARN ⇔ "缺 u 注入" 且 "σ/SD 比值超上限"，即"**唯一还能算的次优
                         # 证据本身也超标**"。旧实现只要资格闸未评估就无条件 WARN，一个信号
@@ -736,7 +743,8 @@ class Module:
             per[r.rule_id] = info
         return {"per_rule": per,
                 "summary": {
-                    "gauge_rr_max": self._params["gauge_rr_max"],
+                    "u_margin_ratio_max": self._params["u_margin_ratio_max"],
+                    "u_margin_ratio_max_former_name": PARAM_FORMER_NAMES["u_margin_ratio_max"],
                     "u_meas_ms": u_default,
                     "sigma_within_ms": self._mech.get("sigma_within_ms"),
                     "per_rule": {rid: {"granularity_gate_pass":
@@ -1042,7 +1050,7 @@ def _sd(vals: Sequence[float]) -> float:
 PRESENTATION_FORBIDDEN_TOKENS: Tuple[str, ...] = (
     *ASSESSED_PARAM_IDS, *VERDICTS, *G.GATE_STATUSES,
     "sha256", "kappa", "gauge", "rule_table", "intended_delta", "delta_min",
-    "u_meas", "sigma_within", "uncertainty", "diagnostic",
+    "u_meas", "sigma_within", "uncertainty", "diagnostic", "gauge_rr_max",
     "gate", "defect", "A1", "A2", "A3", "assessment",
 )
 

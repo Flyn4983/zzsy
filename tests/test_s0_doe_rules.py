@@ -89,7 +89,7 @@ def test_r_doe_01_positive_registered_factor_passes(tmp_path, reg):
 # R-DOE-02 因子 assessment_only=true（A3 隔离：判据/真值/种子不得当因子）
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("bad", ["m4_adjudicator.gauge_rr_max",
+@pytest.mark.parametrize("bad", ["m4_adjudicator.u_margin_ratio_max",
                                  "m4_adjudicator.ci_level",
                                  "m6_harness.power_target"])
 def test_r_doe_02_assessment_factor_rejected(tmp_path, reg, bad):
@@ -276,19 +276,54 @@ def test_r_doe_05_positive_unlisted_strength_default_matches(tmp_path, reg):
 # R-DOE-06（§8.6⑦）：measurement_set / requires_measured_by 元素一律全限定
 # 参数 id；被要求项 assessment_only 须为 false。
 #
-# ⚠ 绊线说明：真注册表 v0.4.0 **没有任何参数声明** requires_measured_by[]
-#   （挂载由收口方在 registry v0.5.0 做）。下面的 test_real_registry_... 是
-#   **绊线**：v0.5.0 挂上该字段时它会红——那是"提醒复核 R-DOE-06 覆盖面与
-#   SPEC 口径"的信号，不是失败。机制本身用 tmp 合成注册表钉死（不动真 YAML）。
+# ㉘ 绊线已按预约翻成**正向钉子**（v0.4.0 时全库 0/66 挂载，当时只能钉"没挂"）。
+#   现在真注册表挂 1 条，且只允许挂 1 条：R-DOE-06 对 requires_measured_by 是
+#   **无条件遍历**（不看本批是否真的用到该参数），所以挂"仅 C 组才需要的测量件"
+#   会逼 A 组（无人在环）在 measurement_set 里声明双人标注/光学触发 ⇒ **假声明**，
+#   比不挂更坏。条件依赖走 m4 规则文件（规则集可按批次裁剪）。详见 SPEC §7.16。
 # ---------------------------------------------------------------------------
 
-def test_real_registry_declares_no_requires_measured_by(reg):
-    """绊线（保留，§8.6⑦）：一旦注册表补上 requires_measured_by 本测试即红，
-    提醒复核 R-DOE-06 的真实覆盖面（红≠失败，是把"缺口消失"这件事钉成事件）。"""
-    holders = [k for k in reg.keys() if reg.param(k).spec.get("requires_measured_by")]
-    assert holders == [], (
-        f"注册表已挂载 requires_measured_by（v0.5.0?）：请复核 R-DOE-06 对真实"
-        f"数据的判定与 §8.6⑦ 口径，然后把本绊线改为正向钉子。 holders={holders}")
+#: 真注册表允许并要求存在的参数级测量依赖（**逐条**钉；多挂/少挂/换件都红）
+EXPECTED_PARAM_DEPENDENCIES = {"m4_adjudicator.u_margin_ratio_max":
+                               ["sys.meas.sync_check_daily"]}
+
+
+def test_real_registry_param_dependencies_are_exactly_the_declared_set(reg):
+    """正向钉子（§8.6⑦/㉘）：真注册表的 requires_measured_by 必须与预期**逐项相等**。
+
+    写成"逐项相等"而不是"非空"，是为了同时咬住三种漂移：忘记挂（缺口复发）、
+    顺手多挂（把假声明写进 A 组必读路径）、被要求项换成判据真值（A3 隔离漏气）。
+    """
+    holders = {k: list(reg.param(k).spec["requires_measured_by"])
+               for k in reg.keys() if reg.param(k).spec.get("requires_measured_by")}
+    assert holders == EXPECTED_PARAM_DEPENDENCIES, (
+        f"参数级测量依赖漂移：实得 {holders}，预期 {EXPECTED_PARAM_DEPENDENCIES}。"
+        "改挂载要连带改 SPEC §7.16 的适用性理由")
+    for k, need in holders.items():
+        for m in need:
+            assert reg.has(m), f"{k} 要求了注册表外的测量件 {m}"
+            assert not reg.param(m).assessment_only, (
+                f"{k} 要求了 assessment_only 件 {m}：判据真值不能当测量件（A3）")
+
+
+def test_real_dependency_blocks_batch_missing_the_item(tmp_path, reg):
+    """反向对照（用**真**注册表）：measurement_set 抽掉 sync_check_daily ⇒ R-DOE-06 拒。
+
+    上一测只证明数据挂了字段；这一测才证明挂上的字段真的在拦东西——
+    否则"挂而没人执行"就会重演 gauge_rr_max 三种口径那次事故。
+    """
+    d = copy.deepcopy(BASE)
+    d["measurement_set"] = [m for m in d["measurement_set"]
+                            if m != "sys.meas.sync_check_daily"]
+    assert "sys.meas.sync_check_daily" not in d["measurement_set"]   # 前提：真抽掉了
+    err = expect_rule(tmp_path, d, "R-DOE-06", reg)
+    assert "sync_check_daily" in str(err) and "measurement_set" in str(err)
+
+
+def test_real_dependency_passes_when_item_declared(tmp_path, reg):
+    """正例：BASE 声明了 sync_check_daily ⇒ 同一注册表编译通过（防"一律拒"的假严）。"""
+    res = compile_doe(write_doe(tmp_path, copy.deepcopy(BASE)), registry=reg)
+    assert res.n_cells > 0 and res.n_runs > 0
 
 
 def _registry_with(tmp_path: Path, mod: str, pid: str, field: str,

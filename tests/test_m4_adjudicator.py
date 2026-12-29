@@ -25,6 +25,7 @@ from testbed.modules.m4_adjudicator import (
     M4ParamError,
     M4StateError,
     MODULE_ID,
+    REGISTRY_BASELINE,
     RuleFileError,
     SHIPPED_RULESET,
     cohens_kappa,
@@ -48,7 +49,7 @@ def test_meta_contract_shape() -> None:
     assert re.fullmatch(r"\d+\.\d+\.\d+", mt.version)
     assert set(mt.consumes) == set(ASSESSED_PARAM_IDS)
     assert len(ASSESSED_PARAM_IDS) == 5 and mt.presentation_outputs == ()
-    assert mt.registry_baseline == "0.4.0"
+    assert mt.registry_baseline == REGISTRY_BASELINE   # 引 params 常量（版本字面量唯一家）
     # 判据 3：模型常数全部带出处串
     assert all(isinstance(v, str) and ("§" in v or "R-" in v or ":=" in v)
                for v in mt.model_constants.values())
@@ -110,8 +111,31 @@ def test_version_pins_match_source_files() -> None:
         if f.name == "params.py":
             continue
         txt = f.read_text(encoding="utf-8")
-        assert '"1.0.0"' not in txt, f"{f.name}: 版本钉未集中，还留着 RESOLVER_SPEC_VERSION 字面量"
-        assert '"0.4.0"' not in txt, f"{f.name}: 版本钉未集中，还留着 REGISTRY_BASELINE 字面量"
+        assert f'"{P.RESOLVER_SPEC_VERSION}"' not in txt, f"{f.name}: 版本钉未集中，还留着 RESOLVER_SPEC_VERSION 字面量"
+        assert f'"{P.REGISTRY_BASELINE}"' not in txt, f"{f.name}: 版本钉未集中，还留着 REGISTRY_BASELINE 字面量"
+
+
+def test_meta_and_summary_declare_new_name_with_former_name() -> None:
+    """registry 0.5.0 改名接线的"成对出现"钉：meta 与 summary 必须同时有新名+曾用名声明。
+
+    结论侧字段改名不许只改一半：删掉 meta 的 param_former_names、uncertainty_gate 里的
+    曾用名句、或 summary 的 *_former_name 键，本测试任一即红（事后的人对旧 manifest
+    必须能查到"新旧同名同物"）。
+    """
+    from testbed.modules.m4_adjudicator import PARAM_FORMER_NAMES
+    assert PARAM_FORMER_NAMES == {"u_margin_ratio_max": "gauge_rr_max"}
+    mc = fresh_module(events=[]).meta().model_constants
+    fm = mc["param_former_names"]          # 删了⇒KeyError 红
+    assert "gauge_rr_max" in fm and "u_margin_ratio_max" in fm and "同名同物" in fm
+    txt = mc["uncertainty_gate"]
+    assert "u_margin_ratio_max" in txt and "曾用名" in txt and "gauge_rr_max" in txt
+    rep = adjudicated()
+    ms = rep["measurement_system"]
+    assert ms["u_margin_ratio_max"] == 0.33
+    assert ms["u_margin_ratio_max_former_name"] == "gauge_rr_max"               # 删了⇒KeyError 红
+    # 旧名不得作为活参数键出现在任何产物（只许以"曾用名"身份出现）
+    assert "gauge_rr_max" not in ms and "gauge_rr_max" not in fresh_module(events=[]).used_param_ids()
+
 
 
 # ------------------------------------------------------- 参数 fail-fast（5 个）
@@ -119,7 +143,7 @@ def test_version_pins_match_source_files() -> None:
     ("ci_level", 1.0, "R-M4-03"),               # 上界 0.99，拒绝夹取
     ("ci_level", "0.95", "R-M4-01"),            # 字符串数值也不收
     ("ci_level", float("nan"), "R-M4-01"),
-    ("gauge_rr_max", 0.0, "R-M4-03"),
+    ("u_margin_ratio_max", 0.0, "R-M4-03"),
     ("kappa_min", -0.1, "R-M4-03"),
     ("mutation_detect_required", 1, "R-M4-04"),  # int 1 不算 bool
     ("rule_table", "   ", "R-M4-04"),

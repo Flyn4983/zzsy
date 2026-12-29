@@ -42,14 +42,14 @@ BASE_MS = 480.0            # 左右共同基线（A1 差 0）
 
 # 期望值（构造的第二份规格）
 EXP_SD_RUN_MEANS = math.sqrt(720.0)             # SD(逐 run 均值), n-1
-EXP_GAUGE_RATIO = 8.0 / EXP_SD_RUN_MEANS        # ≈ 0.29814 ≤ gauge_rr_max
+EXP_GAUGE_RATIO = 8.0 / EXP_SD_RUN_MEANS        # ≈ 0.29814 ≤ u_margin_ratio_max
 
 
 def eff_happy(**over: Any) -> Dict[str, Any]:
     """完整生效配置（5 个注册参数 + 全部注入通道）；``over`` 同名覆盖。"""
     eff: Dict[str, Any] = {
         "rule_table": SHIPPED_RULESET,
-        "gauge_rr_max": 0.33, "kappa_min": 0.75, "ci_level": 0.95,
+        "u_margin_ratio_max": 0.33, "kappa_min": 0.75, "ci_level": 0.95,
         "mutation_detect_required": True,
         "measurement_set": list(MEAS_ALL),
         "u_meas_components": {"f_tick_hz": 120, "u_sync_ms": 1.5,

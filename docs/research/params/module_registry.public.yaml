@@ -154,7 +154,7 @@ modules:
   stage: X
   version: 0.1.0
 - id: sys.meas
-  note: '㉔ §22.3 测量门: 这些项**不是可省的加分项**, 是相应判据的前提。降配必须连带删判据(R-MEAS-01), 缺件而判据仍在 => 拒绝启动'
+  note: '㉔ §22.3 测量门: 这些项**不是可省的加分项**, 是相应判据的前提。降配必须连带删判据(R-MEAS-01), 缺件而判据仍在 => 拒绝启动。㉘ 两条通道分工: **逐批评据**的测量件依赖走 m4 规则文件 requires_measured_by(R-M4-12/13, 规则集可按批次裁剪), **参数级**依赖走本注册表 requires_measured_by 且只允许挂全批次通用件(S0 无条件校验, 详见 SPEC §7.16)'
   params:
   - assessment_only: false
     default: 120
@@ -835,5 +835,5 @@ modules:
   stage: S0/S3
   version: 0.1.0
 registry_date: '2026-12-28'
-registry_version: 0.4.0
+registry_version: 0.5.0
 side: public
