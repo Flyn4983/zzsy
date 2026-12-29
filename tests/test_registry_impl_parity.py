@@ -28,7 +28,7 @@ if str(ROOT) not in _sys.path:
 from testbed.x.registry import Registry  # noqa: E402
 
 V0 = ROOT / "docs" / "research" / "params" / "module_registry_v0.yaml"
-REGISTRY_VERSION = "0.6.0"
+REGISTRY_VERSION = "0.6.1"
 
 # 已落地模块: 注册表段 id -> (可导入模块, 该模块导出的 id 元组属性名)
 DECLARED = {
@@ -236,6 +236,68 @@ def test_reverse_control_rejects_stale_uncovered(seg_id, monkeypatch):
             test_partial_ledger_partitions_segment(seg_id)
     finally:
         PARTIAL[seg_id]["uncovered"].pop("zz_removed_knob")
+
+
+# ---------------------------------------------------------------------------
+# 各模块的"对齐基准"版本钉：同一个量三处，此前只有一处有闸（㉞）
+#
+# `REGISTRY_BASELINE` 在 m1/m3/m4 各存一份，会被 `meta().registry_baseline` 打进**出证**。
+# ㉞ 之前只有 m4 有"必须等于注册表当前版本"的机检（`test_m4_adjudicator.py
+# ::test_version_pins_match_source_files`），m3 与 m1 两份是**裸常量**：
+#   - m3 钉 0.6.0 —— 恰好与当时版本相同，所以没人发现它没有闸；
+#   - m1 钉 **0.3.0** —— 已连续跨过 0.4.0/0.5.0/0.6.0 三次升版无人复核。
+# 这类漂移的后果不是编译不过，而是出证里"我是对着哪一版参数表做的"这句话是错的（或至少
+# 没人保证）。m4 那条闸的语义是**绊线**（"回来复核 range 兜底"），不是"声称一致" ⇒ 三条
+# 都该跟着版本走；本闸把它推广到"凡是定义了 REGISTRY_BASELINE 的模块"，靠**扫描发现**而
+# 不是靠一张手写的站点台账（台账会腐烂，扫描不会）。
+# ---------------------------------------------------------------------------
+def _baseline_sites():
+    """扫描 testbed/modules/*/params.py，找出所有定义了 REGISTRY_BASELINE 的模块。"""
+    out = {}
+    for params in sorted((ROOT / "testbed" / "modules").glob("*/params.py")):
+        module_id = params.parent.name
+        if "REGISTRY_BASELINE" not in params.read_text(encoding="utf-8"):
+            continue
+        mod = importlib.import_module(f"testbed.modules.{module_id}.params")
+        out[module_id] = str(getattr(mod, "REGISTRY_BASELINE"))
+    return out
+
+
+def audit_module_baselines(sites, registry_version):
+    """每个定义了版本钉的模块，钉值必须等于注册表当前版本。纯函数，反向对照走同一段。"""
+    if not sites:
+        return ["一个 REGISTRY_BASELINE 都没扫到 ⇒ 机检空转（模块目录布局或常量名被改坏也算违规）"]
+    if not registry_version:
+        return ["注册表版本为空 ⇒ 本对拍没有基准"]
+    stale = {m: v for m, v in sites.items() if v != registry_version}
+    if not stale:
+        return []
+    detail = ", ".join(f"{m}={v}" for m, v in sorted(stale.items()))
+    return [f"模块版本钉落后或超前（当前注册表 {registry_version}）: {detail} ⇒ 逐个改各自 params.py "
+            "的 REGISTRY_BASELINE 并复核该模块的 range 兜底是否要跟着改（m4 那条闸就是这个语义）。"
+            "注意这不是纯仪式：m1 曾钉 0.3.0 而注册表已到 0.6.0，出证里的 registry_baseline 就是错的"]
+
+
+def test_every_module_registry_baseline_is_fresh():
+    """出证里的 `registry_baseline` 必须真等于注册表当前版本（逐模块，扫描发现）。"""
+    sites = _baseline_sites()
+    got = audit_module_baselines(sites, REGISTRY_VERSION)
+    assert not got, " | ".join(got)
+    # 覆盖面自检：三家常量都在（少了就说明 glob 或导入口径坏了，而那种坏法只会让本条更容易过）
+    assert {"m1_channel", "m3_station", "m4_adjudicator"} <= set(sites), sorted(sites)
+
+
+def test_reverse_control_module_baseline_freshness():
+    """反向对照三种错：钉在旧版本 / 扫描空转 / 注册表版本为空 ⇒ 全须红。"""
+    good = {"m1_channel": "0.6.1", "m3_station": "0.6.1", "m4_adjudicator": "0.6.1"}
+    assert audit_module_baselines(good, "0.6.1") == []
+    assert any("落后或超前" in p and "m1_channel" in p
+               for p in audit_module_baselines({**good, "m1_channel": "0.3.0"}, "0.6.1"))
+    assert any("空转" in p for p in audit_module_baselines({}, "0.6.1"))
+    assert any("没有基准" in p for p in audit_module_baselines(good, ""))
+    # 真扫描也必须抓到 m1（本批抬钉前的状态）：拿源文本反证一次，防止"导入读到的是别的值"
+    import testbed.modules.m1_channel.params as m1p
+    assert m1p.REGISTRY_BASELINE == REGISTRY_VERSION
 
 
 # ---------------------------------------------------------------------------

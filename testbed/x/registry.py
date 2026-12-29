@@ -39,7 +39,7 @@ from .errors import IsolationError, ParamError, RegistryVersionError
 #: 加载器支持的注册表版本（SPEC §2 版本闸；高/低均拒）
 # 0.5.0（㉘ m4 收口轮）：gauge_rr_max 改名 u_margin_ratio_max + 首挂 requires_measured_by。
 # 加版本≠放开校验：版本闸的语义是"不认识就拒"，故新数据必须显式登记到这里才许加载。
-SUPPORTED_REGISTRY_VERSIONS = frozenset({"0.3.0", "0.4.0", "0.5.0", "0.6.0"})
+SUPPORTED_REGISTRY_VERSIONS = frozenset({"0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.6.1"})
 
 #: 本工具链实现所依据的 SPEC 版本
 #  SPEC 接口版本（三段式 X.Y.Z；㉔ SPEC v1 裁决落地 => 1.0.0）。manifest 必带本值，

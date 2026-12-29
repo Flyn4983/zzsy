@@ -702,6 +702,47 @@ m2_blue:3, sensors:4}`，与 spawn 流域号撞成**两套编号**——读注�
 **教训（一句）**：**模块内自证只证明"我自己可复现"**；凡是跨模块共享的量（流域号、命名空间、
 事件名、参数 id），闸必须立在**派生源的两两对拍**上，否则全绿与正确是两件事。
 
+### 7.23 ㉞ registry v0.6.1：note 里写出来的事件名，与三处版本钉只有一处有闸
+
+**触发**：㉝ 查 `sys.meas` 接线时顺手把注册表里所有"括号里的 PascalCase"扫了一遍，两个名字
+不在 ARCH §18.6 事件真源表、也没有任何发射点：
+
+| 参数 | note 原文（写成了事件名） | 实情 |
+|---|---|---|
+| `sys.meas.sync_check_daily` | `SyncCheckDaily` | 真机制是"每日 N=0 统自检出证"，由 m4 的测量门承担 ⇒ 已改写为「不出证 ⇒ **依赖它的判据整批停用**（`R-M4-13`）」 |
+| `sys.meas.gaze_calibration_max_deg` | `GazeCalibrationFail` | 无任何发射点；且 v0 规则集没有任何判据引用本项、眼动设备缺位（ARCH 外购清单）⇒ 已删事件名并记明"本期只是登记着的采集上限" |
+
+参数条数/取值/类别一律未动，仍升 **patch 版 0.6.1**：note 是人机共读的唯一说明处，`0.6.0`
+这个串已不能再唯一确定内容。（`--split` 两份派生随之重跑并一起提交。）
+
+**三条新机检**：
+
+1. `test_x_registry.py::test_registry_notes_do_not_cite_events_outside_source_of_truth`
+   —— note 里 `(...)` 括注的多段 PascalCase 必须落在 §18.6 名单内。豁免台账 `NOTE_EVENT_OK`
+   **当前必须为空**（非空即承认可以绕过 §18.6），条目须带理由且自身防腐。触发式刻意要求
+   每段带小写 ⇒ `(I3)` `(自)` `(JSON)` `(P95)` `(TC_LOCKSTEP)` 与全角括注不误伤（否则历史更正行
+   会被自己的闸打红）。
+2. `test_x_registry.py::audit_split_note_drift` —— 合订本与两份派生的 note 必须**集合相等**。
+   不用"每份至少 N 条"的魔法数：评估侧只有 5 条 note 是合法事实，写死数字只会误伤；真正要防
+   的是"note 在被被测侧读取的 `public` 那份里丢失或被手改"（派生文件头写着"自动生成，勿手改"，
+   但没有闸，那行字只是愿望）。
+3. `test_registry_impl_parity.py::test_every_module_registry_baseline_is_fresh` ——
+   `REGISTRY_BASELINE` 在 m1/m3/m4 各存一份，且会被 `meta().registry_baseline` **打进结论**。
+   ㉞ 之前只有 m4 有版本相等闸；m3 恰好与当时版本相同所以没人发现它没闸，m1 更糟：**钉在
+   `0.3.0`，连续跨过 0.4.0/0.5.0/0.6.0 三次升版无人复核**。新闸靠**扫描** `testbed/modules/*/params.py`
+   发现站点（不维护手写台账，台账会腐烂），逐个比对当前版本；语义与 m4 那条一致——是
+   "回来复核 range 兜底"的**绊线**，不是"声称一致"。本批已复核 m1 五个参数 id/range/default
+   在 0.4.0–0.6.1 间未变，三处钉抬到 0.6.1。
+
+**两个自己踩的坑（都写进了注释）**：
+- 用正则扫 YAML 文本读 note：合订本是带引号的流式标量，`--split` 派生的是 block 风格不带引号
+  ⇒ 两份派生被读成"零 note"，**最该管的被测侧那份反而没人管**。改走 `yaml.safe_load` 后递归遍历。
+- 往 `changelog` 流式映射里写跨行折行的 `change:` 串 ⇒ 整份注册表 `ParserError`（30 failed + 153
+  errors 才反应过来）。其它条目都是**一行**，照一行写。
+
+**读数**：`614 → 619 passed`（+5：note 事件名 2、split 漂移 1、baseline 2）；`check_testbed.sh` FAIL=0。
+
+
 ## 8. S0 前处理／DoE 编译器（v1.1 新增，建造泳道按此实现）
 
 > 职责边界：S0 **只产计划，不跑仿真**。跑是 S1/席位层的事。S0 的全部价值在于

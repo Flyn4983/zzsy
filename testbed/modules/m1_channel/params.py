@@ -14,7 +14,10 @@ from __future__ import annotations
 
 from typing import Any, Dict, Tuple
 
-REGISTRY_BASELINE = "0.3.0"
+REGISTRY_BASELINE = "0.6.1"   # ㉞ 此前钉在 "0.3.0" 且**没有任何闸**校验它（详见 tests/test_registry_impl_parity.py::test_every_module_registry_baseline_is_fresh）
+#: ——即 m1 的二次兜底区间已连续跨过 0.4.0/0.5.0/0.6.0 三次升版没人复核过。本批逐参数复核：
+#: m1 的 5 个参数在 0.4.0–0.6.1 之间 id、range、default 均未变（对拍见 parity 台账 DECLARED[m1_channel]），
+#: 故只需把钉子抬到当前版本，无需改区间。
 
 # float 参数：kind + 兜底安全域（与注册表 v0.4.0 的 range 逐项一致）
 # 注: ctrl_latency_ms 在注册表里是 type: int（装配层强制整数）；本模块兜底只查

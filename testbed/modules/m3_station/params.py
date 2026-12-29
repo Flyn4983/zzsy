@@ -1,6 +1,6 @@
 """m3_station 参数契约（与 docs/research/params/module_registry_v0.yaml 逐 id 对齐）。
 
-对齐基准：registry_version "0.6.0"（YAML 头部）。本文件的"安全域"仅作**二次
+对齐基准：registry_version "0.6.1"（YAML 头部；㉞ 起由 parity 机检逐模块校验，见 test_every_module_registry_baseline_is_fresh）。本文件的"安全域"仅作**二次
 兜底拦截**，范围/水平的唯一真源是注册表；若本模块日后需要注册表里没有的参数，
 必须先在 YAML 登记，不得先在代码里出现（判据 3）。
 
@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Tuple
 
-REGISTRY_BASELINE = "0.6.0"
+REGISTRY_BASELINE = "0.6.1"
 
 MODULE_ID = "m3_station"
 

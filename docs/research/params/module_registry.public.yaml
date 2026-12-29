@@ -189,7 +189,7 @@ modules:
     enters_manifest: true
     id: sync_check_daily
     kind: boundary
-    note: 每日开跑前 N=0 时统自检出证(SyncCheckDaily); 不出证 => 当日全部 run 作废, 不得事后补
+    note: '每日开跑前 N=0 时统自检出证; 不出证 => 依赖它的判据整批停用(R-M4-13), 当日 run 不得进结论, 不得事后补。㉞ 更正: 原 note 把这件事写成一个事件名, 而该名字既不在 ARCH §18.6 事件真源表、也没有任何发射点 => 按真机制改写(要发事件先补 §18.6 行)'
     sensitivity: high
     source: (自)
     type: bool
@@ -225,7 +225,7 @@ modules:
     enters_manifest: true
     id: gaze_calibration_max_deg
     kind: boundary
-    note: '眼动校准有效性闸(GazeCalibrationFail): 超阈该段眼动数据不用; 阈值(自)待用我方设备预试收窄'
+    note: '眼动校准有效性上限: 超阈 => 该段注视类指标作废; 阈值(自)待用我方设备预试收窄。㉞ 更正: 原 note 引用了一个不在 ARCH §18.6 真源表、也没有发射点的事件名, 已删。另: v0 规则集没有任何判据引用本项, 且眼动设备缺位(ARCH 外购清单) => 本期它只是登记着的采集上限'
     range:
     - 0.5
     - 3.0
@@ -875,5 +875,5 @@ modules:
   stage: S0/S3
   version: 0.1.0
 registry_date: '2026-12-28'
-registry_version: 0.6.0
+registry_version: 0.6.1
 side: public

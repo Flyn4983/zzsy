@@ -8,6 +8,7 @@ assessment 隔离、(待核) 判据链隔离、--split 不相交、export_pendin
 from __future__ import annotations
 
 import filecmp
+import re
 from pathlib import Path
 
 import pytest
@@ -70,7 +71,7 @@ def test_real_registry_loads_9_modules_69_params(v0):
     """
     assert v0.module_count() == 9
     assert v0.param_count() == 69
-    assert v0.registry_version == "0.6.0"   # 版本钉的另一处是 test_registry_impl_parity.py::REGISTRY_VERSION
+    assert v0.registry_version == "0.6.1"   # 版本钉的另一处是 test_registry_impl_parity.py::REGISTRY_VERSION
     assert v0.registry_version in SUPPORTED_REGISTRY_VERSIONS
 
 
@@ -297,7 +298,7 @@ def test_strict_mode_accepts_real_registry():
     现在反过来钉：谁把必填项删了，严格档立刻拒。
     """
     reg = Registry.load(V0, side="source", validate_strict=True)
-    assert reg.registry_version == "0.6.0"
+    assert reg.registry_version == "0.6.1"
     assert any("assessment_only" in d for d in SPEC_DEVIATIONS)   # 台账不删，防复发
 
 
@@ -493,3 +494,153 @@ def test_l1_defaults_omits_key_entirely_not_none(v0):
     flagged = {f"{mid}.{pid}" for mid, mod in v0.modules.items() for pid, pd in mod.params.items()
                if pd.spec.get("required_no_default")}
     assert flagged == {"m3_station.render_clock_hz"}, flagged
+
+
+# ---------------------------------------------------------------------------
+# ㉞ 注册表 note 里写出来的"事件名"必须能在真源表里找到
+#
+# 为什么值得立闸：㉝ 查 sys.meas 接线时顺手发现，`sync_check_daily` 与
+# `gaze_calibration_max_deg` 的 note 各自把一件事写成一个事件名（SyncCheckDaily /
+# GazeCalibrationFail），而这两个名字**既不在 ARCH §18.6 事件真源表、也没有任何发射点**。
+# 这类漂移比参数拼错更难发现：note 是人读的，读的人会以为"有个事件叫这个名字"，于是
+# 下游（m6、外购清单、验收单）都按它排；而 §18.6 的既有规矩是"新增事件名必须先改本表
+# 再写代码"——note 绕过本表先造了个既成事实，只是这次的"代码"是一行注释。
+# ---------------------------------------------------------------------------
+#: 触发形态＝ASCII 括注里的多段 PascalCase（注册表里指代事件的既有写法）。
+#: 刻意要求每段都带小写：这样 (JSON)/(P95)/(I3)/(TC_LOCKSTEP) 这类标签不会被误伤。
+_EVENTISH = re.compile(r'\(([A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)+)\)')
+_NOTE_KEY = re.compile(r'\bnote:\s*"([^"]*)"')
+
+#: 真源表外事件名的显式豁免（token -> 理由）。**当前必须为空**：非空就等于承认可以绕过
+#: §18.6；留这个形态只是为了"将来真要豁免时必须写理由、且条目本身要防腐"。
+NOTE_EVENT_OK: dict = {}
+
+
+def _notes_in_yaml_text(text: str):
+    """递归抽出所有 `note` 字段，返回 [(位置, note 文本)]。
+
+    走**解析后的结构**而不是正则扫文本：合订本里 note 是带引号的一行流式标量，而 `--split`
+    派生的两份是 block 风格、note 不带引号——按文本正则读就会把派生文件整个看成"零 note"，
+    于是被测侧真正读到的那份反而没人管（㉞ 第一版就是这么错的）。
+    """
+    return _walk_notes(yaml.safe_load(text), "<root>")
+
+
+def _walk_notes(obj, where: str):
+    out = []
+    if isinstance(obj, dict):
+        name = obj.get("id")
+        label = f"{where}.{name}" if isinstance(name, str) and name else where
+        note = obj.get("note")
+        if isinstance(note, str) and note.strip():
+            out.append((label, note))
+        for key, val in obj.items():
+            if key != "id":
+                out.extend(_walk_notes(val, label))
+    elif isinstance(obj, list):
+        for item in obj:
+            out.extend(_walk_notes(item, where))
+    return out
+
+
+def audit_note_event_names(notes, known_events, ok=NOTE_EVENT_OK):
+    """note 引用的事件名必须落在真源表内（或在豁免里写清理由）。纯函数，反向对照走同一段。"""
+    if not notes:
+        return ["一个 note 字段都没扫到 ⇒ 机检空转（note 键名或读取口径被改坏也算违规）"]
+    problems, cited = [], {}
+    for where, text in notes:
+        for m in _EVENTISH.finditer(text):
+            cited.setdefault(m.group(1), []).append(where)
+    for tok, lines in sorted(cited.items()):
+        if tok in known_events:
+            continue
+        if tok in ok:
+            if not str(ok[tok]).strip():
+                problems.append(f"事件名 {tok!r} 进了 NOTE_EVENT_OK 却没写理由 ⇒ 豁免不是后门")
+            continue
+        problems.append(f"{lines} 的 note 引用事件名 {tok!r}，但它不在事件真源表里 ⇒ 要么先补 "
+                        "ARCH §18.6 行（唯一发出方/载荷必需键）再在代码里发，要么把 note 改写成"
+                        "不指代事件的说法（㉝ 的教训：文档里的名字也得有两处可对拍）")
+    for tok in sorted(set(ok) - set(cited)):
+        problems.append(f"NOTE_EVENT_OK 里豁免的 {tok!r} 已不被任何 note 引用 ⇒ 豁免台账腐烂")
+    return problems
+
+
+def audit_split_note_drift(source_notes, split_notes):
+    """合订本与 `--split` 两份派生的 note 必须**集合相等**。
+
+    为什么不用"每个文件至少 N 条"这种魔法数：派生文件里 note 少是合法事实（评估侧只有 5 条），
+    写死 30 只会误伤；而这条闸真正要防的是"note 在被测侧那份里丢失或被手改"——派生文件头一行
+    就写着"自动生成，勿手改"，但没有闸，那行字只是愿望。（㉞ 第一版就是按文本正则读，把两份
+    派生看成"零 note"，反而最该管的 public 那份没人管。）
+    """
+    problems = []
+    gone = sorted(source_notes - split_notes)
+    if gone:
+        problems.append(f"{len(gone)} 个 note 在合订本里有、两份派生里都没有（前 3 个：{gone[:3]}）"
+                        "⇒ `--split` 漏抄，被测侧读不到自己该读的说明")
+    extra = sorted(split_notes - source_notes)
+    if extra:
+        problems.append(f"{len(extra)} 个 note 只存在于派生文件（前 3 个：{extra[:3]}）"
+                        "⇒ 派生文件被手改过，或合订本删了没重跑 split")
+    return problems
+
+
+def test_registry_notes_do_not_cite_events_outside_source_of_truth(v0):
+    """三个注册表文件（合订本 + 两份派生）里的 note，一个真源表外的事件名都不许出现。"""
+    from testbed.telemetry.schema import ARCH_EVENTS
+
+    assert ARCH_EVENTS, "代码侧事件名单为空 ⇒ 本对拍失去基准（先查 schema.ARCH_EVENTS）"
+    files = sorted((REPO / "docs/research/params").glob("module_registry*.yaml"))
+    assert len(files) == 3, f"期望三份（合订本 + 两份派生），实得 {[f.name for f in files]}"
+    by_name = {}
+    for path in files:
+        notes = _notes_in_yaml_text(path.read_text(encoding="utf-8"))
+        problems = audit_note_event_names(notes, ARCH_EVENTS)
+        assert not problems, f"{path.name}: " + " | ".join(problems)
+        by_name[path.name] = {(where, text) for where, text in notes}
+
+    src = by_name["module_registry_v0.yaml"]
+    split_union = by_name["module_registry.public.yaml"] | by_name["module_registry.assessment.yaml"]
+    assert len(src) >= 40, f"合订本只解析出 {len(src)} 个 note ⇒ 口径不对，本条等于没跑"
+    problems = audit_split_note_drift(src, split_union)
+    assert not problems, " | ".join(problems)
+    # 触发形态自检（**没有这条，正则坏掉就等于机检空转**）：真事件名要抓得住，
+    # 各类标签与全角括注要放过（否则历史更正行会被自己的闸误伤）。
+    assert _EVENTISH.findall("(GazeCalibrationFail) 与 (ReachedPoint)") == [
+        "GazeCalibrationFail", "ReachedPoint"]
+    for decoy in ("(I3)", "(自)", "(JSON)", "(P95)", "(TC_LOCKSTEP)", "(spec)",
+                  "（全角括注里的 SomeEventName）", "(小写)", "(A)"):
+        assert not _EVENTISH.findall(decoy), f"触发式误伤：{decoy}"
+
+
+def test_reverse_control_split_note_drift():
+    """反向对照：派生文件丢 note / 被手改 ⇒ 红；一致 ⇒ 放行。"""
+    src = {("sys.meas.a", "甲"), ("sys.meas.b", "乙")}
+    assert audit_split_note_drift(src, set(src)) == []
+    assert any("漏抄" in p for p in audit_split_note_drift(src, {("sys.meas.a", "甲")}))
+    assert any("手改" in p for p in audit_split_note_drift(
+        src, src | {("sys.meas.c", "丙")}))
+    # note 文本改一个字也算漂移（"作废"→"停用"就是语义变化，不能让"位置对得上"蒙过去）
+    assert any("手改" in p for p in audit_split_note_drift(
+        src, {("sys.meas.a", "甲"), ("sys.meas.b", "乙改")}))
+
+
+def test_reverse_control_registry_note_event_names():
+    """反向对照五种错：真源表外事件名 / 豁免没理由 / 空 note 清单 / 豁免台账腐烂 / 全表无事件。"""
+    from testbed.telemetry.schema import ARCH_EVENTS
+
+    notes = [("sys.meas.zz", "某闸(SomeEventNotInTable): 说明"),
+               ("sys.meas.yy", "另一闸(ReachedPoint): 真源表内合法引用")]
+    got = audit_note_event_names(notes, ARCH_EVENTS)
+    assert len(got) == 1 and "SomeEventNotInTable" in got[0], got
+    assert audit_note_event_names(notes, ARCH_EVENTS,
+                                  {"SomeEventNotInTable": "写清了理由的豁免"}) == []
+    assert any("没写理由" in p for p in audit_note_event_names(
+        notes, ARCH_EVENTS, {"SomeEventNotInTable": "   "}))
+    assert any("机检空转" in p for p in audit_note_event_names([], ARCH_EVENTS))
+    assert any("腐烂" in p for p in audit_note_event_names(
+        [("sys.meas.x", "说明")], ARCH_EVENTS, {"GhostEvent": "僵尸条目"}))
+    # ReachedPoint 这类真源表内的事件名不许被误报（误报三次，就没人再信这条闸）
+    assert audit_note_event_names([("sys.meas.ok", "(ReachedPoint) (KernelAbort) (ViewCulled)")],
+                                  ARCH_EVENTS) == []
