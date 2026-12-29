@@ -1992,3 +1992,87 @@ x 侧我已同步 4 个测试文件（`test_x_registry` 28 passed / `test_x_asse
 5. **保留一条本轮教训（第四次"没回读原文"，别随上面的改写丢掉）**：我先前写"L27 **未见交付**"是**不成立**的——
    当时只看了 `ls docs/research/lanes/ | tail -6`，目录里 L22…L28 共 7 件，`tail -6` 恰好把 L27 切掉。
    ⇒ 规矩：**判"缺不缺"一律用 `find` 全仓 + `git log --all -- <path>` 双证**，不用被自己截断的 `ls | tail`。
+
+---
+
+# 2026-12-29 · ㉚ SPEC v1.1.0 首批：三条泳道合流，抓出四个"挂着但没执行"
+
+## 一、这批做了什么（读数）
+
+- **提交**（全部本地，仍 0 远端）：`1a6861d` R-TIME-04 `clock_dev_us` + 字节口径纠偏 →
+  `5814910` SPEC v1.1.0 版本位 + `R-MAN-02 plan_ref` → `0c95898` m4 溯源/`R-M4-34`/ceiling/
+  `R-ABS-01` 定性。
+- **每个提交都单独验绿**（`git stash push` → 全量 → `pop`）：C1 533 / C2 563 / C3 573 passed。
+  这不是仪式：字节那笔账逼着 C1 必须把 `doe.py` 的常数和 telemetry 的实测钉放同一提交，
+  否则 HEAD 上就有一个红点；`spec_version` 同理（三处常量 + `test_x_assembly` 的断言必须同批，
+  分批就是故意留一半红）。
+- 合流后基线：**573 passed**；`check_event_names` rc=0；`check_claim_wording` rc=0；
+  `bash tools/check_testbed.sh` FAIL=0。
+- 接口变更已写进 SPEC：**§7.17**（`clock_dev_us` + `plan_ref`）、**§7.18**（m3 三个不进哈希的
+  行为旋钮 ⇒ registry v0.6.0 待做）、**§7.19**（本条的 m4 四改 + 字节纠偏）。
+
+## 二、最重要的一条：**"实测"闸门永不红，才是字节错的根因**
+
+S0 的 `DEFAULT_TRACE_BYTES_PER_RECORD = 286` 喂的是 `R-DOE-07` **磁盘配额闸**。它错在哪：
+
+- 286 是 **锚点条**（run 的第 1 条记录，`seq`/`tick` 都还是 1 位数）在 `clock_dev_ms` 时代的值；
+  `clock_dev_us` 之后锚点条 283 B，而按 §8 预算算式**自身的尺**（300 s × 120 Hz = 36 000 条）
+  实测 min 283 / max 308 / **众数 308** ⇒ 拿锚点条估预算 **系统性低估 8%**。
+- 方向很要紧：配额闸低估 ⇒ **假通过**（跑到一半磁盘满），高估 ⇒ 只是保守。所以口径取 max。
+- 但我真正该修的不是 286→308，而是 telemetry 测试里那行 `assert 120 <= n <= 600` 加一句
+  `print`——**区间宽到永远不会红**。正因如此，`R-TIME-01`（`sim_time`→`sim_time_us`）和
+  `R-TIME-04`（`clock_dev_ms`→`clock_dev_us`）两次封套改动都没惊动任何人，286 一路静默。
+- 修法是把"实测"和"消费方常数"焊死：`trace_byte_sizes()` + `assert DEFAULT == 实测 max`。
+  今后封套加/改一个字段 ⇒ 这条必红 ⇒ 逼着人重算体积算式（ARCH §18.5 已按 308 重算：
+  185 MB/run、A 组 2000 局 **185–370 GB**，旧值 170–345 GB 是低估出来的）。
+- **推广出的规矩**：凡是"A 处实测、B 处硬编码消费"的量，测试必须断言 `B == A`，
+  否则那个实测只是一次性的新闻。已按此清掉 4 处手抄 286（夹具 2、summary 断言 2）。
+
+## 三、四条"挂着但没执行"（共性：字段存在、校验做了、没有消费者）
+
+1. **`delta_source` 校验完就被丢**。`Rule` 有 `note`/`delta_source` 字段，装载器逐条校验
+   （量化判据缺它 ⇒ 拒载），但 `Rule(...)` 构造**没传** ⇒ 装载后恒空串；而 `module.py`
+   资格闸文案写着"delta_source 见 rule_table 块"，那个块里根本没有这个键。**指针指向不存在的
+   字段**，判据 3 的溯源链条在最后一公里断掉。现出证（`traceability[]` + 每条结论自带一份）。
+2. **同一段区间、两个分辨率口径**。`R-TAKE-01`(50 ms) 与 `R-ANN-01`(100 ms) 共用
+   `(TakeoverAttempted, ActorCrossedZone)`。差异正当（事件流时间戳 vs 双人标注秒表），
+   但**正当性只存在于写规则的人脑子里** ⇒ 立 `R-M4-34`：同起止 ⇒ delta 必须相等，
+   否则逐条写 `delta_divergence_reason`。这是 ㉗ 教训（名字有机检、口径靠人读）第 N 次兑现。
+3. **粒度闸缺一条预试前就能算的账**。`2·hypot(σ_w,u) ≤ δ ⇒ σ_w ≤ δ/2`，且 δ/2 与测量系统无关
+   ⇒ 实测 σ_within 超过 δ/2，任何 `f_tick`/打戳精度都救不回来。此前**没有任何地方算它**。
+   现 `granularity_report` 恒出 `sigma_within_ceiling_ms`（NOT_ASSESSED 也出）。
+   ⚠ 顺带备案一个**申报硬伤**（未实测故不进判据）：以操作员动作/机动完成为终点的区间，
+   σ_within 是人因量级（百 ms~s），而我们的 `intended_delta` 是 40–100 ms ⇒ 注入真 σ_within
+   后这三条 ms 判据大概率被 `R-GRAN-01` 撤证。申报里"能分辨几十 ms"这类话，**在量出 σ 之前
+   一个字都不能写**。
+4. **`R-ABS-01` 的 20 ms 从不参与任何算式**。`absolute_numeric` ∈ `NOT_ELIGIBLE_ALONE`
+   ⇒ `R-M4-23` 在粒度闸**之前**就拒发，`_measure_system_profile` 也 skip。所以它既没被检验
+   也没被否定，只是满足 `R-M4-11` 的占位。**没有**把它改成 100/200——换个同样无出处的数
+   冒充分辨率主张，只是把同一个错做得更像真的；改为在 `delta_source` 里以 `(待核→占位)` 起头
+   写死「不参与任何算式」「不得进申报」，并让测试盯住这两个字样。
+
+## 四、两条泳道的抽样复验（不只看摘要）
+
+两批并行（telemetry / manifest），写域互不相交，我逐条独立复验后才合：
+
+| 泳道断言 | 我独立做的 | 结论 |
+|---|---|---|
+| `clock_dev_us` 拒 float `12.0` | 读 `check_clock_dev_us` 源码 + 跑 39 例 | ✅ 命中 |
+| 单条记录 284 B / max 305 B | **自己另写测量脚本**（36 000 条同尺） | ⚠ **283 / 308**，与泳道差 1–3 B（构造差异：`tick` 位数与 `clock_dev_us` 符号位）。**取我自己的读数**并在测试里注明构造；教训：字节这类数**必须连构造方式一起报**，否则"实测值"不可比 |
+| `plan_ref` 不进 `params_hash` 但进 canonical bytes | 读 manifest diff + 跑其 30 例（含端到端 S0→manifest） | ✅ 命中 |
+| 漏传给 `ParamError` 而非 `TypeError` | 读 `_PLAN_REF_UNSET` 哨兵实现 | ✅ 且这正是我给的要求（"漏传 TypeError 太粗糙"），无需回退 |
+
+另：两条泳道都报告"会话中途发现别的文件被改"，与我改 `rules.py`/`m4/params.py` 的时间对得上，
+不是它们越界——**并行泳道互报污染时，先对齐时间线再定性**，别急着判谁的手。
+
+## 五、未收口（本条目结束时）
+
+1. **§7.18 未实现**：registry v0.6.0（`m3_station.seat_disconnect_ms` / `render_clock_hz`（必填）
+   / `max_visible_entities`）+ 灭两处静默回退（`render_clock_hz` 回退**输入**轮询率表当渲染帧率
+   ⇒ 停摆阈值最多差 8 倍；`sys.clock.dt_s` 回退 0.1 s）。`DEVICE_NOMINAL_HZ` → `E4_DEVICE_POLL_HZ`。
+2. `m6_harness` 未落地 ⇒ "要求档 120 Hz"与全部重放等级主张仍只是文档承诺；它同时是
+   `plan_ref` 真值、`σ_within` 注入、`R-M3-10` 条件放行的**共同前置**。
+3. 上面第三.3 那条申报硬伤（`intended_delta` ≪ 人因散布）**还没定数**：要等预试量出 σ_within
+   才能抬 `intended_delta`；在那之前 ms 类粒度主张一律不进申报正文。
+4. `measurement_waivers`（SPEC §7.16 v1.1 设计）、m2_blue G0–G4、RNG 流域号跨模块机检未做。
+5. **0 个远端**（现 196 个提交（`git rev-list --count HEAD` 实测）只在一台机器；bundle 已给且还原验证过）与 **R10 披露口径**待用户拍。

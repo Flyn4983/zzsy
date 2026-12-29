@@ -128,7 +128,9 @@ public/assessment 是否相交、以及"仅改 presentation 参数 ⇒ `trace`/`
 - **相对量不在此列**：`staleness_ms` / `ctrl_fresh_ms` / `clock_dev_ms` 这类**差值**保留 `_ms` 后缀
   （单位写在名字里，且不与封套字段同名）。
 - **证据**：`tests/test_telemetry_runlog.py`（含"浮点 `sim_time_us=0.5` 必须被拒"反例）、
-  `tests/test_m1_channel.py`；实测单条 trace 记录 **286 B**（`TRACE_RECORD_BYTES`，改名净 +1 B）。
+  `tests/test_m1_channel.py`；实测单条 trace 记录锚点条 **283 B**（㉚：R-TIME-04 把
+  `clock_dev_ms`(float) 换成 `clock_dev_us`(int) 后由 286 B 变 283 B；**预算不用锚点条**，
+  见 §8.6⑥）。
 
 ### 7.2 `R-TIME-02` `dt_s` 必须等于 `1/tick_rate_hz`
 
@@ -385,6 +387,128 @@ assessment_only 均未变）。改的原因不是审美：它执行的是 `u_mea
 **兼容**：0.5.0 之前的 manifest 里是旧名，解释旧档时须按曾用名映射；该声明已写进注册表 `note`
 与 m4 产物 meta。ARCH §18.4 的锚点表同步。
 
+### 7.17 ㉙ SPEC **v1.1.0** 接口变更批次（本批只带这三条，一次升版）
+
+**总则（解决一处旧文看似冲突，防止后来人重新翻案）**：
+> **记录封套层**（进 `trace.jsonl` / `events.jsonl` 字节流的时间量）**一律 int64 微秒**；
+> **模块内部**与**报表层**的相对量保留 `_ms` 后缀（`staleness_ms` / `ctrl_fresh_ms` / `now_ms` 不变）。
+>
+> ㉔ 曾写"相对量不在此列：…`clock_dev_ms` 这类差值保留 `_ms`"，㉗ ① 又裁"改 `clock_dev_us`"。
+> 二者不矛盾但要写清楚：`clock_dev` 是**封套字段**（参与逐字节比对），所以归总则前半句；
+> 那两个 `_*_ms` 是模块内部量，归后半句。**本批之后以本段为准。**
+
+| 规则号 | 变更 | 为什么 | 落地 |
+|---|---|---|---|
+| **R-TIME-04** | `clock_dev_ms`(float) → **`clock_dev_us`（int64 微秒，可为负）**。写入侧**只接受 int**：传 float 一律拒（不 clamp、不"四舍五入后收下"，与 `sim_time_us` 同一纪律）。派生式改为 `dev_us = round(((wall_ns−w0) − (sim_time_us−s0)·1000) / 1000)`，锚点仍取本 run 首条记录，锚点条 `0` | ① 与 R-TIME-01 的 `sim_time_us` **同时基同单位**，不再"µs 与 ms 与 float 三套"；② 真正的理由是**确定性**：float 进规范字节流，跨 writer 的末位舍入/ repr 不同 ⇒ 逐字节比对会崩，而我们的重放主张就靠逐字节比对撑。整数 µs 的量化误差 ≤0.5 µs，比 `u_tick=2.41 ms` 小三个量级，**不引入新不确定度** | `telemetry/schema.py`（`CLOCK_DEV_FIELD`、`CANONICAL_FIELD_ORDER`、类型校验）、`telemetry/runlog.py`（`_compose`、`_derive_clock_dev_ms`→`_derive_clock_dev_us`）、`tests/test_telemetry_runlog.py`、ARCH §13.7 字段表 |
+| 旧档解释口径 | `spec_version ≤ 1.0.0` 的 trace 用 `clock_dev_ms`；解释旧档按 `clock_dev_us ≈ round(clock_dev_ms × 1000)`，并**在报告里写明该 run 由 1.0.0 工具产出** | 改名不假装旧档不存在（与 `PARAM_FORMER_NAMES` 同一条纪律）。**但不写映射代码**：本工具链目前**没有** trace 读取器，留一个没人用的映射常量就是空旋钮 | 只进文档（本表 + ARCH §13.7） |
+| **R-MAN-02** | manifest 新增**必带**字段 `plan_ref`：`{"batch_id","doe_hash","plan_hash","cell_id"}`，两个 hash 须 64 位小写 hex；**交叉机检**：`plan_ref.batch_id == run_id` 的 batch 前缀、`plan_ref.cell_id == run_id` 的 cell8 段，不等即拒。计划外 run **不许留空**，必须写 `{"origin":"ad_hoc","reason":"<非空字符串>"}` | 现在 S0 产出 `doe_hash`/`plan_hash`，run 侧却不认 ⇒ **计划↔run 断链**：同一 `params_hash` 可能来自两份不同的 `doe.yaml`（DoE 里还有非因子的钉住/试次/豁免配置），事后无法反查这份数据是哪份计划跑出来的。"要么指认计划、要么显式承认 ad-hoc 并写理由"与 `measurement_waivers` 是同一条**显式可审计**规矩，也满足"fail-fast 不静默" | `testbed/x/manifest.py`（`build_manifest`）、`tests/test_x_assembly.py`；`m6_harness` 落地时负责填真值（届时它也必须把 `plan.jsonl` 的格逐条喂进来） |
+
+**升版 ripple 清单（一次改完；半途红 = 只钉住一半，比一次性红更糟）**：
+`testbed/x/registry.py::SPEC_VERSION` · `tools/effect_resolver.py::SPEC_VERSION` ·
+`testbed/modules/m4_adjudicator/params.py::RESOLVER_SPEC_VERSION` ·
+`tests/test_x_assembly.py::test_manifest_required_fields`（新键必带 + 交叉核对的**反向对照**）。
+
+**明确不在本批**（写在这里防止越权漂进来）：⑤ R-M3-10 的条件放行（N>4 用 LOCKSTEP 需实测
+`p95(input_lag)` 证据通道）、`m6_harness` 跑批编排、parquet 回读级 verify。
+理由：条件放行是**放宽**拒绝路径，必须与 m6 的证据注入接口**同批**设计；单独提前做等于先开门后装锁。
+
+### 7.18 ㉙ m3 的三个"契约缺口"= 三个**不进哈希的行为旋钮**（裁决：进注册表 + 灭两处静默回退）
+
+**先给证据（行号级，我自己回读的，不是转述）**：
+- `m3_station/station.py:482-494`：`render_clock_hz` 未注入时**回退** `DEVICE_NOMINAL_HZ[device_kind]`，只记一条 diag；
+  而 `m3_station/params.py:117-122` 那张表是 **输入设备轮询率**（keyboard 125 / gamepad 125 / rc_crsf 400 / hmd 90），
+  同一个表在 `station.py:344` 的 `model_constants` 里被正确称作"**E4 硬件底噪**声明表"。
+- `station.py:959`：`stall_ms = 2.0 × 1000.0 / cfg["render_clock_hz"]` ⇒ 回退值直接决定**停摆判定阈值**。
+  ⇒ 拿 `rc_crsf` 做席位时，阈值按 400 Hz 算成 **5 ms**，而真实 60 Hz 显示的两帧是 **33.3 ms** ——
+  停摆检测器被**输入轮询率**当成**渲染帧率**用，最多差 8 倍，而且只 diag 不拒。这是 ㉗ 教训
+  （"口径/单位/分母的漂移仍靠人读"）的又一个实例，只是这次漂的是**两个不同的时钟共用一个数**。
+- `station.py:470-477`：`sys.clock.dt_s` 未注入 ⇒ 回退 **0.1 s**（10 Hz 世界的数），只记 diag。
+  要求档是 120 Hz（`dt_s = 1/120`），12 倍误差直接进 `input_lag` 换算与 `tick_rate` 判定。
+- 三个量 `seat_disconnect_ms`（`station.py:281` 构造参数）、`max_visible_entities`（`BandwidthBudget`，`station.py:253`）、
+  `render_clock_hz`（机制键）**都不在注册表** ⇒ **不进 `params_hash`、不进 manifest**：
+  两个行为不同的 run 会得到**完全相同的 manifest**。这撞的是我们自己的硬规矩
+  "只有 `enters_manifest:true` 进结论" + 反向对照闸 `test_reverse_control_catches_silent_knob` 的同一精神。
+
+**裁决（registry v0.6.0：66 → 69 项，全部在 `m3_station` 段）**：
+
+| 新参数 id | kind | default / range | unit | 理由与口径 |
+|---|---|---|---|---|
+| `m3_station.seat_disconnect_ms` | `temporal` | 2000 / [500, 10000] | ms | 掉线静默推断阈值。它决定 run 作废，属于"影响重放与稳定性"。`assessment_only: false`（席位层运行时要用），`enters_manifest: true`，`hot_reload: false`。与 m4 `R-M4-21` 的人因 run 作废链是同一件事的两端，note 里互指 |
+| `m3_station.render_clock_hz` | `temporal` | **无 default（必填）** / [30, 360] | Hz | 本 run 的**渲染/呈现**帧率声明，是 `station_stall_ms` 的分母。**必填的含义**：未注入 ⇒ 不许回退，`configure()` 直接拒（见下条）。与 `sys.meas.display_hz_min`（判据闸）**不得互相顶替**：一个是"本 run 实际用了多少"，一个是"申报要求至少多少" |
+| `m3_station.max_visible_entities` | `structural` | 0 / [0, 4096] | — | 可见性裁剪上限（`0` = 不裁剪）。它改变**信息可见集** ⇒ 影响 A1 对称性与隔离 ⇒ 变更必须新 run；>0 时被裁项必须发 `ViewCulled` 留痕。批级唯一默认；**逐席位偏离**只能走既有 L4 `run_overrides`（带 reason），不许在 `BandwidthBudget` 里私配 |
+
+**同时灭掉两处静默回退**（`station.py`）：
+1. `render_clock_hz` 缺失 ⇒ **不再回退设备表**，改 `M3ParamError(R-M3-14)`；错误串写"渲染帧率是停摆阈值分母，
+   不许用输入轮询率代配；须以实测显示帧率注入"。`rc_crsf`/keyboard 这类**输入**标称率另立名字：
+   `DEVICE_NOMINAL_HZ` → **`E4_DEVICE_POLL_HZ`**（曾用名在 docstring 与 `model_constants` 各留一句）。
+   改名不是审美：这张表只用于 E4 硬件底噪声明，谁再把它当帧率表读就会重演上面那个 8 倍错。
+2. `sys.clock.dt_s` 缺失 ⇒ **不再回退 0.1 s**，改 `M3ParamError`。`dt_s` 是注册表参数（`sys.clock.dt_s`，
+   `enters_manifest: true`）且有 `R-TIME-02`（`dt_s` 必须 = `1/tick_rate_hz`）看着，m3 无权自造步长。
+
+**钉子要求（缺一不算落地）**：① parity 台账 `DECLARED` 的 m3 清单含 3 新 id，`M3_PARAM_IDS` 逐项相等；
+② `test_registry_impl_parity` 的 `REGISTRY_VERSION` 常量与 `test_x_registry` 的 66 → **69** 同步（会红一次，是设计行为）；
+③ 反向对照：`render_clock_hz` 不注入必须红（且**不许**由 diag 变绿）、`dt_s` 不注入必须红、
+`max_visible_entities` 走 `BandwidthBudget` 私配而不等于批级参数 ⇒ 拒；
+④ 两个行为不同（如裁剪 0 vs 32）的 run，`params_hash` 必须**不同**——这条是直接钉"不进哈希"那个洞的。
+
+**不在本批**：把 `E4_DEVICE_POLL_HZ` 也做成注册参数（它今天只出文字声明、不参与任何算式，做成参数就是空旋钮）；
+m6 的证据注入接口（与本批 `render_clock_hz` 必填配套，下一批一起做）。
+
+### 7.19 ㉚ m4 三处"挂着但没执行"+ 一处字节口径纠偏
+
+这一批全部来自**回读自己写的文案与字段**，不是设计推演。共性是同一个失效模式：
+**字段存在、校验做了、但没有任何消费者**——与 ⑯ 抓的 `R-DOE-06` 恒不触发同族。
+
+**① 溯源参数校验完就被丢掉（已修）**。`rules.py::Rule` 有 `note` / `delta_source` 两个字段，
+装载器逐条校验（量化判据缺 `delta_source` ⇒ 拒载），但 `Rule(...)` 构造**没传这两个参数**
+⇒ 装载后恒为空串；`module.py` 的资格闸文案却写着「delta_source 见 rule_table 块」，
+而那个块只有 path/ruleset_id/sha256/n_rules/note——**指针指向一个不存在的字段**。
+修法：构造时真传 + `rule_table.traceability[]` 逐条出证（rule_id / unit / intended_delta /
+intended_delta_key / delta_source / delta_divergence_reason / sigma_within_ceiling_ms），
+另在每条结论的 base 里带一份 `delta_source`（报表按判据读，不该逼读者回头翻表）。
+钉子：逐条 `t["delta_source"] == r.delta_source`（逐字相等，不截断不改写）；
+把构造参数拆掉 ⇒ 4 条测试红（实测过）。
+
+**② 同一段区间、两个分辨率口径（新闸 R-M4-34）**。`R-TAKE-01` 与 `R-ANN-01` 共用
+`(TakeoverAttempted, ActorCrossedZone)`，`intended_delta_ms` 分别是 50 / 100。
+差异是正当的（前者时间戳来自中性事件流，后者来自双人标注秒表，`annotation_derived: true`），
+但**正当性此前只存在于写规则的人脑子里**。这正撞 ㉗ 的教训：名字漂移有机检，
+口径/分母的漂移靠人读。裁决：**同一对 (start_event, stop_event) 上的判据，`intended_delta`
+必须相等；确要不等 ⇒ 逐条写 `delta_divergence_reason`（去空白非空），否则整文件拒载**。
+边界（防误伤，三条都有测试）：起止事件不同 ⇒ 不管；delta 相等 ⇒ 不要求理由；
+理由写成 `"   "` ⇒ 视同没写。
+
+**③ 粒度闸缺一条"预试前就能算"的账（新增 ceiling）**。`R-GRAN-01` 要
+`2·hypot(σ_within, u_meas) ≤ δ`，反解 `σ_within ≤ sqrt((δ/2)² − u_meas²) ≤ δ/2`；
+末项把 `u_meas` 整个丢掉不失一般性 ⇒ **δ/2 是与测量系统无关的硬上限**：实测 σ_within 一旦
+超过它，这把闸在任何 `f_tick`、任何打戳精度下都过不了。此前没有任何地方把它算出来，
+于是"这个粒度主张可能成立吗"只能事后撞墙。落地：`granularity_report` 恒输出
+`sigma_within_ceiling_ms = intended_delta/2`（**`σ_within`/`u_meas` 未注入时也给**，
+NOT_ASSESSED 状态下照样出），`traceability[]` 同步带上。
+定位是**提前显形**，不是闸门：据此不撤证、不拒载，`R-GRAN-01` 仍是唯一有约束力的闸。
+⚠ 现实预期（未实测，故只备案不进判据）：以操作员动作/机动完成为终点的区间，σ_within 是
+人因量级（百 ms 到 s 级），远大于 50 ms→25 ms、40 ms→20 ms 这类预算 ⇒ 注入真 σ_within 后
+`R-TAKE-01`/`R-ORD-01`/`R-ANN-01` 大概率触发 `R-GRAN-01`。这不是闸门错，是**申报里的分辨率
+主张本来就定得太细**；处置只有抬 `intended_delta` 或申报不写这个粒度，**不许调小 σ_within 凑过**。
+
+**④ `R-ABS-01` 的 20 ms 是占位，不是能力（已改口径）**。三层账逐层塌：出处塌（G.107 无
+条款/页码级出处，已降 `(待核)`、申报不得引）；**闸门塌**——`claim_form=absolute_numeric`
+∈ `NOT_ELIGIBLE_ALONE`，`R-M4-23` 在粒度闸**之前**就拒发，`_measure_system_profile` 也把它
+`skip` 掉"不评测量系统" ⇒ 这个 20 ms 在本工具链里**不参与任何算式**，既没被检验也没被否定；
+因此它只是满足 `R-M4-11`（量化判据必填 delta）的占位。一个从不参与算式的数最容易被当成
+能力引用（"可分辨 20 ms"），所以 `delta_source` 现以 `(待核→占位)` 起头并写明「不参与任何算式」
+「不得进申报」，另有钉子测试盯这两个字样。**没有**把 20 改成 100/200：换一个同样无出处的数
+去冒充分辨率主张，只是把同一个错做得更像真的。
+
+**⑤ 字节口径纠偏：286 → 稳态 308（喂磁盘配额闸，低估方向是假通过）**。见 §8.6⑥ 与
+ARCH §18.5。要点：旧值 286 是**锚点条**（run 第 1 条，`seq`/`tick` 都 1 位数）在
+`clock_dev_ms` 时代的值，R-TIME-04 后锚点条 283 B，而 300 s × 120 Hz 稳态是 **308 B**
+（众数=max）⇒ 拿锚点条估预算**低估 8%**。根因是那里的"实测"测试只 `print` 加
+`assert 120 <= n <= 600`（宽到永不红），所以两次封套改动都没触发。修法：telemetry 侧
+`trace_byte_sizes()`（尺取 36 000 条 = §8 预算算式自身的 run 时长）+ 断言
+`DEFAULT_TRACE_BYTES_PER_RECORD == 实测 max`，把"实测"与"消费方常数"焊死；
+两处 doe 夹具与两处 summary 断言的字面 286 全部改为引用常量（手抄必漂移）。
+
 ## 8. S0 前处理／DoE 编译器（v1.1 新增，建造泳道按此实现）
 
 > 职责边界：S0 **只产计划，不跑仿真**。跑是 S1/席位层的事。S0 的全部价值在于
@@ -412,7 +536,7 @@ budget:                      # 对账用（缺项 ⇒ 该维度不校，但 summ
   entity_count: 20
   trace_sample_hz: 10
   run_duration_s: 300
-  trace_bytes_per_record: 286   # 实测值；填了就算预计体积
+  trace_bytes_per_record: 308   # 实测稳态口径（§8.6⑥ ㉚）；填了就算预计体积
 ```
 
 ### 8.2 产物（`plans/`，全部**无墙钟**、可反推）
@@ -473,7 +597,7 @@ budget:                      # 对账用（缺项 ⇒ 该维度不校，但 summ
 | ③ | `strength_per_batch` 同名两义：doe 字段是**档号**，注册表 `m6_harness.strength_per_batch` 是 **bool 约束**（"一档=一 batch"） | **doe.yaml 字段改名 `strength_level`**（`int`，档序号，与 `m2_blue.strength_g` 的 `G<level>` 对应）；注册表 bool 不动（它是排产约束，不是档号）。`R-DOE-05` 语义升级为：**一批内 `m2_blue.strength_g` 恰好一个水平，且须等于 `G{strength_level}`**，两者不一致 ⇒ 拒 | 消掉"字段名撞车"这类最坏缺陷（看起来填对了，实际填的是另一个东西） |
 | ④ | 无"批次级钉**非默认值**"通道 ⇒ "8 席"只能用单水平因子 `n_seats=[8]` 表达 | **新增 `pins: {<全限定参数 id>: <值>}`**（doe.yaml 顶层）。规则：须在注册表内、`assessment_only` 为 false、值在值域内、**不得与 `factors[]` 重叠**（重叠即拒：同一参数既当因子又钉死是语义矛盾）；pins 覆盖 registry default 并**计入 `cell_id` 与 `pinned_by_doe`**。新增规则号 **`R-DOE-10`**（pins 合法性），每条要有拒绝用例 | "批次常量"与"试验因子"从此分开：前者不该进格间比较，后者必须进 |
 | ⑤ | `R-DOE-08` 无数值口径（"该档上限/功效所需"未定），且功效依赖 `intended_delta_ms`（§7.11 归规则文件，编译期读不到） | **承认这是代理闸**并让它可证伪：常量改名可在 doe.yaml 覆盖（`budget.reps_floor_main` / `budget.reps_cap_probe`），summary 的"代理闸"段必须标 `(自)` 并写明"规则文件落地后改读 `intended_delta_ms`+`power_target` 真算"。**禁止**把代理闸写成方法论结论 | 编译期先有闸、事后不装成统计闸 |
-| ⑥ | 字节估算式 §8 未定义 | **定为口径**：`records_per_run = trace_sample_hz × run_duration_s × entity_count`，`bytes ≈ records_per_run × trace_bytes_per_record`（默认 **286 B**，实测）。**须同时声明**：286 B 是 telemetry **封套记录**实测值，信息层记录（m1 单条）与之不同量级，T1 期用真 run 的 `checksums.json` 替换——两句话一起说，与 ARCH §18.5 同一口径 | 防止"1.44 GiB"被当成已证数字 |
+| ⑥ | 字节估算式 §8 未定义 | **定为口径**：`records_per_run = trace_sample_hz × run_duration_s × entity_count`，`bytes ≈ records_per_run × trace_bytes_per_record`（默认 **308 B**，实测）。**须同时声明**：308 B 是 telemetry **封套记录**的长跑稳态实测值（锚点条 283 B，㉚），信息层记录（m1 单条）与之不同量级，T1 期用真 run 的 `checksums.json` 替换——两句话一起说，与 ARCH §18.5 同一口径 | 防止"1.44 GiB"被当成已证数字 |
 | ⑦ | `R-DOE-06` 恒不触发（真注册表 v0.4.0 **0/66** 参数声明 `requires_measured_by`）+ 元素形式两义（§8.1 样例里 `display_120hz` 既非 id 也非注册表项） | 元素形式**定为全限定参数 id**：`requires_measured_by: [sys.meas.optical_trigger, sys.meas.sync_check_daily]`，`measurement_set` 同形式；被要求项须 `assessment_only` 为 false（判据真值不能当测量件，否则 A3 隔离漏气），越界 ⇒ 拒。挂载由收口方在 **registry v0.5.0** 做（本轮不做：v0.4.0 正被三条泳道读取，版本抬走会让它们的 `SUPPORTED_REGISTRY_VERSIONS` 断言半途翻红）| S0 那条"如实钉缺口"的测试保留（挂上时会红，提醒复核），另加一条"元素形式不合规即拒"的钉子 |
 
 
