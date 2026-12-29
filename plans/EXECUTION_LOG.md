@@ -16,6 +16,15 @@
 7. 路线规划文档：`plans/UNMANNED_PLATFORM_ROADMAP.md`。
 8. 代码提交：`b38e284 feat(platform): 多平台无人装备抽象层(PAL)与SOP使用过程复刻引擎`。
 
+## 已完成 (Phase 3: 高保真多维度补齐与多平台同场景仿真)
+- [x] 场景管理器：FpvSceneManager.h/.cpp，多平台同场景，距离/相对位置/视线计算
+- [x] 环境模块：FpvEnvironment.h/.cpp，天气/昼夜/电磁干扰/温度，影响能见度/链路/电池
+- [x] 通信链路：FpvCommsLink.h/.cpp，基于距离/天气/电磁干扰的链路质量、信号强度、丢包率、延迟
+- [x] 人机保真：FpvHumanMachine.h/.cpp，决策时延、HUD 信息完整性、操作员工作负载、情境意识
+- [x] 平台管理器更新：基于主控平台距离动态调整非主控平台保真等级（远距离降至 L1）
+- [x] 测试：tests/test_phase3_high_fidelity.py（35 条 pytest 全通过）
+- [x] 代码提交 60513c3 并推送至 GitHub 远程 main
+
 ## 已完成 (Phase 2: 多平台扩展)
 - [x] 无人车(UGV) PAL 实现：Source/FPVWar/Platform/UGVPlatform.h/.cpp
   * 底盘动力学：阿克曼/差速/滑移转向模式
