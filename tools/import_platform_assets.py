@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-FPV War — 多平台无人装备资产导入管线
-=====================================
+FPV War — 多平台无人装备资产导入管线（Phase 5.3.1）
 
 用途：
-  将开源资源仓库中的 3D 模型（GLB/FBX/OBJ）导入 UE5 项目，
-  并生成对应的 FPlatformAssetConfig JSON 配置文件。
+  将开源资源仓库中的 3D 模型（GLB/FBX/OBJ）导入 UE5 Content 目录，
+  并生成对应的 FPlatformAssetConfig JSON 配置文件，供 FpvPlatformBase::LoadFromAssetConfig 加载。
 
 设计原则：
 - 支持任意数量、任意类型的装备动态加入
@@ -38,7 +37,7 @@ class AssetPartConfig:
     """单个平台部件配置"""
     component_id: str
     component_type: str  # MainBody, Rotor, Wheel, etc.
-    asset_path: str      # UE 资产路径
+    asset_path: str      # UE 资产路径（相对于 Content/）
     parent_part_id: str = ""
     relative_location: tuple = (0.0, 0.0, 0.0)
     relative_rotation: tuple = (0.0, 0.0, 0.0)
@@ -59,7 +58,7 @@ class PlatformAssetConfig:
 
 
 class AssetImporter:
-    """资产导入器：扫描源目录，生成 UE5 导入配置和资产注册表"""
+    """资产导入器：扫描源目录，自动发现平台资产，生成 UE5 导入配置和资产注册表 JSON"""
 
     def __init__(self, source_dir: Path, output_dir: Path):
         self.source_dir = Path(source_dir)
@@ -78,16 +77,13 @@ class AssetImporter:
             if not item.is_dir():
                 continue
 
-            # 检测是否包含模型文件
             model_files = self._find_model_files(item)
             if not model_files:
                 continue
 
-            # 根据目录结构推断平台类型
             platform_type = self._infer_platform_type(item.name, item)
             platform_id = item.name.lower().replace(" ", "_")
 
-            # 构建部件配置
             parts = self._build_parts_from_directory(item, platform_id)
 
             config = PlatformAssetConfig(
@@ -102,7 +98,6 @@ class AssetImporter:
         return platforms
 
     def _find_model_files(self, directory: Path) -> List[Path]:
-        """查找目录中的 3D 模型文件"""
         extensions = {".fbx", ".glb", ".gltf", ".obj"}
         result = []
         for ext in extensions:
@@ -110,7 +105,6 @@ class AssetImporter:
         return sorted(result)
 
     def _infer_platform_type(self, dir_name: str, directory: Path) -> str:
-        """根据目录名推断平台类型"""
         name_lower = dir_name.lower()
         if "quad" in name_lower or "drone" in name_lower or "fpv" in name_lower:
             return "MultiRotor"
@@ -126,7 +120,6 @@ class AssetImporter:
             return "Unknown"
 
     def _build_parts_from_directory(self, directory: Path, platform_id: str) -> List[AssetPartConfig]:
-        """从目录结构构建部件配置"""
         parts = []
         model_files = self._find_model_files(directory)
 
@@ -150,7 +143,6 @@ class AssetImporter:
         return parts
 
     def _infer_component_type(self, filename: str) -> str:
-        """根据文件名推断部件类型"""
         name_lower = filename.lower()
         if any(kw in name_lower for kw in ["rotor", "propeller", "prop"]):
             return "Rotor"
@@ -178,12 +170,13 @@ class AssetImporter:
             return "Unknown"
 
     def _is_movable_part(self, component_type: str) -> bool:
-        """判断部件是否可独立运动"""
-        movable_types = {"Rotor", "Wheel", "Track", "TrackLink", "Leg", "Joint", "Foot", "Antenna", "Camera", "Radar"}
+        movable_types = {
+            "Rotor", "Wheel", "Track", "TrackLink", "Leg", "Joint", "Foot",
+            "Antenna", "Camera", "Radar",
+        }
         return component_type in movable_types
 
     def export_config(self, platforms: List[PlatformAssetConfig], output_path: Path):
-        """导出平台资产配置为 JSON"""
         output_data = {
             "schema_version": "1.0.0",
             "platforms": []

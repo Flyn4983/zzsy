@@ -113,7 +113,49 @@
 - [ ] Phase 4: 作战试验闭环与标准化（试验数据导入→SPEC 钉子→pytest 阈值→标定回填）。
 
 
-## 后续计划 (Phase 2-4)
-- Phase 2: 多平台扩展——无人车、无人狗 PAL 实现，同一套 SOP 引擎复用。
-- Phase 3: 高保真多维度补齐（分级保真，计算量可控），多平台同场景仿真。
-- Phase 4: 作战试验闭环与标准化（试验数据导入→SPEC 钉子→pytest 阈值→标定回填）。
+## 已完成 (Phase 5: 软件系统平台化——三段式架构)
+- [x] 段一：信息前处理器（testbed/s0/scenario_compiler.py）
+  * YAML 想定包 → JSON 想定包编译，带 SHA-256 哈希，不可篡改
+  * fail-fast 不静默 clamp，所有字段与参数注册表对齐
+  * 场景/装备/编成/力量/资产/初始条件/边界条件/目标/仿真控制/界面配置/试验评估 10 大章节
+  * 支持任意数量、任意类型的装备动态加入（TArray 列表，无数量限制）
+  * 测试：tests/test_s0_scenario_compiler.py（13 条 pytest 全通过）
+- [x] 段一→段二适配器（testbed/s1/scenario_adapter.py）
+  * 想定包 → S1 求解器参数转换（tick_rate_hz→dt_s，random_seed→master_seed，stream_map 直通）
+  * 天气→p_los 映射（7 种天气类型），未知天气拒绝
+  * 平台列表 → S1 实体（spawn_entity），实体 ID 唯一性闸
+  * build_s1_from_yaml / build_s1_from_package 一步构造已就绪 S1Kernel
+  * 测试：tests/test_s1_scenario_adapter.py（13 条 pytest 全通过）
+- [x] 段一→段二→段三集成（testbed/modules/m6_harness/s1_integration.py + testbed/modules/m7_ote/m6_pipeline.py）
+  * S1Integration 类：m6 调度器 + S1 求解器集成，对每个 run 构造 S1Kernel，spawn 实体，step，写 events JSONL
+  * M6M7Pipeline 类：m6 排产结果 + S1 仿真结果 → m7_ote 评估，合并多 run 的 sim_events，走 import→map→calibrate→diff_report 四段流程
+  * 支持任意数量、任意类型装备动态加入（scenario_builder 回调）
+  * 测试：tests/test_m6_s1_integration.py（9 条 pytest 全通过）
+  * 测试：tests/test_m6_m7_pipeline.py（4 条 pytest 全通过）
+- [x] 段三：UE5 可视化框架（Source/FPVWar/Visualization/，6 个 C++ 文件）
+  * FpvCameraManager.h/.cpp：摄像头管理器，SceneCaptureComponent2D 回传，链路质量衰减
+  * FpvSplitScreenWidgetBase.h/.cpp：分屏 Widget 基类，槽位绑定，布局切换
+  * FpvGodViewHUD.h/.cpp：上帝视角 HUD，平台标记、判断文本、缺陷登记
+  * FpvScenarioConfigWidgetBase.h/.cpp：参数配置 Widget 基类，GUI 下拉/输入框双向读写，配置文件读写
+- [x] 平台抽象层扩展（Source/FPVWar/Platform/）
+  * FpvPlatformTypes.h：FPlatformComponent/FPlatformAssembly/FDamageTreeNode 分体式装备与毒伤树结构体
+  * IFpvPlatform.h/.cpp：LoadFromConfig/GetPlatformAssembly/SetPlatformAssembly/ApplyDamageToComponent/GetComponentDamageState/GetOverallDamageRatio/IsPlatformDestroyed/GetDamagedComponentIds/GetDestroyedComponentIds 接口
+  * FpvPlatformBase.h/.cpp：所有平台基类，实现分体式运动、损伤传递、SOP 状态机、保真度分级
+  * FpvPlatformAsset.h/.cpp：平台资产元数据与注册表，支持从配置文件动态加载任意平台类型
+  * 测试：tests/test_platform_abstraction.py（10 条 pytest 全通过）
+- [x] 资产导入管线（tools/import_platform_assets.py）
+  * 从开源资源目录自动发现模型，生成 UE5 导入配置和资产注册表 JSON
+- [x] 全量回归：837 条测试全部通过（无回归）
+- [x] 代码提交并推送至 GitHub 远程 main（commit c7c55e5）
+
+## 进行中（Phase 5.3: UE5 可视化与弹性 UI）
+- [ ] UE5 编辑器中创建 UMG 蓝图：继承 UFpvSplitScreenWidgetBase 和 UFpvScenarioConfigWidgetBase，搭建分屏布局与参数输入界面
+- [ ] 将 AFpvGodViewHUD 绑定到游戏模式，实现大屏上帝视角
+- [ ] 将 UFpvCameraManager 注册到各平台 BeginPlay，建立摄像头喂流与分屏槽位绑定
+- [ ] 数据驱动 UI：所有界面元素从配置文件生成，不写死任何硬件绑定
+- [ ] 高弹性策略：新增装备时仅需新增 SOP 模板和资产配置，无需修改 UI 代码
+
+## 后续计划（Phase 5.4：真实作战试验数据接入）
+- [ ] 准备真实作战试验数据 CSV/JSON 格式
+- [ ] 运行差异报告：仿真 vs 试验真值，输出 δ 上界/下界
+- [ ] 生成“仿真-试验差异报告”文档模板

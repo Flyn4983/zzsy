@@ -1,0 +1,1405 @@
+{
+  "schema_version": "1.0.0",
+  "platforms": [
+    {
+      "platform_id": "apc-8x8",
+      "platform_name": "Apc-8X8",
+      "platform_type": "WheeledUGV",
+      "root_part_id": "Turret",
+      "parts": [
+        {
+          "component_id": "Turret",
+          "component_type": "Unknown",
+          "asset_path": "apc-8x8/apc-8x8.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            0.4,
+            2.183
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_1L",
+          "component_type": "Wheel",
+          "asset_path": "apc-8x8/apc-8x8.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            1.18,
+            -2.75,
+            0.563
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_1R",
+          "component_type": "Wheel",
+          "asset_path": "apc-8x8/apc-8x8.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            -1.18,
+            -2.75,
+            0.563
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_2L",
+          "component_type": "Wheel",
+          "asset_path": "apc-8x8/apc-8x8.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            1.18,
+            -1.35,
+            0.563
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_2R",
+          "component_type": "Wheel",
+          "asset_path": "apc-8x8/apc-8x8.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            -1.18,
+            -1.35,
+            0.563
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_3L",
+          "component_type": "Wheel",
+          "asset_path": "apc-8x8/apc-8x8.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            1.18,
+            0.85,
+            0.563
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_3R",
+          "component_type": "Wheel",
+          "asset_path": "apc-8x8/apc-8x8.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            -1.18,
+            0.85,
+            0.563
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_4L",
+          "component_type": "Wheel",
+          "asset_path": "apc-8x8/apc-8x8.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            1.18,
+            2.25,
+            0.563
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_4R",
+          "component_type": "Wheel",
+          "asset_path": "apc-8x8/apc-8x8.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            -1.18,
+            2.25,
+            0.563
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Gun",
+          "component_type": "Unknown",
+          "asset_path": "apc-8x8/apc-8x8.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            -0.62,
+            0.283
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "hull",
+          "component_type": "MainBody",
+          "asset_path": "apc-8x8/apc-8x8.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0,
+            0,
+            0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 50.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "attack-helicopter",
+      "platform_name": "Attack-Helicopter",
+      "platform_type": "FixedWing",
+      "root_part_id": "Main_Rotor",
+      "parts": [
+        {
+          "component_id": "Main_Rotor",
+          "component_type": "Rotor",
+          "asset_path": "attack-helicopter/attack-helicopter.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            1.6,
+            3.75
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Tail_Rotor",
+          "component_type": "Rotor",
+          "asset_path": "attack-helicopter/attack-helicopter.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0.22,
+            8.45,
+            3.1
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "hull",
+          "component_type": "MainBody",
+          "asset_path": "attack-helicopter/attack-helicopter.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0,
+            0,
+            0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 50.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "cargo-truck-6x6",
+      "platform_name": "Cargo-Truck-6X6",
+      "platform_type": "WheeledUGV",
+      "root_part_id": "Wheel_BL",
+      "parts": [
+        {
+          "component_id": "Wheel_BL",
+          "component_type": "Wheel",
+          "asset_path": "cargo-truck-6x6/cargo-truck-6x6.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            1.0,
+            2.75,
+            0.533
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_BR",
+          "component_type": "Wheel",
+          "asset_path": "cargo-truck-6x6/cargo-truck-6x6.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            -1.0,
+            2.75,
+            0.533
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_FL",
+          "component_type": "Wheel",
+          "asset_path": "cargo-truck-6x6/cargo-truck-6x6.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            1.0,
+            -2.95,
+            0.533
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_FR",
+          "component_type": "Wheel",
+          "asset_path": "cargo-truck-6x6/cargo-truck-6x6.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            -1.0,
+            -2.95,
+            0.533
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_ML",
+          "component_type": "Wheel",
+          "asset_path": "cargo-truck-6x6/cargo-truck-6x6.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            1.0,
+            1.3,
+            0.533
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_MR",
+          "component_type": "Wheel",
+          "asset_path": "cargo-truck-6x6/cargo-truck-6x6.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            -1.0,
+            1.3,
+            0.533
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "hull",
+          "component_type": "MainBody",
+          "asset_path": "cargo-truck-6x6/cargo-truck-6x6.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0,
+            0,
+            0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 50.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "fpv-racing-drone",
+      "platform_name": "Fpv-Racing-Drone",
+      "platform_type": "MultiRotor",
+      "root_part_id": "Rotor_FL",
+      "parts": [
+        {
+          "component_id": "Rotor_FL",
+          "component_type": "Rotor",
+          "asset_path": "fpv-racing-drone/fpv-racing-drone.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0.08,
+            -0.082,
+            0.037
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Rotor_FR",
+          "component_type": "Rotor",
+          "asset_path": "fpv-racing-drone/fpv-racing-drone.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            -0.08,
+            -0.082,
+            0.037
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Rotor_RL",
+          "component_type": "Rotor",
+          "asset_path": "fpv-racing-drone/fpv-racing-drone.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0.08,
+            0.082,
+            0.037
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Rotor_RR",
+          "component_type": "Rotor",
+          "asset_path": "fpv-racing-drone/fpv-racing-drone.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            -0.08,
+            0.082,
+            0.037
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "hull",
+          "component_type": "MainBody",
+          "asset_path": "fpv-racing-drone/fpv-racing-drone.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0,
+            0,
+            0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 50.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "mrap-4x4",
+      "platform_name": "Mrap-4X4",
+      "platform_type": "TrackedUGV",
+      "root_part_id": "Turret",
+      "parts": [
+        {
+          "component_id": "Turret",
+          "component_type": "Unknown",
+          "asset_path": "mrap-4x4/mrap-4x4.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            0.75,
+            2.773
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_BL",
+          "component_type": "Wheel",
+          "asset_path": "mrap-4x4/mrap-4x4.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            1.06,
+            1.95,
+            0.583
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_BR",
+          "component_type": "Wheel",
+          "asset_path": "mrap-4x4/mrap-4x4.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            -1.06,
+            1.95,
+            0.583
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_FL",
+          "component_type": "Wheel",
+          "asset_path": "mrap-4x4/mrap-4x4.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            1.06,
+            -2.45,
+            0.583
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_FR",
+          "component_type": "Wheel",
+          "asset_path": "mrap-4x4/mrap-4x4.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            -1.06,
+            -2.45,
+            0.583
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Gun",
+          "component_type": "Unknown",
+          "asset_path": "mrap-4x4/mrap-4x4.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            -0.25,
+            0.803
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "hull",
+          "component_type": "MainBody",
+          "asset_path": "mrap-4x4/mrap-4x4.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0,
+            0,
+            0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 50.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "quadcopter-drone",
+      "platform_name": "Quadcopter-Drone",
+      "platform_type": "MultiRotor",
+      "root_part_id": "Rotor_FL",
+      "parts": [
+        {
+          "component_id": "Rotor_FL",
+          "component_type": "Rotor",
+          "asset_path": "quadcopter-drone/quadcopter-drone.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0.165,
+            -0.165,
+            0.148
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Rotor_FR",
+          "component_type": "Rotor",
+          "asset_path": "quadcopter-drone/quadcopter-drone.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            -0.165,
+            -0.165,
+            0.148
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Rotor_RL",
+          "component_type": "Rotor",
+          "asset_path": "quadcopter-drone/quadcopter-drone.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0.165,
+            0.165,
+            0.148
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Rotor_RR",
+          "component_type": "Rotor",
+          "asset_path": "quadcopter-drone/quadcopter-drone.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            -0.165,
+            0.165,
+            0.148
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "hull",
+          "component_type": "MainBody",
+          "asset_path": "quadcopter-drone/quadcopter-drone.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0,
+            0,
+            0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 50.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "tank_pivot",
+      "platform_name": "Tank Pivot",
+      "platform_type": "WheeledUGV",
+      "root_part_id": "Track_L",
+      "parts": [
+        {
+          "component_id": "Track_L",
+          "component_type": "Track",
+          "asset_path": "tank_pivot/tank_pivot.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            1.55,
+            0.3
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Track_R",
+          "component_type": "Track",
+          "asset_path": "tank_pivot/tank_pivot.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            -1.55,
+            0.3
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "TurretRing",
+          "component_type": "Unknown",
+          "asset_path": "tank_pivot/tank_pivot.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            0.0,
+            1.2
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_FL",
+          "component_type": "Wheel",
+          "asset_path": "tank_pivot/tank_pivot.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            2.2,
+            1.55,
+            0.3
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_FR",
+          "component_type": "Wheel",
+          "asset_path": "tank_pivot/tank_pivot.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            2.2,
+            -1.55,
+            0.3
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_RL",
+          "component_type": "Wheel",
+          "asset_path": "tank_pivot/tank_pivot.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            -2.2,
+            1.55,
+            0.3
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Wheel_RR",
+          "component_type": "Wheel",
+          "asset_path": "tank_pivot/tank_pivot.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            -2.2,
+            -1.55,
+            0.3
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "BarrelPivot",
+          "component_type": "Unknown",
+          "asset_path": "tank_pivot/tank_pivot.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            1.35,
+            0.0,
+            0.55
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "hull",
+          "component_type": "MainBody",
+          "asset_path": "tank_pivot/tank_pivot.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0,
+            0,
+            0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 50.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "vtol-fixed-wing-drone",
+      "platform_name": "Vtol-Fixed-Wing-Drone",
+      "platform_type": "MultiRotor",
+      "root_part_id": "Rotor_FL",
+      "parts": [
+        {
+          "component_id": "Rotor_FL",
+          "component_type": "Rotor",
+          "asset_path": "vtol-fixed-wing-drone/vtol-fixed-wing-drone.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0.4,
+            -0.42,
+            0.3736
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Rotor_FR",
+          "component_type": "Rotor",
+          "asset_path": "vtol-fixed-wing-drone/vtol-fixed-wing-drone.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            -0.4,
+            -0.42,
+            0.3736
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Rotor_Pusher",
+          "component_type": "Rotor",
+          "asset_path": "vtol-fixed-wing-drone/vtol-fixed-wing-drone.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            0.6364,
+            0.305
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Rotor_RL",
+          "component_type": "Rotor",
+          "asset_path": "vtol-fixed-wing-drone/vtol-fixed-wing-drone.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0.4,
+            0.5,
+            0.3736
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "Rotor_RR",
+          "component_type": "Rotor",
+          "asset_path": "vtol-fixed-wing-drone/vtol-fixed-wing-drone.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            -0.4,
+            0.5,
+            0.3736
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": true,
+          "max_damage": 30.0,
+          "is_critical": false
+        },
+        {
+          "component_id": "hull",
+          "component_type": "MainBody",
+          "asset_path": "vtol-fixed-wing-drone/vtol-fixed-wing-drone.fbx",
+          "parent_part_id": "",
+          "relative_location": [
+            0,
+            0,
+            0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 50.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "vinish_drones",
+      "platform_name": "drones",
+      "platform_type": "MultiRotor",
+      "root_part_id": "vinish_drones_MainBody",
+      "parts": [
+        {
+          "component_id": "vinish_drones_MainBody",
+          "component_type": "MainBody",
+          "asset_path": "vendor/vinish/drones/caged-inspection-drone.glb",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 100.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "vinish_military",
+      "platform_name": "military",
+      "platform_type": "Unknown",
+      "root_part_id": "vinish_military_MainBody",
+      "parts": [
+        {
+          "component_id": "vinish_military_MainBody",
+          "component_type": "MainBody",
+          "asset_path": "vendor/vinish/military/cargo-truck-6x6.glb",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 100.0,
+          "is_critical": true
+        }
+      ]
+    }
+  ]
+}
