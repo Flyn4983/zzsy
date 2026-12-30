@@ -403,3 +403,19 @@
 - 机检 +3：电池方向绕cycle单调+极值锚定、风比值复算/缺省 null、燃油越域拒
 - 审查跟踪表 §7 同步：S4/S7/S8/S9 状态更新（S7 语义裁剪残留并入 S10）
 - 全量回归 **1004 passed, 0 failed**
+
+### 18. 审查 S5 落地：m1 LOS 时间齐次化（两态连续时间 Markov 精确核）
+- 旧"逐 tick Bernoulli(p_los)+最小驻留"**非时间齐次**：翻转率 ∝ tick_rate，
+  120/60 Hz 气象信道阻塞统计不可比，动摇虚拟试验数据可比性（审查 S5）
+- 新核（`los_markov_flip_prob` 纯函数，channel.py）：总翻转率 1/T_c、平稳分布
+  (p_los, 1−p_los) 的 2 态 CTMC 精确采样 `P(→N)=(1−p_los)(1−e^{−dt/T_c})`；
+  **p_los 语义定死 = LOS 时间占比**（不再含糊为"逐 tick 命中率"）；
+  T_c=一次图传周期（video_latency_ms 注册参数导出，天气相干时间待 5.4 回填）
+- 数学性质机检钉死：任意 dt 平稳性严格（π·P 平衡方程）、半群性（平稳分布对
+  任意 dt 切分方案不变）、小 dt 一阶极限、退化端 p_los∈{0,1}、值域 fail-fast
+- `_last_flip_s` 最小驻留机制退场；退化端在 step 内钉死恒态（定值表测试语义不变，
+  不消耗随机数）；model_constants `los_dwell_s` → `los_markov_s` 溯源改写
+- e2e 核心断言：p_los=0.4 跑 60 s，120 vs 60 Hz 的 NLOS 占比（±0.03 内一致、
+  均 ≈0.6）**与翻转次数比 ∈[0.8,1.25]**——旧实现该比值 ≈2.0 必红
+- SPEC R-TIME-02 引用词"LOS 最小驻留"→"LOS Markov 时间基"；审查表 §7 加 S5 行
+- 机检 +9；全量回归 **1013 passed, 0 failed**（m1 既有 42 项行为断言零改动通过）

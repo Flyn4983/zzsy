@@ -22,6 +22,7 @@ from testbed.modules.m1_channel import (
     Module,
     SyntheticGeometryLosOracle,
     TableError,
+    los_markov_flip_prob,
 )
 from testbed.modules.m1_channel.los_oracle import LosAnswer, LosQuery
 
@@ -250,7 +251,7 @@ def test_table_missing_entry_raises():
 
 def test_module_nlos_path_through_table():
     """NLOS 出现时 insertion_db 确实取自注入表（信息层记录可见非零衰减值）。"""
-    m = build(oracle=fixed_los(0.0))  # 恒 NLOS（驻留到期后）
+    m = build(oracle=fixed_los(0.0))  # 恒 NLOS（退化端钉死恒态）
     recs, _ = run(m, 40)
     assert any(r.insertion_db > 0.0 for r in recs)
     assert all(r.nlos_reason == "los_state" or "shadow" in r.nlos_reason or r.insertion_db == 0.0 for r in recs)
@@ -580,3 +581,90 @@ def test_step_dt_mismatch_is_logged_not_silent():
     m = build(eff_base(**{"sys.clock.dt_s": 0.1}))
     m.step(0.2, view())
     assert any("sys.clock.dt_s" in d for d in m.diag()), m.diag()
+
+
+# --------------------------------------------------------------------------- #
+# 审查 S5：LOS 两态连续时间 Markov——时间齐次性（跨 tick_rate 统计可比）
+# --------------------------------------------------------------------------- #
+
+class TestLosMarkovKernel:
+    """精确核解析性质：平稳性/半群性/小 dt 一阶极限/退化端/定义域。"""
+
+    T_C = 0.12
+
+    def test_stationary_exact_any_dt(self):
+        """任意 dt 下 π=(p,1−p) 严格平稳：p·P(→N) = (1−p)·P(→L)。"""
+        for p in (0.05, 0.4, 0.7, 0.95):
+            for dt in (1 / 120, 1 / 60, 0.05, 0.12, 1.0):
+                pn = los_markov_flip_prob(p, True, dt, self.T_C)
+                pl = los_markov_flip_prob(p, False, dt, self.T_C)
+                assert p * pn == pytest.approx((1.0 - p) * pl, abs=1e-12)
+
+    def test_semigroup_stationarity_survives_any_schedule(self):
+        """半群性推论：从平稳分布出发，任意切分方案（dt 序列）积分后仍平稳。
+
+        这正是旧逐 tick Bernoulli 做不到的：观测统计与 tick_rate 无关。
+        """
+        p = 0.35
+
+        def frac(dts):
+            x = p  # 初值 = 平稳分布
+            for dt in dts:
+                pn = los_markov_flip_prob(p, True, dt, self.T_C)
+                pl = los_markov_flip_prob(p, False, dt, self.T_C)
+                x = x * (1.0 - pn) + (1.0 - x) * pl
+            return x
+
+        assert frac([1 / 120] * 144) == pytest.approx(frac([1 / 60] * 72), abs=1e-12)
+        assert frac([0.007, 0.19, 0.19, 0.003]) == pytest.approx(p, abs=1e-12)
+
+    def test_small_dt_first_order_limit(self):
+        """dt≪T_c 时核趋于速率式 P ≈ π_target·dt/T_c（速率 1/T_c 的 CTMC 定义）。"""
+        for p in (0.2, 0.8):
+            got = los_markov_flip_prob(p, True, 1e-4, self.T_C)
+            assert got == pytest.approx((1 - p) * 1e-4 / self.T_C, rel=2e-3)  # 余项 ≈ x/2
+
+    def test_degenerate_endpoints(self):
+        assert los_markov_flip_prob(1.0, True, 0.1, self.T_C) == 0.0
+        assert los_markov_flip_prob(0.0, False, 0.1, self.T_C) == 0.0
+        # 恒 p_los=0 时 LOS 态仍有恢复力（走向正确平稳态，非卡死）
+        assert los_markov_flip_prob(0.0, True, 0.1, self.T_C) > 0.0
+        assert los_markov_flip_prob(1.0, False, 0.1, self.T_C) > 0.0
+
+    @pytest.mark.parametrize("bad", [-0.1, 1.5, float("nan"), float("inf")])
+    def test_domain_fail_fast(self, bad):
+        with pytest.raises(ValueError):
+            los_markov_flip_prob(bad, True, 0.1, self.T_C)
+        for bad_t in (0.0, -1.0, float("nan"), float("inf")):
+            with pytest.raises(ValueError):
+                los_markov_flip_prob(0.5, True, bad_t, self.T_C)
+
+
+def _nlos_flip_stats(recs):
+    """由信息层记录反推信道统计：NLOS 占比与翻转次数/s（均匀插入表 ⇒ ins>0 ⇔ NLOS）。"""
+    ind = [r.insertion_db > 0.0 for r in recs]
+    frac = sum(ind) / len(ind)
+    flips = sum(1 for a, b in zip(ind, ind[1:]) if a != b)
+    return frac, flips
+
+
+def test_channel_statistics_invariant_across_tick_rates():
+    """S5 核心 e2e：同一物理时长（60 s，p_los=0.4）跑 120/60 Hz——
+
+    ① NLOS 时间占比 ≈ 0.6 且两率一致（±0.05 / ±0.03）；
+    ② **翻转次数跨率可比**（比值 ∈[0.8,1.25]）：旧逐 tick Bernoulli 的
+    翻转率 ∝ tick_rate（120 Hz ≈ 2× 60 Hz），本核只随 T_c 走。
+    """
+    p_los, t_sim = 0.4, 60.0
+    stats = {}
+    for hz in (120, 60):
+        dt = 1.0 / hz
+        m = build(eff_base(video_loss_rate=0.0, **{"sys.clock.dt_s": dt}),
+                  oracle=fixed_los(p_los), table=insertion_table(uniform=8.0))
+        recs, _ = run_at(m, int(t_sim * hz), dt)
+        stats[hz] = _nlos_flip_stats(recs[10:])
+    f120, n120 = stats[120]
+    f60, n60 = stats[60]
+    assert abs(f120 - 0.6) < 0.05 and abs(f60 - 0.6) < 0.05, f"平稳占比失真: {stats}"
+    assert abs(f120 - f60) < 0.03, f"占比跨率漂移: {f120} vs {f60}"
+    assert 0.8 <= n120 / n60 <= 1.25, f"翻转率仍随 tick_rate 漂移: {n120} vs {n60}"

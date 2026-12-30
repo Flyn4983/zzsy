@@ -144,7 +144,7 @@ public/assessment 是否相交、以及"仅改 presentation 参数 ⇒ `trace`/`
 
 - **裁决**：二者是**同一事实的两种写法**。装配后若 `|dt_s − 1/f| > 1e-6·max(1/f, dt_s)`
   ⇒ `AssemblyError(R-TIME-02)`，**不取任一**、不自动折算、不 clamp。
-- **为什么**：`u_tick=1/(√12·f)`、LOS 最小驻留、停摆阈值全都引用"内核步长"，两处不一致时
+- **为什么**：`u_tick=1/(√12·f)`、LOS Markov 时间基（T_c 采样步长）、停摆阈值全都引用"内核步长"，两处不一致时
   这些量的取值没有答案，而 manifest 看起来是自洽的——最坏的一类缺陷（错得看不出错了）。
 - **落地**：`testbed/x/assembly.py::assemble()` 收口处（L4 校验之后、生成 `EffectiveConfig` 之前）。
 - **证据**：`tests/test_x_assembly.py::test_dt_s_and_tick_rate_must_agree_r_time_02`。

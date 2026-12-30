@@ -15,8 +15,11 @@ tests/test_m1_presentation_invariance.py 逐字节守住。
   insertion_db_t：LOS 态取 0，NLOS 态查注入的离线表（§18.4）；
   满量程 = m1_channel.insertion_db 注册表值域上界（经 `param_domains` 注入，
   缺省回退 registry v0.3.0 同值 25 dB 并记 diag）。
-- LOS/NLOS 状态每 tick 以 oracle 的 p_los 抽签，带最小驻留（驻留 = video_latency_ms，
-  注册参数导出的"一次图传周期"）。
+- LOS/NLOS 状态 = **两态连续时间 Markov**（审查 S5）：平稳分布 = oracle 的
+  ``p_los``（=LOS 时间占比），平均循环 T_c = 一次图传周期（注册参数导出）；
+  精确核 ``P(翻转)=π_target·(1−e^{−dt/T_c})`` 时间齐次，跨 tick_rate 信道统计
+  可比（旧"逐 tick Bernoulli+最小驻留"非时间齐次：120 Hz 与 60 Hz 的
+  阻塞次数/时长分布不可比，虚拟试验气象数据因此失真）。
 - 操作员可见态：freeze ⇒ 旧帧挂账（staleness 单调增）；black ⇒ observable=False；
   lowres ⇒ denied_fields 追加 "video_hi_res"。
 - GNSS：degrade ⇒ 位置估计加 σ=gnss_noise_m 噪声；jam ⇒ 位置字段剥夺
@@ -173,6 +176,28 @@ class _TimerJob:
         return (self.fire_time_s, self.seq) < (other.fire_time_s, other.seq)
 
 
+def los_markov_flip_prob(p_los: float, in_los: bool, dt_s: float, coherence_s: float) -> float:
+    """LOS/NLOS 两态连续时间 Markov 的精确翻转概率（审查 S5，时间齐次化）。
+
+    精确核（总翻转率 1/T_c、平稳分布 (p_los, 1−p_los) 的 2 态 CTMC）：
+    ``P(LOS→NLOS) = (1−p_los)·(1−e^{−dt/T_c})``，``P(NLOS→LOS) = p_los·(1−e^{−dt/T_c})``。
+    性质（tests 机检钉住）：
+    - 平稳性：对**任意** dt 严格有 ``p_los·P(→N) = (1−p_los)·P(→L)`` ⇒ LOS 时间
+      占比恒等于 oracle p_los（物理语义：p_los = LOS 时间占比，而非逐 tick 命中率）；
+    - 半群性：dt1+dt2 的核 = 两步核复合 ⇒ 观测统计与 tick_rate 无关（旧逐 tick
+      Bernoulli 违背此条，120/60 Hz 气象信道统计不可比）；
+    - 退化端：p_los=1 永不离 LOS、p_los=0 永不离 NLOS（定值表测试钉死恒态）。
+    """
+    for name, v in (("dt_s", dt_s), ("coherence_s", coherence_s)):
+        if not math.isfinite(v) or v <= 0.0:
+            raise ValueError(f"{name} 须为正有限数，实得 {v!r}")
+    if not (0.0 <= p_los <= 1.0) or not math.isfinite(p_los):
+        raise ValueError(f"p_los 越界: value={p_los!r} allowed=[0.0, 1.0]")
+    if in_los:
+        return (1.0 - p_los) * (1.0 - math.exp(-dt_s / coherence_s))
+    return p_los * (1.0 - math.exp(-dt_s / coherence_s))
+
+
 class Module:
     """m1_channel 模块（SPEC §5 契约：meta / configure / self_check / reset / step）。"""
 
@@ -200,7 +225,6 @@ class Module:
         self._last_frame_ms: Dict[str, int] = {}     # 最后成功投递帧的 sim 时刻
         self._ctrl_latest_ms: Dict[str, int] = {}    # 最后成功控制包时刻
         self._los_state: Dict[str, bool] = {}        # True=LOS
-        self._last_flip_s: Dict[str, float] = {}
         self._video_degraded: Dict[str, bool] = {}
         self._ctrl_degraded: Dict[str, bool] = {}
         self._positions: Dict[str, Tuple[float, float, float]] = {}
@@ -229,7 +253,11 @@ class Module:
                                  "（R-TIME-03 导出式；下界=两个内核步，上界随声明的控制时延放宽，"
                                  "禁止散写魔数）",
                 "insertion_full_scale_db": ":= m1_channel.insertion_db 注册表值域上界（param_domains 注入）",
-                "los_dwell_s": ":= m1_channel.video_latency_ms/1000（NLOS 最小驻留 = 一次图传周期）",
+                "los_markov_s": "两态连续时间 Markov（审查 S5，替换旧逐 tick Bernoulli+最小驻留）："
+                                "平均循环 T_c:= m1_channel.video_latency_ms/1000（注册参数导出，"
+                                "天气相干时间待 Phase 5.4 回填标定）；平稳分布=oracle p_los，"
+                                "精确核 P(→NLOS)=(1−p_los)(1−e^{−dt/T_c})、P(→LOS)=p_los(1−e^{−dt/T_c})，"
+                                "任意 dt 平稳性严格保持 ⇒ 跨 tick_rate 统计可比；p_los∈{0,1} 钉死恒态",
                 "ray_jitter_m": "5.0（(自)，仅 SyntheticGeometryLosOracle 采样射线用，UMi UE 散布量级）",
             },
         )
@@ -349,7 +377,6 @@ class Module:
         self._last_frame_ms = {}
         self._ctrl_latest_ms = {}
         self._los_state = {}
-        self._last_flip_s = {}
         self._video_degraded = {}
         self._ctrl_degraded = {}
         self._positions = {}
@@ -410,7 +437,6 @@ class Module:
                 self._last_frame_ms[eid] = 0
                 self._ctrl_latest_ms[eid] = 0
                 self._los_state[eid] = True
-                self._last_flip_s[eid] = 0.0
                 self._video_degraded[eid] = False
                 self._ctrl_degraded[eid] = False
 
@@ -425,16 +451,17 @@ class Module:
             if not (0.0 <= p_los <= 1.0) or not math.isfinite(p_los):
                 raise ValueError(f"los_oracle 返回 p_los 越界: value={p_los!r} allowed=[0.0, 1.0]")
 
-            # LOS 状态抽签（最小驻留 = 一次图传周期，防逐 tick 抖动）
-            want_los = rng.random("los_draw") < p_los
-            prev = self._los_state[eid]
-            if want_los == prev:
-                state = prev
-            elif self._sim_time_s - self._last_flip_s[eid] >= latency_s:
-                state = want_los
-                self._last_flip_s[eid] = self._sim_time_s
+            # LOS 抽签（审查 S5）：两态连续时间 Markov 精确核（见模块头与
+            # model_constants["los_markov_s"]）。旧逐 tick Bernoulli 非时间齐次，
+            # 气象信道统计随 tick_rate 漂移；本核任意 dt 平稳分布严格 = p_los。
+            if p_los >= 1.0:
+                state = True  # 退化端钉死恒态（平稳分布退化，不消耗随机数）
+            elif p_los <= 0.0:
+                state = False
             else:
-                state = prev
+                prev = self._los_state[eid]
+                p_flip = los_markov_flip_prob(p_los, prev, dt, latency_s)
+                state = (not prev) if rng.random("los_draw") < p_flip else prev
             self._los_state[eid] = state
 
             # 本帧衰减与投递概率（NLOS 才查离线表；表外/缺项 ⇒ TableError 上抛）

@@ -18,6 +18,7 @@ from .channel import (
     Module,
     ModuleMeta,
     OperatorViewRecord,
+    los_markov_flip_prob,
 )
 from .los_oracle import GoldenTableLosOracle, LosAnswer, LosOracle, LosQuery, SyntheticGeometryLosOracle
 from .params import (
@@ -51,4 +52,5 @@ __all__ = [
     "StreamRng",
     "SyntheticGeometryLosOracle",
     "TableError",
+    "los_markov_flip_prob",
 ]
