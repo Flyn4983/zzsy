@@ -1,0 +1,84 @@
+"""关卡无头生成管线机检（场景落地链路·占位阶段）。
+
+链路：scene_pack_registry.json →(UE 无头 gen_levels_from_scene_pack)→
+/Game/Maps/Gen/L_Gen_<terrain> + level_generation_manifest.json。
+本测试守护宿主侧可验证环节（不启动 UE）：
+1. 上次生成 ok、terrain 词条与注册表覆盖完全一致（缺口禁止静默）；
+2. 每条词条带成熟度标记 + 非空 upgrade_notes（回补指引，词表与资产一致）；
+3. .umap 真实落盘且非空壳（created/adopted 必须有 actors 证据）；
+4. UE 侧脚本语法合法（宿主无法 import unreal，至少 py_compile）。
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import py_compile
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+REGISTRY_JSON = REPO / "plans" / "scenarios" / "scene_pack_registry.json"
+MANIFEST_JSON = REPO / "plans" / "scenarios" / "level_generation_manifest.json"
+
+ALLOWED_ACTIONS = {"created", "reused", "adopted"}
+# 与 tools/editor_py/gen_levels_from_scene_pack.py 的 MATURITY 保持一致
+MATURITY_PLACEHOLDER = "generated_placeholder"
+
+
+@pytest.fixture(scope="module")
+def registry():
+    return json.loads(REGISTRY_JSON.read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def manifest():
+    return json.loads(MANIFEST_JSON.read_text(encoding="utf-8"))
+
+
+class TestGenerationManifest:
+    def test_last_generation_ok(self, manifest):
+        r = manifest["result"]
+        assert r["ok"] is True, r["errors"]
+        assert r["entries"], "清单为空"
+
+    def test_terrain_entries_match_registry_coverage(self, registry, manifest):
+        want = set(registry["terrain_coverage"])
+        got = {e["terrain"] for e in manifest["result"]["entries"]}
+        assert got == want, f"terrain 词条漂移: 缺 {want - got} 多 {got - want}"
+
+    def test_each_entry_carries_maturity_and_upgrade_notes(self, manifest):
+        for e in manifest["result"]["entries"]:
+            assert e["action"] in ALLOWED_ACTIONS, e
+            assert e["asset_maturity"] == MATURITY_PLACEHOLDER, e["terrain"]
+            assert e["upgrade_notes"], f"{e['terrain']} 占位关卡必须带回补指引"
+
+    def test_evidence_backed_levels_exist_on_disk(self, manifest):
+        for e in manifest["result"]["entries"]:
+            rel = "Content/" + e["level_path"].removeprefix("/Game/") + ".umap"
+            path = REPO / rel
+            assert path.exists(), f"关卡未落盘: {rel}"
+            if e["action"] in ("created", "adopted"):
+                # 空壳关卡历史上出现过（6.3KB vs 满配 16.7KB），证据+体积双检
+                assert (e.get("actors_spawned") or 0) >= 5, e
+                assert path.stat().st_size > 8192, \
+                    f"{rel} 体积异常，疑似空壳: {path.stat().st_size}B"
+
+    def test_evidence_set_is_monotonic(self, manifest):
+        """证据必须全量累积：曾实测/采纳的词条永远携带 actors 证据。
+
+        历史 bug：证据规则漏 reused 继承 → ok 集合逐轮互斥振荡，
+        每轮都重载实测一半关卡。收敛态应为全体词条 actors_spawned>0。
+        """
+        r = manifest["result"]
+        assert r["ok"] is True
+        for e in r["entries"]:
+            assert (e.get("actors_spawned") or 0) > 0, \
+                f"{e['terrain']} 证据丢失（action={e['action']}），检查 _load_prev_evidence"
+        assert set(r["diag"]["ok_terrains"]) == {e["terrain"] for e in r["entries"]}, \
+            "证据集合未覆盖全部 terrain，未收敛"
+
+    def test_generator_script_compiles(self):
+        py_compile.compile(
+            str(REPO / "tools" / "editor_py" / "gen_levels_from_scene_pack.py"),
+            doraise=True)

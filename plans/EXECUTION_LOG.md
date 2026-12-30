@@ -228,3 +228,22 @@
 - 机检 `tests/test_umg_generation_pipeline.py`（6 条）：spec 新鲜度、基类合法、
   enum 词表与编译器同源、清单 ok + uasset 真实落盘 + 成熟度标记、UE 脚本 py_compile
 - 验证：UE 无头生成 2 次（created→reused 幂等验证）；全量回归 **908 passed, 0 failed**
+
+### 7. 关卡无头生成管线（Phase 5.3.3 场景落地·占位阶段）
+- `tools/editor_py/gen_levels_from_scene_pack.py`：按 scene_pack_registry 的 terrain
+  词表无头生成 `/Game/Maps/Gen/L_Gen_<terrain>` 5 关（地面占位+定向光+天光+大气+雾），
+  出清单 `level_generation_manifest.json`；全部标 `generated_placeholder`，
+  逐地形 upgrade_notes 写明 DEM 源与补全步骤（Landscape 落地时回补）
+- 本引擎构建未向 Python 暴露 LandscapeImportHelper → 高度图无头导入暂不可行，
+  走"先通链路+标记补全"规则；实测 island/mountain/urban 各 5 actor、.umap 16.7KB
+- 复用判定采用**证据链**：清单 actors_spawned>0 直接 reused；无证据的已存在关卡
+  加载实测，≥5 actor 采纳（adopted）补证，空壳则报错要求进程外删 .umap——
+  同进程 delete→new_level 不可靠（包状态残留致 new_level 失败），曾留下 6.3KB 空壳
+- **排障记录（证据振荡）**：created/adopted/reused 三类动作逐轮互斥、每轮重载实测
+  一半关卡。用 diag 字段（ok_terrains/raw_evidence_actions/mtime）+ 宿主 stub-unreal
+  离线复现定位：真因是 `_load_prev_evidence` 过滤规则漏 `reused` 继承，证据只活一轮；
+  （曾误疑 UE Python open() 读旧文件，mtime 指纹证伪）。修复后连跑两轮全 reused 收敛
+- 机检 `tests/test_level_generation_pipeline.py`（6 条）：词条与注册表覆盖一致、
+  成熟度+回补指引非空、.umap 落盘+体积防空壳、**证据单调收敛**、UE 脚本 py_compile
+- 验证：UE 无头连跑 2 轮稳定（GEN=0，全 reused+actors=5）；全量回归 **913 passed, 0 failed**
+- 下一步：想定编译时 terrain→L_Gen_* 兜底 map 解析；OSM parsed.json 建筑体灌入 urban/city

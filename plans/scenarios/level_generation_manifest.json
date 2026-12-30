@@ -1,0 +1,96 @@
+{
+  "engine": "5.9.0-61469031+++UE5+Release-5.9",
+  "generated_on": "2026-12-30",
+  "generator": "tools/editor_py/gen_levels_from_scene_pack.py",
+  "note": "L_Gen_* 为链路占位关卡（地面+光照+大气）；真实地形按 upgrade_notes 回补",
+  "result": {
+    "diag": {
+      "ok_terrains": [
+        "city",
+        "desert",
+        "island",
+        "mountain",
+        "urban"
+      ],
+      "prev_actors": {
+        "city": 5,
+        "desert": 5,
+        "island": 5,
+        "mountain": 5,
+        "urban": 5
+      },
+      "raw_evidence_actions": {
+        "city": "reused",
+        "desert": "reused",
+        "island": "reused",
+        "mountain": "reused",
+        "urban": "reused"
+      }
+    },
+    "entries": [
+      {
+        "action": "reused",
+        "actors_spawned": 5,
+        "asset_maturity": "generated_placeholder",
+        "level_path": "/Game/Maps/Gen/L_Gen_city",
+        "placeholder_size_m": 4000.0,
+        "terrain": "city",
+        "upgrade_notes": [
+          "用 ArtSrc/geo/real_denver_city.npz 建 Landscape + OSM parsed.json 建筑体（PCG/UDS）",
+          "biome: dirt/grass"
+        ]
+      },
+      {
+        "action": "reused",
+        "actors_spawned": 5,
+        "asset_maturity": "generated_placeholder",
+        "level_path": "/Game/Maps/Gen/L_Gen_desert",
+        "placeholder_size_m": 2000.0,
+        "terrain": "desert",
+        "upgrade_notes": [
+          "先按注册表缺口说明抓沙漠 DEM；过渡期地面用 sand biome 纯色",
+          "biome: sand"
+        ]
+      },
+      {
+        "action": "reused",
+        "actors_spawned": 5,
+        "asset_maturity": "generated_placeholder",
+        "level_path": "/Game/Maps/Gen/L_Gen_island",
+        "placeholder_size_m": 2000.0,
+        "terrain": "island",
+        "upgrade_notes": [
+          "需带水深 coastal DEM + 程序水面（Water 插件）；过渡期 real_alps 海岸段",
+          "biome: sand/rock + water"
+        ]
+      },
+      {
+        "action": "reused",
+        "actors_spawned": 5,
+        "asset_maturity": "generated_placeholder",
+        "level_path": "/Game/Maps/Gen/L_Gen_mountain",
+        "placeholder_size_m": 4000.0,
+        "terrain": "mountain",
+        "upgrade_notes": [
+          "用 ArtSrc/geo/real_alps_hm.png（u16, 512², 约27km）在编辑器 GUI 建 Landscape；或等引擎暴露 LandscapeImportHelper 后无头导入",
+          "biome: rock/snow 混合（ArtSrc/vendor/terrain_biomes）"
+        ]
+      },
+      {
+        "action": "reused",
+        "actors_spawned": 5,
+        "asset_maturity": "generated_placeholder",
+        "level_path": "/Game/Maps/Gen/L_Gen_urban",
+        "placeholder_size_m": 4000.0,
+        "terrain": "urban",
+        "upgrade_notes": [
+          "同 city：real_denver_city + OSM parsed.json",
+          "biome: dirt/grass"
+        ]
+      }
+    ],
+    "errors": [],
+    "ok": true
+  },
+  "schema_version": "1.0.0"
+}
