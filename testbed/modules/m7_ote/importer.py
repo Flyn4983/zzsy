@@ -92,11 +92,37 @@ def import_trial_csv(path: Path) -> List[TrialEvent]:
 
 
 def import_trial_json(path: Path) -> List[TrialEvent]:
-    """从 JSON 导入试验事件。"""
+    """从 JSON/JSONL 导入试验事件。
+
+    支持两种格式：
+    - JSON 数组：[{"timestamp_us":...,...},...]
+    - JSONL：每行一个独立的 JSON 对象
+    """
     path = Path(path)
     if not path.exists():
         raise OTEImportError(fmt_err(rule("R-OTE-22"), "trial_data_path", str(path), "文件必须存在"))
 
+    suffix = path.suffix.lower()
+    events: List[TrialEvent] = []
+
+    if suffix == ".jsonl":
+        # JSONL：逐行解析
+        with path.open("r", encoding="utf-8") as f:
+            for lineno, line in enumerate(f, start=1):
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    item = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise OTEImportError(
+                        fmt_err(rule("R-OTE-22"), f"{path.name}:{lineno}", line[:80], "有效 JSON 对象",
+                                f"第 {lineno} 行 JSON 解析失败: {exc}")
+                    ) from exc
+                _append_trial_event(events, item, lineno, path.stem)
+        return events
+
+    # JSON 数组
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
@@ -110,52 +136,56 @@ def import_trial_json(path: Path) -> List[TrialEvent]:
             fmt_err(rule("R-OTE-22"), "trial_data_root", type(data).__name__, "JSON 数组")
         )
 
-    events: List[TrialEvent] = []
     for idx, item in enumerate(data):
         if not isinstance(item, dict):
             raise OTEImportError(
                 fmt_err(rule("R-OTE-23"), f"item[{idx}]", type(item).__name__, "JSON 对象")
             )
-        missing = [fld for fld in REQUIRED_TRIAL_FIELDS if fld not in item]
-        if missing:
-            raise OTEImportError(
-                fmt_err(rule("R-OTE-23"), f"item[{idx}].fields", missing, f"必须包含 {REQUIRED_TRIAL_FIELDS}")
-            )
-        try:
-            ts = int(item["timestamp_us"])
-        except (ValueError, TypeError) as exc:
-            raise OTEImportError(
-                fmt_err(rule("R-OTE-23"), f"item[{idx}].timestamp_us", item.get("timestamp_us"), "int64 微秒",
-                        f"解析失败: {exc}")
-            ) from exc
-        pid = str(item["platform_id"]).strip()
-        if not pid:
-            raise OTEImportError(fmt_err(rule("R-OTE-23"), f"item[{idx}].platform_id", "<空>", "非空字符串"))
-        kind = str(item["event_kind"]).strip()
-        if not kind:
-            raise OTEImportError(fmt_err(rule("R-OTE-23"), f"item[{idx}].event_kind", "<空>", "非空字符串"))
-        payload = _parse_payload(item.get("payload", {}))
-        source = str(item.get("source_trial_id", path.stem)).strip()
-        events.append(TrialEvent(
-            timestamp_us=ts,
-            platform_id=pid,
-            event_kind=kind,
-            payload=payload,
-            source_trial_id=source,
-        ))
+        _append_trial_event(events, item, idx, path.stem)
     return events
 
 
+def _append_trial_event(events: List[TrialEvent], item: Dict[str, Any], idx: int, source_default: str) -> None:
+    """将单个事件项解析为 TrialEvent 并追加到 events 列表。"""
+    missing = [fld for fld in REQUIRED_TRIAL_FIELDS if fld not in item]
+    if missing:
+        raise OTEImportError(
+            fmt_err(rule("R-OTE-23"), f"item[{idx}].fields", missing, f"必须包含 {REQUIRED_TRIAL_FIELDS}")
+        )
+    try:
+        ts = int(item["timestamp_us"])
+    except (ValueError, TypeError) as exc:
+        raise OTEImportError(
+            fmt_err(rule("R-OTE-23"), f"item[{idx}].timestamp_us", item.get("timestamp_us"), "int64 微秒",
+                    f"解析失败: {exc}")
+        ) from exc
+    pid = str(item["platform_id"]).strip()
+    if not pid:
+        raise OTEImportError(fmt_err(rule("R-OTE-23"), f"item[{idx}].platform_id", "<空>", "非空字符串"))
+    kind = str(item["event_kind"]).strip()
+    if not kind:
+        raise OTEImportError(fmt_err(rule("R-OTE-23"), f"item[{idx}].event_kind", "<空>", "非空字符串"))
+    payload = _parse_payload(item.get("payload", {}))
+    source = str(item.get("source_trial_id", source_default)).strip()
+    events.append(TrialEvent(
+        timestamp_us=ts,
+        platform_id=pid,
+        event_kind=kind,
+        payload=payload,
+        source_trial_id=source,
+    ))
+
+
 def import_trial(path: Path) -> List[TrialEvent]:
-    """按后缀自动选择 CSV/JSON 导入。"""
+    """按后缀自动选择 CSV/JSON/JSONL 导入。"""
     path = Path(path)
     suffix = path.suffix.lower()
     if suffix == ".csv":
         return import_trial_csv(path)
-    if suffix == ".json":
+    if suffix in (".json", ".jsonl"):
         return import_trial_json(path)
     raise OTEImportError(
-        fmt_err(rule("R-OTE-22"), "trial_data_path", suffix, ".csv 或 .json",
+        fmt_err(rule("R-OTE-22"), "trial_data_path", suffix, ".csv/.json/.jsonl",
                 f"不支持的扩展名：{suffix}")
     )
 
