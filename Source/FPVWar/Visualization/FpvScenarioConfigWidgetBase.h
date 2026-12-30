@@ -39,6 +39,27 @@ struct FPVWAR_API FConfigParameter
 	FConfigParameter() = default;
 };
 
+/** 可加载关卡选项（供 GUI 关卡下拉；数据驱动自磁盘实际资产，不写死清单） */
+USTRUCT(BlueprintType)
+struct FPVWAR_API FLevelOption
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Level")
+	FString MapPath;              // UE 资产路径，如 /Game/Maps/Gen/L_Gen_urban
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Level")
+	FString DisplayName;          // 展示名（生成关卡取 L_Gen_<terrain> 的 terrain）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Level")
+	FString Source;               // "generated"（无头生成占位）/ "authored"（手工/真实）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config|Level")
+	FString AssetMaturity;        // 与资产成熟度词表一致；authored 可为空
+
+	FLevelOption() = default;
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnParamChanged, FString, ParamId, FString, NewValue);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnConfigSaved);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnConfigLoaded, FString, ConfigPath);
@@ -80,6 +101,15 @@ public:
 	/** 从段一想定包 JSON 加载（段一输出的想定包） */
 	UFUNCTION(BlueprintCallable, Category = "Config|File")
 	void LoadFromScenarioPackage(const FString& JsonPath);
+
+	// ---------- 关卡选择（数据驱动：扫盘上的 .umap，不写死词表） ----------
+	/** 列出当前工程可加载关卡（/Game/Maps/Gen 生成关卡 + Content/Maps 其余手工关卡） */
+	UFUNCTION(BlueprintCallable, Category = "Config|Level", meta = (DisplayName = "List Available Levels"))
+	TArray<FLevelOption> ListAvailableLevels() const;
+
+	/** 按 terrain 关键字兜底解析关卡（对应 testbed/s0/map_resolver 的兜底语义）；无匹配返回空 */
+	UFUNCTION(BlueprintCallable, Category = "Config|Level")
+	FString ResolveLevelForTerrain(const FString& Terrain) const;
 
 	// ---------- 事件 ----------
 	UPROPERTY(BlueprintAssignable, Category = "Config|Param")

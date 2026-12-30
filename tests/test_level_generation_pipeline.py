@@ -97,3 +97,24 @@ class TestGenerationManifest:
         py_compile.compile(
             str(REPO / "tools" / "editor_py" / "gen_levels_from_scene_pack.py"),
             doraise=True)
+
+
+class TestCxxLevelApi:
+    """C++ 基类关卡选择 API 静态守护（运行时验证见 EXECUTION_LOG 冒烟记录）"""
+
+    def test_header_declares_level_api(self):
+        h = (REPO / "Source/FPVWar/Visualization/FpvScenarioConfigWidgetBase.h") \
+            .read_text(encoding="utf-8")
+        assert "struct FPVWAR_API FLevelOption" in h
+        assert "TArray<FLevelOption> ListAvailableLevels() const;" in h
+        assert "FString ResolveLevelForTerrain(const FString& Terrain) const;" in h
+        # 必须是 BlueprintCallable：UMG/蓝图可见（本项目"配置即界面"的接口前提）
+        for fn in ("ListAvailableLevels", "ResolveLevelForTerrain"):
+            i = h.index(fn + "(")
+            assert "UFUNCTION" in h[max(0, i - 200):i], fn
+
+    def test_impl_scans_generated_dir(self):
+        c = (REPO / "Source/FPVWar/Visualization/FpvScenarioConfigWidgetBase.cpp") \
+            .read_text(encoding="utf-8")
+        assert "Maps/Gen" in c and ".umap" in c
+        assert "generated_placeholder" in c

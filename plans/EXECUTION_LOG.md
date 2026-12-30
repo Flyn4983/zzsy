@@ -273,3 +273,19 @@
 - 机检新增 `test_city_urban_levels_carry_osm_buildings`；证据/体积阈值随建筑数联动
 - 成熟度仍 generated_placeholder，upgrade_notes 补"外接盒→真实多边形拉伸/立面材质"待办
 - 验证：全量回归 **921 passed, 0 failed**
+
+### 10. C++ 基类关卡选择 API（GUI 关卡下拉·数据驱动）
+- `UFpvScenarioConfigWidgetBase` 新增 `FLevelOption`（map_path/display_name/source/
+  asset_maturity）+ `ListAvailableLevels()`/`ResolveLevelForTerrain(terrain)`，
+  均 BlueprintCallable；**以磁盘真实 .umap 为准**扫 `Content/Maps/Gen`（generated/
+  generated_placeholder）+ `Content/Maps` 直属（authored），资产不在不进下拉，防幽灵选项
+- `ResolveLevelForTerrain` 与 Python 侧 `map_resolver` 同语义（L_Gen_<terrain>
+  精确匹配、大小写不敏感、无匹配返回空）
+- 运行时冒烟（UE commandlet 直调 `w.list_available_levels()`）：**11 项**
+  （6 张原仓库手工图 + 5 张生成图），`urban→/Game/Maps/Gen/L_Gen_urban`、
+  `DESERT→desert`、`mars→空`，全部符合预期
+- 排障备忘：`call_method` 带签名串（`Xxx() -> TArray<FLevelOption>`）找不到函数，
+  **无参函数直接 `w.list_available_levels()` snake_case 直调即可**；
+  UHT gen.cpp 有符号≠签名可用，先 dir() 确认绑定名
+- 机检 +2（头文件声明+UFUNCTION 守护、实现扫目录守护）；编译 BUILD_EXIT=0；
+  全量回归 **923 passed, 0 failed**

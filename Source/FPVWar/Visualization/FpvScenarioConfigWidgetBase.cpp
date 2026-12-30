@@ -133,3 +133,69 @@ void UFpvScenarioConfigWidgetBase::BroadcastParamChanged(const FString& ParamId,
 {
 	OnParamChanged.Broadcast(ParamId, NewValue);
 }
+
+// ---------- 关卡选择 ----------
+// 说明：不读 level_generation_manifest.json（那是宿主侧机检真源），
+// 这里以磁盘上真实存在的 .umap 为准——资产不在就不进下拉，天然防"幽灵选项"。
+
+TArray<FLevelOption> UFpvScenarioConfigWidgetBase::ListAvailableLevels() const
+{
+	TArray<FLevelOption> Out;
+	IPlatformFile& Platform = FPlatformFileManager::Get().GetPlatformFile();
+
+	// 1) 生成关卡目录：/Game/Maps/Gen/L_Gen_<terrain>
+	const FString GenDir = FPaths::ProjectContentDir() / TEXT("Maps/Gen");
+	TArray<FString> UmapFiles;
+	Platform.FindFiles(UmapFiles, *GenDir, TEXT(".umap"));
+	for (const FString& File : UmapFiles)
+	{
+		FLevelOption Opt;
+		const FString Name = FPaths::GetBaseFilename(File); // L_Gen_urban
+		Opt.MapPath = TEXT("/Game/Maps/Gen/") + Name;
+		Opt.DisplayName = Name.StartsWith(TEXT("L_Gen_"))
+			? Name.RightChop(6) + TEXT("（生成占位）")
+			: Name;
+		Opt.Source = TEXT("generated");
+		Opt.AssetMaturity = TEXT("generated_placeholder");
+		Out.Add(MoveTemp(Opt));
+	}
+
+	// 2) 手工/真实关卡：Content/Maps 直属（不含 Gen 子目录）
+	const FString MapsDir = FPaths::ProjectContentDir() / TEXT("Maps");
+	TArray<FString> DirNames;
+	Platform.FindFiles(DirNames, *MapsDir, TEXT(".umap"));
+	for (const FString& File : DirNames)
+	{
+		FLevelOption Opt;
+		const FString Name = FPaths::GetBaseFilename(File);
+		Opt.MapPath = TEXT("/Game/Maps/") + Name;
+		Opt.DisplayName = Name;
+		Opt.Source = TEXT("authored");
+		Opt.AssetMaturity.Reset();
+		Out.Add(MoveTemp(Opt));
+	}
+
+	Out.Sort([](const FLevelOption& A, const FLevelOption& B)
+	{
+		return A.MapPath < B.MapPath;
+	});
+	return Out;
+}
+
+FString UFpvScenarioConfigWidgetBase::ResolveLevelForTerrain(const FString& Terrain) const
+{
+	if (Terrain.IsEmpty())
+	{
+		return FString();
+	}
+	// 与 Python 侧 map_resolver 同语义：优先 L_Gen_<terrain> 精确匹配
+	const FString Exact = TEXT("/Game/Maps/Gen/L_Gen_") + Terrain.ToLower();
+	for (const FLevelOption& Opt : ListAvailableLevels())
+	{
+		if (Opt.MapPath.Compare(Exact, ESearchCase::IgnoreCase) == 0)
+		{
+			return Opt.MapPath;
+		}
+	}
+	return FString();
+}
