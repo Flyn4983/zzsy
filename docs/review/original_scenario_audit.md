@@ -243,6 +243,7 @@
 | S7 | ✅ 值域闸 / 🟡 语义裁剪 | 编译器新增 `fuel_pct ∈ [0,100]` 校验；"电动平台燃油语义噪声"的**按类型裁剪**并入 S10（sensors/底盘字段类型门）一并处理 |
 | S8 | ✅ 语义定死 | 表注释钉死方向（锂电池低温降容：正午=1.0 全局最大、夜间全局最小、夜→午单调回升）；dawn/noon/afternoon/dusk 四值按方向修正；**方向机检**钉住，反方向数据直接红；温度数值仍待 Phase 5.4 回填 |
 | S9 | ✅ 提示性透传 | 快照 `power_preview.wind_ratio_vs_typical`（场景风/该天气典型风比值，**零阈值零魔法数**，导调面板自行标红）；自动改风需气象一致性策略，另行立项 |
+| S10 | ✅ 已修复 | 编译器新增**类型字段交叉闸**（raw 键级，缺省注入前判）：`TYPE_FIELD_POLICY`——旋翼/固定翼/水面船**不写 chassis/gait**（无此语义块；飞行速度/舵推进未立项禁止借用轮式字段）、四足 chassis 仅 `max_speed_mps`+gait 全字段、轮/履底盘全字段不写 gait；`assets.sensors[].type` 词表闸（radar/eo_ir/ladar/acoustic）；**激活两个空旋钮**：`VALID_STEER_MODE/VALID_GAIT_MODE` 原声明未消费，现强制校验。四份出厂想定+schema 模板同步手术（文本级保注释，无下游消费方零风险） |
 | S5 | ✅ 已修复 | m1 LOS 抽签改**两态连续时间 Markov 精确核**：`P(→NLOS)=(1−p_los)(1−e^{−dt/T_c})`、`P(→LOS)=p_los(1−e^{−dt/T_c})`，p_los 语义定死为 **LOS 时间占比**（平稳分布）；T_c=一次图传周期（注册参数导出，天气相干时间待 5.4 回填）；平稳性任意 dt 严格、半群性 ⇒ 跨 tick_rate 统计可比；旧"逐 tick Bernoulli+最小驻留"删除（`_last_flip_s` 退场），退化端钉死恒态；纯函数 `los_markov_flip_prob` 解析可单测 |
 
 新增机检：`tests/test_s0_scenario_compiler.py::TestAuditGuards`（悬空目标/destroy 缺目标/平台越界/禁飞区越界/燃油越域 5 反例 + 出厂想定全过闸正例）、`tests/test_map_resolver.py::TestResolver::test_ground_coverage_warning`、`TestEnvEffectsTable::test_battery_capacity_direction_pinned`、`TestPerceptionSnapshot::test_wind_ratio_vs_typical`。出厂想定平台数变化引起的引脚同步（3→4）涉及 cli/e2e/s1_adapter 共 8 处。机检再加 `tests/test_m1_channel.py::TestLosMarkovKernel`（平稳/半群/极限/退化端/定义域 8 项）

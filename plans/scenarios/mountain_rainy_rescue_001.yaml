@@ -51,10 +51,7 @@ platforms:
       power_draw_move_watts: 210.0
 
     chassis:
-      steer_mode: "differential"
       max_speed_mps: 1.2          # 湿滑坡面降速
-      wheel_base_m: 0.5
-      track_width_m: 0.4
 
     gait:
       gait_mode: "climb"          # 攀爬步态（四足专用）
@@ -89,16 +86,7 @@ platforms:
       power_draw_idle_watts: 55.0
       power_draw_move_watts: 240.0
 
-    chassis:
-      steer_mode: "ackermann"
-      max_speed_mps: 12.0
-      wheel_base_m: 0.45
-      track_width_m: 0.4
 
-    gait:
-      gait_mode: "stand"
-      body_height_m: 0.2
-      stability_margin: 1.0
 
   - id: "mro_relay_01"
     type: "multi_rotor"
@@ -128,16 +116,7 @@ platforms:
       power_draw_idle_watts: 90.0
       power_draw_move_watts: 180.0
 
-    chassis:
-      steer_mode: "ackermann"
-      max_speed_mps: 10.0
-      wheel_base_m: 0.5
-      track_width_m: 0.45
 
-    gait:
-      gait_mode: "stand"
-      body_height_m: 0.25
-      stability_margin: 1.0
 
 forces:
   - id: "red_force"

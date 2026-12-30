@@ -20,7 +20,7 @@ import hashlib
 import json
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import yaml
 
@@ -309,6 +309,20 @@ class ScenarioCompiler:
     VALID_GAIT_MODE = ("stand", "walk", "trot", "bound", "crawl", "lie_down", "climb")
     # 允许的摄像头安装位置
     VALID_MOUNT = ("front", "rear", "bottom", "gimbal")
+    VALID_SENSOR_TYPE = ("radar", "eo_ir", "ladar", "acoustic")
+    # 审查 S10：类型字段交叉闸——平台只许声明本类型语义内的字段组（raw 键级，
+    # 缺省值注入前判定）。防"飞机带轮式底盘字段"这类复制模板污染参数空间：
+    # 虚拟试验扫描若把 ackermann/wheel_base 当旋翼因子，结论即失真。
+    _ALL_CHASSIS_FIELDS = ("steer_mode", "max_speed_mps", "wheel_base_m", "track_width_m")
+    _ALL_GAIT_FIELDS = ("gait_mode", "body_height_m", "stability_margin")
+    TYPE_FIELD_POLICY: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
+        "multi_rotor": ((), ()),      # 飞行器/水面船暂无地面底盘与步态语义块
+        "fixed_wing": ((), ()),
+        "surface_vessel": ((), ()),   # 舵/推进语义块未立项（schema 挂账）
+        "quadruped": (("max_speed_mps",), _ALL_GAIT_FIELDS),  # 腿式仅速度语义保留
+        "wheeled_ugv": (_ALL_CHASSIS_FIELDS, ()),
+        "tracked_ugv": (_ALL_CHASSIS_FIELDS, ()),
+    }
     # 允许的分屏布局
     VALID_SPLIT_LAYOUT = ("1x1", "2x2", "1x3", "2x3", "3x3")
     # 允许的 GUI 主题
@@ -399,6 +413,7 @@ class ScenarioCompiler:
         # platforms
         platforms: List[PlatformEntry] = []
         for p in raw.get("platforms", []):
+            self._gate_type_fields(p)  # 审查 S10：类型字段交叉闸（raw 键级）
             initial = PlatformInitialState(
                 location_m=p.get("initial_state", {}).get("location_m", [0, 0, 0]),
                 rotation_deg=p.get("initial_state", {}).get("rotation_deg", [0, 0, 0]),
@@ -475,6 +490,11 @@ class ScenarioCompiler:
 
         # assets
         assets_raw = raw.get("assets", {})
+        for s in assets_raw.get("sensors", []):  # 审查 S10：传感器 type 词表闸
+            st = s.get("type", "radar")
+            if st not in self.VALID_SENSOR_TYPE:
+                self.errors.append(f"传感器 {s.get('id', '?')} type {st} 不合法，"
+                                   f"允许：{self.VALID_SENSOR_TYPE}")
         assets: Dict[str, Any] = {
             "cameras": [
                 CameraAsset(
@@ -609,6 +629,30 @@ class ScenarioCompiler:
         )
 
     # ------------------------------------------------------------------ 业务规则校验
+    def _gate_type_fields(self, p: Mapping[str, Any]) -> None:
+        """审查 S10：平台类型字段交叉闸 + steer/gait 枚举闸（raw 键级）。
+
+        未知类型不在这里重复报（类型词表闸负责）；chassis/gait 整块缺失=不声明，合法。
+        """
+        pid, ptype = p.get("id", "?"), p.get("type", "")
+        policy = self.TYPE_FIELD_POLICY.get(ptype)
+        if policy is not None:
+            chassis_ok, gait_ok = policy
+            for block, allowed in (("chassis", chassis_ok), ("gait", gait_ok)):
+                extra = sorted(k for k in (p.get(block) or {}) if k not in allowed)
+                if extra:
+                    self.errors.append(
+                        f"平台 {pid}（类型 {ptype}）{block} 块声明了本类型语义外字段："
+                        f"{extra}；允许：{list(allowed)}")
+        steer = (p.get("chassis") or {}).get("steer_mode", "ackermann")
+        if steer not in self.VALID_STEER_MODE:
+            self.errors.append(
+                f"平台 {pid} steer_mode {steer} 不合法，允许：{self.VALID_STEER_MODE}")
+        gait_mode = (p.get("gait") or {}).get("gait_mode", "stand")
+        if gait_mode not in self.VALID_GAIT_MODE:
+            self.errors.append(
+                f"平台 {pid} gait_mode {gait_mode} 不合法，允许：{self.VALID_GAIT_MODE}")
+
     def _validate_business_rules(self, pkg: ScenarioPackage) -> None:
         # platform type
         for p in pkg.platforms:

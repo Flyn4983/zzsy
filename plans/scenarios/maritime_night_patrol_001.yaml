@@ -50,16 +50,7 @@ platforms:
       power_draw_idle_watts: 80.0
       power_draw_move_watts: 400.0
 
-    chassis:
-      steer_mode: "ackermann"
-      max_speed_mps: 38.0
-      wheel_base_m: 1.8
-      track_width_m: 1.6
 
-    gait:
-      gait_mode: "stand"
-      body_height_m: 0.5
-      stability_margin: 1.0
 
   - id: "usv_001"
     type: "surface_vessel"
@@ -89,16 +80,7 @@ platforms:
       power_draw_idle_watts: 200.0
       power_draw_move_watts: 3000.0
 
-    chassis:
-      steer_mode: "differential"
-      max_speed_mps: 12.0
-      wheel_base_m: 4.0
-      track_width_m: 2.2
 
-    gait:
-      gait_mode: "stand"
-      body_height_m: 1.2
-      stability_margin: 1.0
 
 forces:
   - id: "red_force"

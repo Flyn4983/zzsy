@@ -50,16 +50,7 @@ platforms:
       power_draw_idle_watts: 60.0
       power_draw_move_watts: 260.0   # 逆风机动功耗上升
 
-    chassis:
-      steer_mode: "ackermann"
-      max_speed_mps: 22.0
-      wheel_base_m: 0.4
-      track_width_m: 0.35
 
-    gait:
-      gait_mode: "stand"
-      body_height_m: 0.15
-      stability_margin: 1.0
 
   - id: "ugv_tracked_001"
     type: "tracked_ugv"
@@ -95,10 +86,6 @@ platforms:
       wheel_base_m: 2.4
       track_width_m: 2.0
 
-    gait:
-      gait_mode: "stand"
-      body_height_m: 0.5
-      stability_margin: 1.0
 
   # 审查修复 B2（docs/review/original_scenario_audit.md）：destroy 目标必须有真实平台词条
   # （轮载雷达车形态，与 example_scenario 同款处置）

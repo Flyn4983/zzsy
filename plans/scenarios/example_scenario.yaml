@@ -50,16 +50,7 @@ platforms:
       power_draw_idle_watts: 50.0
       power_draw_move_watts: 150.0
 
-    chassis:
-      steer_mode: "ackermann"
-      max_speed_mps: 15.0
-      wheel_base_m: 0.5
-      track_width_m: 0.4
 
-    gait:
-      gait_mode: "stand"
-      body_height_m: 0.35
-      stability_margin: 1.0
 
   - id: "ugv_001"
     type: "wheeled_ugv"
@@ -95,10 +86,6 @@ platforms:
       wheel_base_m: 1.2
       track_width_m: 1.0
 
-    gait:
-      gait_mode: "stand"
-      body_height_m: 0.25
-      stability_margin: 1.0
 
   - id: "quad_001"
     type: "quadruped"
@@ -129,10 +116,7 @@ platforms:
       power_draw_move_watts: 150.0
 
     chassis:
-      steer_mode: "ackermann"
       max_speed_mps: 1.5
-      wheel_base_m: 0.4
-      track_width_m: 0.3
 
     gait:
       gait_mode: "stand"

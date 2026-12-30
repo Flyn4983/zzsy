@@ -196,6 +196,40 @@ class TestAuditGuards:
         content = content.replace("fuel_pct: 100.0", "fuel_pct: 150.0", 1)
         self._compile_bad(tmp_path, content, "燃油")
 
+    def test_sensor_type_unknown_rejected(self, tmp_path):
+        """审查 S10：assets.sensors[].type 词表闸（radar/eo_ir/ladar/acoustic）。"""
+        content = EXAMPLE_YAML.read_text(encoding="utf-8")
+        assert 'type: "radar"' in content
+        content = content.replace('type: "radar"', 'type: "sonar"', 1)
+        self._compile_bad(tmp_path, content, "传感器")
+
+    def test_steer_mode_unknown_rejected(self, tmp_path):
+        content = EXAMPLE_YAML.read_text(encoding="utf-8")
+        content = content.replace('steer_mode: "ackermann"', 'steer_mode: "hydraulic"', 1)
+        self._compile_bad(tmp_path, content, "steer_mode")
+
+    def test_gait_mode_unknown_rejected(self, tmp_path):
+        content = EXAMPLE_YAML.read_text(encoding="utf-8")
+        assert 'gait_mode: "stand"' in content
+        content = content.replace('gait_mode: "stand"', 'gait_mode: "gallop"', 1)
+        self._compile_bad(tmp_path, content, "gait_mode")
+
+    def test_aerial_declares_chassis_rejected(self, tmp_path):
+        """审查 S10：飞行器带轮式底盘=语义污染，编译期拒绝（不再靠约定）。"""
+        import yaml
+        data = yaml.safe_load(EXAMPLE_YAML.read_text(encoding="utf-8"))
+        drone = next(p for p in data["platforms"] if p["id"] == "drone_001")
+        drone["chassis"] = {"max_speed_mps": 12.0}
+        self._compile_bad(tmp_path, yaml.safe_dump(data, allow_unicode=True), "语义外")
+
+    def test_quadruped_wheel_fields_rejected(self, tmp_path):
+        """腿式底盘只许速度语义：wheel_base_m 出现即拒（轴距对腿没有物理意义）。"""
+        content = EXAMPLE_YAML.read_text(encoding="utf-8")
+        assert "chassis:\n      max_speed_mps" in content  # quad_001 手术后的形态
+        content = content.replace("chassis:\n      max_speed_mps",
+                                  "chassis:\n      wheel_base_m: 0.5\n      max_speed_mps", 1)
+        self._compile_bad(tmp_path, content, "wheel_base_m")
+
     def test_no_fly_zone_out_of_scene_frame_rejected(self, tmp_path):
         # example 想定禁飞区为空，用海岛想定（nfz 顶点 [3000,1000]-[3500,1500]）做反例
         src = (EXAMPLE_YAML.parent / "maritime_night_patrol_001.yaml").read_text(encoding="utf-8")

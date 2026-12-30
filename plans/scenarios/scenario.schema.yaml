@@ -65,17 +65,22 @@ platforms:
       power_draw_idle_watts: 50.0             # (自) 怠速功耗 (W)
       power_draw_move_watts: 150.0            # (自) 移动功耗 (W)
     
-    # 底盘/步态参数（不同平台类型使用不同字段）
-    chassis:
-      steer_mode: "ackermann"                 # (自) ackermann/differential/skid_steer（轮式/履带使用）
-      max_speed_mps: 5.0                      # (自) 最大速度 (m/s)
-      wheel_base_m: 1.2                       # (自) 轴距 (m)
-      track_width_m: 1.0                      # (自) 轮距 (m)
-    
-    gait:
-      gait_mode: "stand"                      # (自) stand/walk/trot/bound/crawl/lie_down/climb（四足使用）
-      body_height_m: 0.35                     # (自) 机身高度 (m)
-      stability_margin: 1.0                   # (自) 稳定裕度 0..1
+    # 底盘/步态（审查 S10：按类型字段交叉闸，编译器强制）——
+    #   multi_rotor / fixed_wing / surface_vessel：不写 chassis/gait（无此语义块；
+    #     飞行速度、船舶舵/推进语义块未立项，禁止借用轮式字段表达）
+    #   quadruped：chassis 仅允许 max_speed_mps；gait 全字段
+    #   wheeled_ugv / tracked_ugv：chassis 全字段；不写 gait
+    # 示例（轮式/履带底盘）：
+    #   chassis:
+    #     steer_mode: "ackermann"             # ackermann/differential/skid_steer
+    #     max_speed_mps: 5.0
+    #     wheel_base_m: 1.2
+    #     track_width_m: 1.0
+    # 示例（四足步态）：
+    #   gait:
+    #     gait_mode: "stand"                  # stand/walk/trot/bound/crawl/lie_down/climb
+    #     body_height_m: 0.35
+    #     stability_margin: 1.0                   # (自) 稳定裕度 0..1
 
 # ---------------------------------------------------------------
 # 3. 编成信息（Force Organization）

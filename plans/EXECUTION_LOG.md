@@ -419,3 +419,18 @@
   均 ≈0.6）**与翻转次数比 ∈[0.8,1.25]**——旧实现该比值 ≈2.0 必红
 - SPEC R-TIME-02 引用词"LOS 最小驻留"→"LOS Markov 时间基"；审查表 §7 加 S5 行
 - 机检 +9；全量回归 **1013 passed, 0 failed**（m1 既有 42 项行为断言零改动通过）
+
+### 19. 审查 S10 落地：类型字段交叉闸 + 传感器词表（激活 steer/gait 空旋钮）
+- 新 `ScenarioCompiler.TYPE_FIELD_POLICY`（raw 键级判定，缺省值注入前）：
+  multi_rotor/fixed_wing/surface_vessel **零 chassis/gait 字段**（语义块未立项，
+  禁止借用轮式字段表达速度）；quadruped chassis 仅 `max_speed_mps`、gait 全字段；
+  wheeled/tracked_ugv chassis 全字段、禁 gait——"飞机带 ackermann/轴距"编译期拒绝
+- `assets.sensors[].type` 词表闸（radar/eo_ir/ladar/acoustic）；
+  **VALID_STEER_MODE/VALID_GAIT_MODE 由声明未消费转为强制校验**（自家"空旋钮"清零）
+- 数据手术（文本级保注释，脚本自检块级形态）：desert/example/maritime/mountain 四份
+  出厂想定 + schema 模板删语义噪声块（约 40 行）；chassis/gait 全仓零消费方，零破坏
+- 冒烟：四想定编译全过、example run 链路 CLI=0
+- 机检 +5：传感器词表反例、steer/gait 枚举反例、飞行器带 chassis 反例、
+  四足 wheel_base 反例（出厂想定全过闸正例自动继承新闸）
+- 审查表 §7 加 S10 行；建议项余 S2/S3/S6（资产层，待网络/引擎能力）
+- 全量回归 **1018 passed, 0 failed**
