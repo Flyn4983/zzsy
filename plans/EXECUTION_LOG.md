@@ -23,6 +23,12 @@
   * 场景/装备/编成/力量/资产/初始条件/边界条件/目标/仿真控制/界面配置/试验评估 10 大章节
   * 支持任意数量、任意类型的装备动态加入（TArray 列表，无数量限制）
   * 测试：tests/test_s0_scenario_compiler.py（13 条 pytest 全通过）
+- [x] 段一→段二适配器（testbed/s1/scenario_adapter.py）
+  * 想定包 → S1 求解器参数转换（tick_rate_hz→dt_s，random_seed→master_seed，stream_map 直通）
+  * 天气→p_los 映射（clear/overcast/light_rain/heavy_rain/fog/snow/sandstorm），未知天气拒绝
+  * 平台列表 → S1 实体（spawn_entity），实体 ID 唯一性闸
+  * build_s1_from_yaml / build_s1_from_package 一步构造已就绪 S1Kernel
+  * 测试：tests/test_s1_scenario_adapter.py（13 条 pytest 全通过）
 - [x] 参数化装备配置（所有装备参数不再写死，全部可通过配置文件/GUI 读写）
   * FpvPlatformTypes.h：新增 FPlatformConfig 配置结构体，包含身份/运动/感知/载荷/电源/底盘/步态所有参数
   * IFpvPlatform.h/.cpp：新增 LoadFromConfig 接口（非纯虚函数，有默认空实现）
@@ -37,7 +43,7 @@
 - [x] 数据格式：plans/scenarios/（2 个文件）
   * scenario.schema.yaml：场景配置 schema（10 大章节，字段来源标注 (自)/(锚)/(待核)）
   * example_scenario.yaml：城市边缘察打出击示例场景（3 平台 / 2 编成 / 2 目标）
-- [x] 全量回归：791 条测试全部通过（无回归）
+- [x] 全量回归：804 条测试全部通过（无回归）
 - [x] 代码提交并推送至 GitHub 远程 main
 
 ## 已完成 (Phase 4: 作战试验闭环与标准化)
