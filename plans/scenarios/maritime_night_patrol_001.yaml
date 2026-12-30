@@ -1,0 +1,230 @@
+# FPV War — 想定：海岛夜雾巡逻（夜间 + 低能见度 + 空海协同）
+# 覆盖维度：海岛地形 / fog / night / 固定翼 L3 + 无人水面船 L1 / 低空温度湿度对电池影响
+# 与 plans/scenarios/scenario.schema.yaml 对应，可直接被前处理器读取。
+
+schema_version: "1.0.0"
+
+scene:
+  id: "scene_island_night_001"
+  name: "海岛夜雾联合巡逻"
+  map: "/Game/Maps/IslandCoast"
+  terrain: "island"
+  size_m: [8000, 6000]
+
+  environment:
+    weather: "fog"
+    time_of_day: "night"
+    visibility_m: 350.0
+    em_interference_level: 0.2
+    wind_speed_mps: 6.0
+    wind_direction_deg: 60.0
+    temperature_c: 12.0
+    humidity: 0.95
+
+platforms:
+  - id: "fw_001"
+    type: "fixed_wing"
+    fidelity: "L3"
+    primary: true
+
+    initial_state:
+      location_m: [1000.0, 3000.0, 120.0]
+      rotation_deg: [0.0, 0.0, 0.0]
+      velocity_mps: [28.0, 0.0, 0.0]
+      battery_pct: 100.0
+      fuel_pct: 85.0
+
+    loadout:
+      ammo_count: 0
+      max_ammo: 0
+      weapon_safety_on: true
+      weapon_reload_sec: 0.0
+
+    sensor:
+      radar_quality: 0.85         # 夜间海上以雷达为主
+      eo_ir_quality: 0.65         # 红外补光
+      comms_quality: 0.8
+
+    power:
+      battery_capacity_wh: 3000.0
+      power_draw_idle_watts: 80.0
+      power_draw_move_watts: 400.0
+
+    chassis:
+      steer_mode: "ackermann"
+      max_speed_mps: 38.0
+      wheel_base_m: 1.8
+      track_width_m: 1.6
+
+    gait:
+      gait_mode: "stand"
+      body_height_m: 0.5
+      stability_margin: 1.0
+
+  - id: "usv_001"
+    type: "surface_vessel"
+    fidelity: "L1"
+    primary: false
+
+    initial_state:
+      location_m: [1500.0, 3100.0, 0.0]
+      rotation_deg: [0.0, 0.0, 90.0]
+      velocity_mps: [0.0, 0.0, 0.0]
+      battery_pct: 90.0
+      fuel_pct: 75.0
+
+    loadout:
+      ammo_count: 0
+      max_ammo: 0
+      weapon_safety_on: true
+      weapon_reload_sec: 0.0
+
+    sensor:
+      radar_quality: 0.9
+      eo_ir_quality: 0.7
+      comms_quality: 0.75
+
+    power:
+      battery_capacity_wh: 15000.0
+      power_draw_idle_watts: 200.0
+      power_draw_move_watts: 3000.0
+
+    chassis:
+      steer_mode: "differential"
+      max_speed_mps: 12.0
+      wheel_base_m: 4.0
+      track_width_m: 2.2
+
+    gait:
+      gait_mode: "stand"
+      body_height_m: 1.2
+      stability_margin: 1.0
+
+forces:
+  - id: "red_force"
+    name: "红方（受试方）"
+    side: "red"
+    platforms: ["fw_001", "usv_001"]
+    roe:
+      weapon_release_authority: "human"
+      engagement_range_m: 0.0
+      no_fire_zones: []
+
+  - id: "blue_force"
+    name: "蓝方（模拟目标）"
+    side: "blue"
+    platforms: []
+    roe:
+      weapon_release_authority: "auto"
+      engagement_range_m: 0.0
+      no_fire_zones: []
+
+force_capability:
+  red_force:
+    detection_range_m: 2500.0
+    kill_radius_m: 0.0
+    comms_range_m: 12000.0
+  blue_force:
+    detection_range_m: 1500.0
+    kill_radius_m: 0.0
+    comms_range_m: 8000.0
+
+assets:
+  cameras:
+    - id: "cam_fw_nose"
+      platform_id: "fw_001"
+      fov_deg: 60.0
+      resolution: [1920, 1080]
+      fps: 30
+      mount: "gimbal"
+
+    - id: "cam_usv_mast"
+      platform_id: "usv_001"
+      fov_deg: 360.0
+      resolution: [1280, 720]
+      fps: 10
+      mount: "gimbal"
+
+  sensors:
+    - id: "radar_fw_001"
+      platform_id: "fw_001"
+      type: "radar"
+      range_m: 3000.0
+      fov_deg: 120.0
+
+    - id: "radar_usv_001"
+      platform_id: "usv_001"
+      type: "radar"
+      range_m: 4000.0
+      fov_deg: 360.0
+
+  hud:
+    id: "hud_002"
+    style: "night_vision"
+    font: "DSEG"
+    language: "zh_CN"
+
+conditions:
+  initial:
+    spawn_point: [1000.0, 3000.0, 120.0]
+    home_point: [0.0, 3000.0, 0.0]
+    random_seed: 20261231
+    stream_map:
+      m1_video: 21
+      m1_ctrl: 22
+      m2_blue: 23
+      sensors: 24
+
+  boundary:
+    no_fly_zones:
+      - [[3000.0, 1000.0], [3500.0, 1500.0]]
+    restricted_areas: []
+    weather_injection:
+      enabled: false
+      start_time_sec: 0.0
+      end_time_sec: 0.0
+      type: "fog"
+    comms_jamming:
+      enabled: false
+      start_time_sec: 0.0
+      end_time_sec: 0.0
+      intensity: 0.0
+
+objectives:
+  - id: "obj_patrol_corridor"
+    name: "沿走廊完成夜雾巡逻侦察"
+    type: "reconnoiter"
+    target_platform_id: ""
+    success_criteria:
+      - "patrol_corridor_completed"
+      - "contact_reported"
+    failure_criteria:
+      - "fw_lost"
+      - "usv_lost"
+    priority: 1
+    reward_points: 800
+
+simulation:
+  tick_rate_hz: 60
+  trace_sample_hz: 5
+  max_duration_sec: 1800.0
+  headless: true
+  save_trace: true
+  save_events: true
+
+gui:
+  language: "zh_CN"
+  theme: "dark"
+  font_size: 14
+  show_grid: false
+  show_judge_markers: true
+  split_screen_layout: "1x3"
+
+evaluation:
+  trial_id: "OT_20261231_001"
+  trial_name: "夜雾海岛空海协同巡逻试验"
+  conf_level: 0.90
+  min_trials: 3
+  delta_upper_ms: 200.0
+  delta_lower_ms: 0.0
+  output_dir: "/tmp/opencode/ote_output_maritime"

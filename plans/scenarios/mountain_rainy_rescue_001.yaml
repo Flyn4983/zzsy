@@ -1,0 +1,270 @@
+# FPV War — 想定：山地暴雨搜救渗透（复杂地形 + 四足攀爬）
+# 覆盖维度：山地地形 / heavy_rain / dawn / 四足 climb 步态 / 天气故障注入 / 混合保真 L3+L2+L0
+# 与 plans/scenarios/scenario.schema.yaml 对应，可直接被前处理器读取。
+
+schema_version: "1.0.0"
+
+scene:
+  id: "scene_mountain_rain_001"
+  name: "山地暴雨搜救渗透"
+  map: "/Game/Maps/MountainValley"
+  terrain: "mountain"
+  size_m: [3000, 3000]
+
+  environment:
+    weather: "heavy_rain"
+    time_of_day: "dawn"
+    visibility_m: 1200.0
+    em_interference_level: 0.15
+    wind_speed_mps: 8.0
+    wind_direction_deg: 135.0
+    temperature_c: 8.0
+    humidity: 0.92
+
+platforms:
+  - id: "quad_011"
+    type: "quadruped"
+    fidelity: "L3"
+    primary: true
+
+    initial_state:
+      location_m: [120.0, 400.0, 55.0]
+      rotation_deg: [0.0, 0.0, 30.0]
+      velocity_mps: [0.0, 0.0, 0.0]
+      battery_pct: 100.0
+      fuel_pct: 0.0
+
+    loadout:
+      ammo_count: 0
+      max_ammo: 0
+      weapon_safety_on: true
+      weapon_reload_sec: 0.0
+
+    sensor:
+      radar_quality: 0.0
+      eo_ir_quality: 0.6
+      comms_quality: 0.65
+
+    power:
+      battery_capacity_wh: 900.0
+      power_draw_idle_watts: 35.0
+      power_draw_move_watts: 210.0
+
+    chassis:
+      steer_mode: "differential"
+      max_speed_mps: 1.2          # 湿滑坡面降速
+      wheel_base_m: 0.5
+      track_width_m: 0.4
+
+    gait:
+      gait_mode: "climb"          # 攀爬步态（四足专用）
+      body_height_m: 0.42
+      stability_margin: 0.8
+
+  - id: "mro_011"
+    type: "multi_rotor"
+    fidelity: "L2"
+    primary: false
+
+    initial_state:
+      location_m: [120.0, 400.0, 120.0]
+      rotation_deg: [0.0, 0.0, 30.0]
+      velocity_mps: [0.0, 0.0, 0.0]
+      battery_pct: 95.0
+      fuel_pct: 0.0
+
+    loadout:
+      ammo_count: 0
+      max_ammo: 0
+      weapon_safety_on: true
+      weapon_reload_sec: 0.0
+
+    sensor:
+      radar_quality: 0.4
+      eo_ir_quality: 0.5          # 雨中光电受限
+      comms_quality: 0.6
+
+    power:
+      battery_capacity_wh: 1500.0
+      power_draw_idle_watts: 55.0
+      power_draw_move_watts: 240.0
+
+    chassis:
+      steer_mode: "ackermann"
+      max_speed_mps: 12.0
+      wheel_base_m: 0.45
+      track_width_m: 0.4
+
+    gait:
+      gait_mode: "stand"
+      body_height_m: 0.2
+      stability_margin: 1.0
+
+  - id: "mro_relay_01"
+    type: "multi_rotor"
+    fidelity: "L0"                # 背景中继平台：点质量级
+    primary: false
+
+    initial_state:
+      location_m: [600.0, 400.0, 220.0]
+      rotation_deg: [0.0, 0.0, 0.0]
+      velocity_mps: [0.0, 0.0, 0.0]
+      battery_pct: 100.0
+      fuel_pct: 0.0
+
+    loadout:
+      ammo_count: 0
+      max_ammo: 0
+      weapon_safety_on: true
+      weapon_reload_sec: 0.0
+
+    sensor:
+      radar_quality: 0.0
+      eo_ir_quality: 0.0
+      comms_quality: 0.9
+
+    power:
+      battery_capacity_wh: 2500.0
+      power_draw_idle_watts: 90.0
+      power_draw_move_watts: 180.0
+
+    chassis:
+      steer_mode: "ackermann"
+      max_speed_mps: 10.0
+      wheel_base_m: 0.5
+      track_width_m: 0.45
+
+    gait:
+      gait_mode: "stand"
+      body_height_m: 0.25
+      stability_margin: 1.0
+
+forces:
+  - id: "red_force"
+    name: "红方（受试方）"
+    side: "red"
+    platforms: ["quad_011", "mro_011", "mro_relay_01"]
+    roe:
+      weapon_release_authority: "human"
+      engagement_range_m: 0.0
+      no_fire_zones: []
+
+  - id: "blue_force"
+    name: "蓝方（环境方）"
+    side: "blue"
+    platforms: []
+    roe:
+      weapon_release_authority: "auto"
+      engagement_range_m: 0.0
+      no_fire_zones: []
+
+force_capability:
+  red_force:
+    detection_range_m: 300.0
+    kill_radius_m: 0.0
+    comms_range_m: 2000.0
+  blue_force:
+    detection_range_m: 0.0
+    kill_radius_m: 0.0
+    comms_range_m: 0.0
+
+assets:
+  cameras:
+    - id: "cam_quad_front"
+      platform_id: "quad_011"
+      fov_deg: 80.0
+      resolution: [1280, 720]
+      fps: 30
+      mount: "front"
+
+    - id: "cam_quad_down"
+      platform_id: "quad_011"
+      fov_deg: 100.0
+      resolution: [640, 480]
+      fps: 15
+      mount: "bottom"
+
+    - id: "cam_mro_011"
+      platform_id: "mro_011"
+      fov_deg: 90.0
+      resolution: [1280, 720]
+      fps: 30
+      mount: "gimbal"
+
+  sensors:
+    - id: "lidar_quad_011"
+      platform_id: "quad_011"
+      type: "ladar"
+      range_m: 80.0
+      fov_deg: 120.0
+
+  hud:
+    id: "hud_003"
+    style: "thermal"
+    font: "DSEG"
+    language: "zh_CN"
+
+conditions:
+  initial:
+    spawn_point: [120.0, 400.0, 55.0]
+    home_point: [120.0, 400.0, 55.0]
+    random_seed: 20261232
+    stream_map:
+      m1_video: 31
+      m1_ctrl: 32
+      m2_blue: 33
+      sensors: 34
+
+  boundary:
+    no_fly_zones: []
+    restricted_areas:
+      - [[1500.0, 1500.0], [1800.0, 1800.0]]
+    weather_injection:
+      enabled: true               # 雨势增强注入
+      start_time_sec: 300.0
+      end_time_sec: 600.0
+      type: "heavy_rain"
+    comms_jamming:
+      enabled: false
+      start_time_sec: 0.0
+      end_time_sec: 0.0
+      intensity: 0.0
+
+objectives:
+  - id: "obj_reach_farmhouse"
+    name: "四足穿越滑坡抵达受困农户点"
+    type: "reconnoiter"
+    target_platform_id: ""
+    success_criteria:
+      - "target_zone_reached"
+      - "victim_confirmed"
+    failure_criteria:
+      - "quad_fallen"
+      - "battery_below_15_percent"
+    priority: 1
+    reward_points: 1200
+
+simulation:
+  tick_rate_hz: 120
+  trace_sample_hz: 10
+  max_duration_sec: 1200.0
+  headless: true
+  save_trace: true
+  save_events: true
+
+gui:
+  language: "zh_CN"
+  theme: "military"
+  font_size: 14
+  show_grid: true
+  show_judge_markers: true
+  split_screen_layout: "2x2"
+
+evaluation:
+  trial_id: "OT_20261232_001"
+  trial_name: "山地暴雨四足渗透侦察试验"
+  conf_level: 0.95
+  min_trials: 4
+  delta_upper_ms: 120.0
+  delta_lower_ms: 0.0
+  output_dir: "/tmp/opencode/ote_output_mountain"
