@@ -363,3 +363,105 @@ class TestS1IntegrationEdgeCases:
 
         assert outcome.n_ticks == 2
         assert outcome.terminal is False
+
+# ---------------------------------------------------------------------------
+# m1 链路层接线（挂账清偿：comms=None 旧路径零变化 / comms 出证 / 缺口拒）
+# ---------------------------------------------------------------------------
+
+def _comms_cfg(**over):
+    from testbed.modules.m6_harness.s1_integration import CommsLayerConfig
+    from testbed.s0.env_effects import EnvEffects
+    base = EnvEffects.load(
+        Path(__file__).resolve().parents[1] / "plans" / "scenarios" / "environment_effects.json"
+    ).comms_m1_baseline
+    kw = dict(env_comms_quality=0.8, em_interference_level=0.1,
+              platform_quality={"drone_001": 0.9, "ugv_001": 0.5, "quad_001": 0.7},
+              baseline=base)
+    kw.update(over)
+    return CommsLayerConfig(**kw)
+
+
+class TestCommsWiring:
+    def test_no_comms_legacy_path_unchanged(self, tmp_path):
+        """comms=None：link 三字段保持 None/0/空——旧调用方零行为变化。"""
+        integration = S1Integration(
+            kernel_factory=make_kernel_factory(),
+            scenario_builder=make_scenario_builder(),
+            tick_budget=30,
+            allowed_event_names=["ActorCrossedZone"],
+            output_dir=tmp_path / "output",
+        )
+        outcome = integration.run_one(_DummyM6Module(), make_plan_record())
+        assert outcome.link_events_path is None
+        assert outcome.n_link_events == 0
+        assert outcome.link_summary == {}
+
+    def test_comms_run_produces_link_artifacts(self, tmp_path):
+        """comms 接线：link JSONL 落盘 + summary 出证（q_eff/plan 钉覆盖登记）。"""
+        import json
+        integration = S1Integration(
+            kernel_factory=make_kernel_factory(),
+            scenario_builder=make_scenario_builder(),
+            tick_budget=150,
+            allowed_event_names=["ActorCrossedZone"],
+            output_dir=tmp_path / "output",
+            comms=_comms_cfg(),
+        )
+        outcome = integration.run_one(_DummyM6Module(), make_plan_record())
+        assert outcome.link_events_path is not None
+        assert outcome.link_events_path.exists()
+        lines = [json.loads(x) for x in
+                 outcome.link_events_path.read_text(encoding="utf-8").splitlines() if x.strip()]
+        assert outcome.n_link_events == len(lines) > 0
+        assert all(set(x) == {"timestamp_us", "platform_id", "event_kind",
+                              "link", "reason", "source_trial_id"} for x in lines)
+        ents = outcome.link_summary["entities"]
+        assert set(ents) == {"drone_001", "ugv_001", "quad_001"}
+        # plan 夹具格钉了 m1_channel.video_loss_rate ⇒ 覆盖必须登记
+        assert ents["drone_001"]["pinned_overrides"] == ["video_loss_rate"]
+        assert 0.0 <= ents["drone_001"]["q_eff"] <= 1.0
+
+    def test_comms_replay_deterministic(self, tmp_path):
+        """同 plan 行重跑：link_events.jsonl 逐字节一致。"""
+        integration = S1Integration(
+            kernel_factory=make_kernel_factory(),
+            scenario_builder=make_scenario_builder(),
+            tick_budget=150,
+            allowed_event_names=["ActorCrossedZone"],
+            output_dir=tmp_path / "output",
+            comms=_comms_cfg(),
+        )
+        o1 = integration.run_one(_DummyM6Module(), make_plan_record())
+        first = o1.link_events_path.read_bytes()
+        assert first
+        o2 = integration.run_one(_DummyM6Module(), make_plan_record())
+        assert o1.link_events_path == o2.link_events_path  # 同 run 同路径
+        assert o2.link_events_path.read_bytes() == first   # 重跑逐字节一致
+
+    def test_comms_missing_quality_rejected(self, tmp_path):
+        """spawn 实体缺本征质量 ⇒ M6StateError（缺口不静默）。"""
+        from testbed.modules.m6_harness.errors import M6StateError
+        cfg = _comms_cfg(platform_quality={"drone_001": 0.9})
+        integration = S1Integration(
+            kernel_factory=make_kernel_factory(),
+            scenario_builder=make_scenario_builder(),
+            tick_budget=5,
+            allowed_event_names=["ActorCrossedZone"],
+            output_dir=tmp_path / "output",
+            comms=cfg,
+        )
+        with pytest.raises(M6StateError, match="comms_quality"):
+            integration.run_one(_DummyM6Module(), make_plan_record())
+
+    def test_comms_none_baseline_rejected(self, tmp_path):
+        """基线段缺失：构造期就拒，不进 run。"""
+        from testbed.modules.m6_harness.errors import M6StateError
+        with pytest.raises(M6StateError, match="comms_m1_baseline"):
+            S1Integration(
+                kernel_factory=make_kernel_factory(),
+                scenario_builder=make_scenario_builder(),
+                tick_budget=5,
+                allowed_event_names=["ActorCrossedZone"],
+                output_dir=tmp_path / "output",
+                comms=_comms_cfg(baseline=None),
+            )

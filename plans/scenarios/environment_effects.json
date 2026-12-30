@@ -2,27 +2,242 @@
   "schema_version": "1.0.0",
   "_comment": "环境效应数据表（段一）：天气×昼夜 → 感知/通信/功耗/电池修正。GUI 可编辑，禁止代码写死。p_los 必须与 testbed/s1/scenario_adapter._WEATHER_TO_P_LOS 一致（tests 机检）。系数语义：乘法因子，1.0=无影响。optics.contrast_epsilon：Koschmieder 能见度模型的大气对比度阈值 ε（消光系数 σ=ln(1/ε)/V，经典能见度定义取 0.02），s2 EO/IR 通道透过率 T(R)=exp(−σR) 消费。battery_capacity_factor 语义定死（审查 S8）：锂电池可用容量随低温下降，昼夜温度以正午最高、夜间最低，故因子正午=1.0 全局最大、夜间全局最小，夜→午单调回升（tests 方向机检钉住，反方向数据直接红）。",
   "weather": {
-    "clear":      {"p_los": 1.0, "radar_quality": 1.00, "eo_ir_quality": 1.00, "comms_quality": 1.00, "power_draw_factor": 1.00, "wind_typical_mps": 2.0},
-    "overcast":   {"p_los": 0.9, "radar_quality": 1.00, "eo_ir_quality": 0.95, "comms_quality": 1.00, "power_draw_factor": 1.00, "wind_typical_mps": 4.0},
-    "light_rain": {"p_los": 0.7, "radar_quality": 0.95, "eo_ir_quality": 0.80, "comms_quality": 0.95, "power_draw_factor": 1.05, "wind_typical_mps": 6.0},
-    "heavy_rain": {"p_los": 0.4, "radar_quality": 0.85, "eo_ir_quality": 0.55, "comms_quality": 0.85, "power_draw_factor": 1.15, "wind_typical_mps": 10.0},
-    "fog":        {"p_los": 0.2, "radar_quality": 0.90, "eo_ir_quality": 0.50, "comms_quality": 0.95, "power_draw_factor": 1.05, "wind_typical_mps": 3.0},
-    "snow":       {"p_los": 0.5, "radar_quality": 0.85, "eo_ir_quality": 0.60, "comms_quality": 0.90, "power_draw_factor": 1.10, "wind_typical_mps": 7.0},
-    "sandstorm":  {"p_los": 0.3, "radar_quality": 0.70, "eo_ir_quality": 0.40, "comms_quality": 0.75, "power_draw_factor": 1.20, "wind_typical_mps": 14.0}
+    "clear": {
+      "p_los": 1.0,
+      "radar_quality": 1.0,
+      "eo_ir_quality": 1.0,
+      "comms_quality": 1.0,
+      "power_draw_factor": 1.0,
+      "wind_typical_mps": 2.0
+    },
+    "overcast": {
+      "p_los": 0.9,
+      "radar_quality": 1.0,
+      "eo_ir_quality": 0.95,
+      "comms_quality": 1.0,
+      "power_draw_factor": 1.0,
+      "wind_typical_mps": 4.0
+    },
+    "light_rain": {
+      "p_los": 0.7,
+      "radar_quality": 0.95,
+      "eo_ir_quality": 0.8,
+      "comms_quality": 0.95,
+      "power_draw_factor": 1.05,
+      "wind_typical_mps": 6.0
+    },
+    "heavy_rain": {
+      "p_los": 0.4,
+      "radar_quality": 0.85,
+      "eo_ir_quality": 0.55,
+      "comms_quality": 0.85,
+      "power_draw_factor": 1.15,
+      "wind_typical_mps": 10.0
+    },
+    "fog": {
+      "p_los": 0.2,
+      "radar_quality": 0.9,
+      "eo_ir_quality": 0.5,
+      "comms_quality": 0.95,
+      "power_draw_factor": 1.05,
+      "wind_typical_mps": 3.0
+    },
+    "snow": {
+      "p_los": 0.5,
+      "radar_quality": 0.85,
+      "eo_ir_quality": 0.6,
+      "comms_quality": 0.9,
+      "power_draw_factor": 1.1,
+      "wind_typical_mps": 7.0
+    },
+    "sandstorm": {
+      "p_los": 0.3,
+      "radar_quality": 0.7,
+      "eo_ir_quality": 0.4,
+      "comms_quality": 0.75,
+      "power_draw_factor": 1.2,
+      "wind_typical_mps": 14.0
+    }
   },
   "time_of_day": {
-    "dawn":      {"ambient_light": 0.25, "eo_ir_bonus": 0.6, "battery_capacity_factor": 0.95},
-    "morning":   {"ambient_light": 0.55, "eo_ir_bonus": 0.4, "battery_capacity_factor": 0.98},
-    "noon":      {"ambient_light": 1.00, "eo_ir_bonus": 0.2, "battery_capacity_factor": 1.00},
-    "afternoon": {"ambient_light": 0.70, "eo_ir_bonus": 0.3, "battery_capacity_factor": 0.99},
-    "dusk":      {"ambient_light": 0.30, "eo_ir_bonus": 0.6, "battery_capacity_factor": 0.96},
-    "night":     {"ambient_light": 0.05, "eo_ir_bonus": 0.9, "battery_capacity_factor": 0.93}
+    "dawn": {
+      "ambient_light": 0.25,
+      "eo_ir_bonus": 0.6,
+      "battery_capacity_factor": 0.95
+    },
+    "morning": {
+      "ambient_light": 0.55,
+      "eo_ir_bonus": 0.4,
+      "battery_capacity_factor": 0.98
+    },
+    "noon": {
+      "ambient_light": 1.0,
+      "eo_ir_bonus": 0.2,
+      "battery_capacity_factor": 1.0
+    },
+    "afternoon": {
+      "ambient_light": 0.7,
+      "eo_ir_bonus": 0.3,
+      "battery_capacity_factor": 0.99
+    },
+    "dusk": {
+      "ambient_light": 0.3,
+      "eo_ir_bonus": 0.6,
+      "battery_capacity_factor": 0.96
+    },
+    "night": {
+      "ambient_light": 0.05,
+      "eo_ir_bonus": 0.9,
+      "battery_capacity_factor": 0.93
+    }
   },
   "optics": {
     "contrast_epsilon": 0.02
   },
   "sources": [
     "p_los：与 s1 R-S1-06 天气映射同源",
-    "雷达穿雾/雨衰变、光电夜暗红外补光方向性：定性取自公开 EO/IR 与雷达气象衰减常识，数值待虚拟试验标定（Phase 5.4 回填）"
-  ]
+    "雷达穿雾/雨衰变、光电夜暗红外补光方向性：定性取自公开 EO/IR 与雷达气象衰减常识，数值待虚拟试验标定（Phase 5.4 回填）",
+    "comms_m1_baseline：延迟/GNSS/LOS/插入损耗为 (自) 占位基线，值域以 m1 注册表为准，Phase 5.4 虚拟试验回填（m6 harness→m1 接线消费）"
+  ],
+  "comms_m1_baseline": {
+    "_comment": "m1 信道运行基线（挂账清偿：m6 harness→m1 接线）。延迟/GNSS/失效模式是数据链基线((自)，非厂商标称)，Phase 5.4 用真实数据链参数回填；video/ctrl 丢包与 insertion_db 不在本段——由 s2/comms_preview 一阶规则从 环境×本征×电磁 派生。值域加载时对照 m1 注册表 FLOAT_PARAMS 硬闸。",
+    "video_latency_ms": 120.0,
+    "ctrl_latency_ms": 40.0,
+    "video_fail_mode": "freeze",
+    "gnss_mode": "nominal",
+    "gnss_noise_m": 2.0,
+    "gnss_bias_m": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "los_plos_table": {
+      "_comment": "LOS 概率占位表：UMi 形态示意((自)非引用值)，只含距离衰减；断点覆盖到 20 km（最大地面 12 km 上限对角 ~17 km 留裕度，超域 R-M1-09 拒不外推）；真实遮挡(城市体素/地形)查询与天气相干时间待回补，5.4 标定",
+      "distance_m": [
+        10.0,
+        50.0,
+        100.0,
+        300.0,
+        1000.0,
+        3000.0,
+        8000.0,
+        15000.0,
+        20000.0
+      ],
+      "alt_m": [
+        0.0,
+        100.0,
+        500.0,
+        1500.0
+      ],
+      "p_los": [
+        [
+          0.95,
+          0.95,
+          0.95
+        ],
+        [
+          0.6,
+          0.6,
+          0.6
+        ],
+        [
+          0.19,
+          0.19,
+          0.19
+        ],
+        [
+          0.05,
+          0.05,
+          0.05
+        ],
+        [
+          0.02,
+          0.02,
+          0.02
+        ],
+        [
+          0.005,
+          0.005,
+          0.005
+        ],
+        [
+          0.002,
+          0.002,
+          0.002
+        ],
+        [
+          0.001,
+          0.001,
+          0.001
+        ],
+        [
+          0.0005,
+          0.0005,
+          0.0005
+        ]
+      ]
+    },
+    "insertion_table": {
+      "_comment": "插入损耗占位表：UMi 量级((自)非引用值)，5.4 回填",
+      "distance_m": [
+        10.0,
+        100.0,
+        300.0,
+        1000.0,
+        3000.0,
+        8000.0,
+        15000.0,
+        20000.0
+      ],
+      "alt_m": [
+        0.0,
+        100.0,
+        500.0,
+        1500.0
+      ],
+      "loss_db": [
+        [
+          2.0,
+          2.0,
+          2.0
+        ],
+        [
+          8.0,
+          8.0,
+          8.0
+        ],
+        [
+          14.0,
+          14.0,
+          14.0
+        ],
+        [
+          20.0,
+          20.0,
+          20.0
+        ],
+        [
+          26.0,
+          26.0,
+          26.0
+        ],
+        [
+          32.0,
+          32.0,
+          32.0
+        ],
+        [
+          40.0,
+          40.0,
+          40.0
+        ],
+        [
+          50.0,
+          50.0,
+          50.0
+        ]
+      ]
+    }
+  }
 }

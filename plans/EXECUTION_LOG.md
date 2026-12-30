@@ -464,3 +464,24 @@
 - 审查表 §7 加 S2 行；资产层余 S3（DEM z 标定，待 Landscape 能力）、
   S6（HDRI 视觉变体，网络阻塞挂账）
 - 全量回归 **1023 passed, 0 failed**
+
+### 22. 挂账清偿：m1 链路层接入 run 链路（CLI 五产物 + m6 harness 共用公共层）
+- 新增 `testbed/s1/comms_layer.py`（唯一链路层实现）：每平台一个 m1 模块，
+  eff = comms_preview 一阶派生（video/ctrl 丢包、insertion_db）+ 环境表
+  `comms_m1_baseline` 段（延迟/GNSS/失效模式，loader 按 m1 注册表 FLOAT/ENUM/VEC3
+  值域硬闸）；`m1_channel.*` plan 格钉值**覆盖**派生值并登记进 summary
+- 环境表新增 `comms_m1_baseline` 段（(自) 占位：LOS p_los/插入损耗网格表延到
+  20 km×1500 m 覆盖 12 km 地面对角 ~17 km；R-M1-09/10 超域拒不外推，覆盖钉机检）
+- RNG 域 1（m1_channel，SPEC §7.22 预留流域启用）：实体级流独立
+  `master_seed'=sha256('m1|master|entity_id')[:16]`，纯函数可复现
+- CLI run 链：link_events.jsonl 第 5 产物（LinkDegraded/LinkRecovered 独立事件流，
+  不混物理事件流/m7 导入契约）；run_manifest.link.summary 出证 q_eff/覆盖/占位
+  成熟度/upgrade_notes；GCS 占位 [0,0,30]（真实台站位置待想定 schema 回补）
+- m6 S1Integration 重构复用公共层（S1RunOutcome 新增 link 三字段，comms=None
+  旧路径零行为变化）；snapshot comms_preview "接线待办" 改"已接线"
+- 四出厂想定 run 全过（300/200 拍），五产物两次运行逐字节一致
+- 机检 +23（链路层 17：缺口闸/种子规则/钉覆盖/重放逐字节/表域覆盖/消失实体/summary 出证；
+  CLI 1：link 产物与 manifest.summary 自洽；m6 集成 5：comms=None 旧路径零变化/
+  链路产物/重放/缺质量拒/缺基线拒；另既有用例扩展：五件套名单、确定性含 link、
+  数据表段名钉 +comms_m1_baseline）
+- 全量回归 **1046 passed, 0 failed**

@@ -64,3 +64,38 @@ def derive_m1_comms_eff(env_comms_quality: float,
                 f"派生 {param_id}={derived} 越出 m1 值域 [{lo},{hi}]（规则实现错误）")
         out[param_id] = derived
     return out
+
+
+def build_m1_run_eff(env_comms_quality: float,
+                     platform_comms_quality: float,
+                     em_interference_level: float,
+                     baseline,
+                     dt_s: float):
+    """三系数 + 环境表 comms_m1_baseline → m1 ``configure`` 可吃的完整 eff。
+
+    挂账清偿（m6 harness→m1 接线）：派生三参（本模块一阶规则）+ 基线段
+    （延迟/GNSS/失效模式，来自 plans/scenarios/environment_effects.json，
+    loader 已按 m1 注册表值域硬闸）+ 机制键 param_domains/sys.clock.dt_s。
+    延迟/GNSS **不派生**纪律不变：只透传登记基线，编造即失职。
+    返回 ``(eff, q_eff)``；q_eff 供出证溯源（进 link 产物头，不进 m1）。
+    """
+    d = derive_m1_comms_eff(env_comms_quality, platform_comms_quality,
+                            em_interference_level)
+    dt = float(dt_s)
+    if not math.isfinite(dt) or dt <= 0.0:  # 正值有限闸；语义域由内核权威时基（R-S1-04）把守
+        raise ValueError(f"dt_s 须为正的有限数，实得 {dt_s!r}")
+    ins_lo, ins_hi = _domain("insertion_db")
+    eff = {
+        "video_loss_rate": d["video_loss_rate"],
+        "ctrl_loss_rate": d["ctrl_loss_rate"],
+        "insertion_db": d["insertion_db"],
+        "video_latency_ms": float(baseline.video_latency_ms),
+        "ctrl_latency_ms": float(baseline.ctrl_latency_ms),
+        "video_fail_mode": baseline.video_fail_mode,
+        "gnss_mode": baseline.gnss_mode,
+        "gnss_noise_m": float(baseline.gnss_noise_m),
+        "gnss_bias_m": [float(c) for c in baseline.gnss_bias_m],
+        "param_domains": {"insertion_db": [ins_lo, ins_hi]},
+        "sys.clock.dt_s": dt,
+    }
+    return eff, d["q_eff"]

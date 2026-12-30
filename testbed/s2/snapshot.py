@@ -22,8 +22,9 @@ SNAPSHOT_SCHEMA = "s2_perception_snapshot/2"  # /2: EO/IR 吃场景能见度闸�
 UPGRADE_NOTES = [
     "range_ref_m 现为场景对角线推导；待想定包出现装备级传感器距离参数后改读词条",
     "一阶平方反比 + 乘法质量合成；回填通道衰减曲线（虚拟试验 Phase 5.4）后升级",
-    "comms 一阶派生已由 comms_preview 产出（表×本征×电磁干扰 → m1 eff 建议，"
-    "值域真源 m1 契约 import）；m6 harness 实例化 m1 消费该参数并 step 的接线待办",
+    "comms 一阶派生已由 comms_preview 产出并接线消费（CLI run 链 + m6 harness "
+    "共用 testbed/s1/comms_layer.py：每平台一 m1 模块，link_events.jsonl 出证）；"
+    "LOS/插入损耗/延迟/GNSS 基线为 (自) 占位，Phase 5.4 虚拟试验回填",
     "EO/IR 同时受 eo_ir_quality（天气级表系数）与 visibility_m（场景级 "
     "Koschmieder）双重衰减——一阶叠乘，Phase 5.4 回填后统一为单一大气模型",
     "雷达一阶不受能见度影响；雨衰/雾衰通道待回填后并入 optics 模型",
@@ -155,7 +156,8 @@ def build_snapshot(pkg: Any, env: EnvEffects) -> Dict[str, Any]:
             "em_interference_level": em_level,
             "env_comms_quality": env.weather[weather].comms_quality,
             "rule": COMMS_RULE,
-            "consumer": "m1_channel eff（harness 接线待办见 upgrade_notes）",
+            "consumer": "m1_channel eff（已接线：CLI run 链 + m6 harness 共用 "
+                        "testbed/s1/comms_layer.py，link_events.jsonl 出证）",
             "per_platform": [
                 {
                     "platform_id": p.id,

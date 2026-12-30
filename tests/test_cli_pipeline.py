@@ -3,9 +3,11 @@
 全部走 subprocess（`sys.executable -m testbed`，cwd=仓库根），验证：
 - validate：合法想定 rc=0 并打印哈希与平台数；非法想定 rc=2 且 stderr 点名错误；
 - run：产出 events.jsonl / world_state.json / perception_snapshot.json /
-  run_manifest.json 四件套，
+  link_events.jsonl / run_manifest.json 五件套，
   events.jsonl 可逐行 json.loads 且 payload 是 dict；run_manifest.json 的
   scenario_hash 与 ScenarioCompiler 直接编译一致；重复运行逐字节确定；
+  link_events.jsonl 为 m1 链路事件（LinkDegraded/LinkRecovered），
+  manifest.link.summary 出证 q_eff/覆盖/占位成熟度；
 - report：统计模式与 m7_ote 全链路（trial CSV + pin spec）均跑通，
   报告文件落盘；缺输入文件 rc=2。
 """
@@ -72,12 +74,13 @@ class TestValidate:
 
 
 class TestRun:
-    def test_run_produces_four_files(self, tmp_path):
+    def test_run_produces_five_files(self, tmp_path):
         out = tmp_path / "run"
         proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(out), "--ticks", "5")
         assert proc.returncode == 0, proc.stderr
         for name in ("events.jsonl", "world_state.json",
-                     "perception_snapshot.json", "run_manifest.json"):
+                     "perception_snapshot.json", "link_events.jsonl",
+                     "run_manifest.json"):
             assert (out / name).exists(), name
 
         # manifest：hash 与直接编译一致，ticks/dt/事件数自洽
@@ -115,6 +118,43 @@ class TestRun:
         assert snap["scenario_hash"] == manifest["scenario_hash"]
         assert "perception:" in proc.stdout
 
+    def test_run_link_events_and_manifest(self, tmp_path):
+        """链路层产物：link_events.jsonl 逐行对象 + manifest.link.summary 出证自洽。"""
+        out = tmp_path / "run"
+        proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(out), "--ticks", "100")
+        assert proc.returncode == 0, proc.stderr
+
+        records = []
+        for line in (out / "link_events.jsonl").read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            item = json.loads(line)
+            assert set(item) == {"timestamp_us", "platform_id", "event_kind",
+                                 "link", "reason"}
+            assert item["event_kind"] in ("LinkDegraded", "LinkRecovered")
+            assert item["link"] in ("video", "ctrl")
+            assert isinstance(item["timestamp_us"], int)
+            records.append(item)
+        # 100 拍 × 1/120 s ≈ 0.83 s：视频 120 ms 时延陈旧化必然触发降级
+        assert records, "link_events.jsonl 不应为空（时延降级应可见）"
+
+        manifest = json.loads((out / "run_manifest.json").read_text(encoding="utf-8"))
+        link = manifest["link"]
+        assert link["events"] == "link_events.jsonl"
+        assert link["n_link_events"] == len(records)
+        summary = link["summary"]
+        assert summary["layer"] == "m1_channel"
+        assert summary["asset_maturity"] == "generated_placeholder"
+        assert summary["upgrade_notes"], "占位缺口必须显式登记"
+        assert len(summary["entities"]) == 4
+        for eid, ent in summary["entities"].items():
+            assert 0.0 <= ent["q_eff"] <= 1.0, eid
+            assert 0.0 <= ent["platform_comms_quality"] <= 1.0, eid
+            assert ent["pinned_overrides"] == []  # CLI run 无 plan 格钉
+            fv = ent.get("final_view")
+            assert fv is not None and isinstance(fv["observable"], bool), eid
+        assert "link:" in proc.stdout
+
     def test_run_events_jsonl_lines_are_objects_with_dict_payload(self, tmp_path):
         """给无人机加初速 ⇒ 越区事件出现；逐行 loads 且 payload 为 dict。"""
         content = EXAMPLE_YAML.read_text(encoding="utf-8")
@@ -147,8 +187,9 @@ class TestRun:
         for out in (out_a, out_b):
             proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(out), "--ticks", "20")
             assert proc.returncode == 0, proc.stderr
-        assert (out_a / "events.jsonl").read_bytes() == (out_b / "events.jsonl").read_bytes()
-        assert (out_a / "run_manifest.json").read_bytes() == (out_b / "run_manifest.json").read_bytes()
+        for name in ("events.jsonl", "link_events.jsonl",
+                     "run_manifest.json"):
+            assert (out_a / name).read_bytes() == (out_b / name).read_bytes(), name
 
     def test_run_dt_mismatch_rejected(self, tmp_path):
         proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(tmp_path / "run"),

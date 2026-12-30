@@ -11,9 +11,12 @@
 - validate：``testbed.s0.scenario_compiler.ScenarioCompiler().compile()``；
 - run：``testbed.s1.scenario_adapter.build_s1_from_package`` 建核，
   ``kernel.step(dt)`` 推进 N tick，导出 events.jsonl / world_state.json /
-  run_manifest.json；事件行 payload 直接落 dict（不双重序列化，m7 importer
-  对 dict 直接消费）；payload 未点名实体时 platform_id 记 "UNKNOWN"
+  perception_snapshot.json / link_events.jsonl / run_manifest.json；事件行
+  payload 直接落 dict（不双重序列化，m7 importer 对 dict 直接消费）；payload
+  未点名实体时 platform_id 记 "UNKNOWN"
   （与 tests/test_phase5_4_trial_data_integration.py 同一口径）；
+  链路层（m1_channel，RNG 域 1）每平台一模块随内核同步 step，
+  LinkDegraded/LinkRecovered 只进 link_events.jsonl，不混入物理事件流；
 - report：给了 --trial 与 --pin-spec 则走 m7_ote 四段
   （importer → pin_mapper → calibrator → diff_report），否则只输出
   run_dir/events.jsonl 的统计摘要。
@@ -77,7 +80,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
 # run
 # ---------------------------------------------------------------------------
 def cmd_run(args: argparse.Namespace) -> int:
-    """编译 → 建核 → 推进 N tick → 导出 events/世界末帧/manifest。"""
+    """编译 → 建核 → 推进 N tick（链路层同步 step）→ 导出产物五件套。"""
     from testbed.s0.scenario_compiler import ScenarioCompileError, ScenarioCompiler
     from testbed.s1.scenario_adapter import build_s1_from_package
     from testbed.x.errors import ParamError
@@ -108,13 +111,15 @@ def cmd_run(args: argparse.Namespace) -> int:
     env_path = Path(__file__).resolve().parents[1] / "plans" / "scenarios" \
         / "environment_effects.json"
     try:
-        snap = build_snapshot(pkg, EnvEffects.load(env_path))
-    except PerceptionError as exc:
-        _err(f"感知快照被数据闸拒绝: {exc}")
-        return EXIT_BAD_INPUT
+        env = EnvEffects.load(env_path)
     except EnvEffectsError as exc:
         _err(f"环境效应表加载失败: {exc}")
         return EXIT_RUNTIME
+    try:
+        snap = build_snapshot(pkg, env)
+    except PerceptionError as exc:
+        _err(f"感知快照被数据闸拒绝: {exc}")
+        return EXIT_BAD_INPUT
 
     # 2) 建核（s1 适配器；参数闸拒 ⇒ 想定语义非法，归 2）
     try:
@@ -131,8 +136,31 @@ def cmd_run(args: argparse.Namespace) -> int:
         return EXIT_BAD_INPUT
     dt = dt_s
 
-    # 3) 推进 N tick 并收事件
+    # 2.5) 链路层（挂账清偿：comms_preview 派生 eff → m1 实例化 step，RNG 域 1）：
+    #      每平台一个 m1 模块（实体流独立），eff=snapshot comms_preview 同源派生
+    #      + 环境表 comms_m1_baseline；link 事件独立产物，不污染 m7 物理事件契约
+    from testbed.s1.comms_layer import (CommsLayerConfig, CommsLayerError,
+                                        LinkLayer)
+    if env.comms_m1_baseline is None:
+        _err("环境效应表缺 comms_m1_baseline 段（链路层强依赖，缺口不静默）")
+        return EXIT_RUNTIME
+    snap_comms = snap["comms_preview"]
+    comms_cfg = CommsLayerConfig(
+        env_comms_quality=snap_comms["env_comms_quality"],
+        em_interference_level=snap_comms["em_interference_level"],
+        platform_quality={e["platform_id"]: e["platform_comms_quality"]
+                          for e in snap_comms["per_platform"]},
+        baseline=env.comms_m1_baseline)
+    try:
+        layer = LinkLayer(comms_cfg, [p.id for p in pkg.platforms], dt,
+                          {"master_seed": scenario.params.master_seed, "run_index": 0})
+    except CommsLayerError as exc:
+        _err(f"链路层配置被拒: {exc}")
+        return EXIT_BAD_INPUT
+
+    # 3) 推进 N tick 并收事件（物理事件流 + 链路事件流各自独立）
     events_out: List[Dict[str, Any]] = []
+    link_events_out: List[Dict[str, Any]] = []
     try:
         for _ in range(args.ticks):
             for ev in kernel.step(dt):
@@ -143,17 +171,29 @@ def cmd_run(args: argparse.Namespace) -> int:
                     "event_kind": ev.name,
                     "payload": dict(ev.payload),  # dict 直落，不双重序列化
                 })
+            _, link_evs = layer.step(dt, kernel)
+            for ev in link_evs:
+                link_events_out.append({
+                    "timestamp_us": int(ev.sim_time_us),
+                    "platform_id": ev.entity_id,
+                    "event_kind": ev.name,
+                    "link": ev.link,
+                    "reason": ev.reason,
+                })
         world_state = kernel.world_view()
     except Exception as exc:  # noqa: BLE001
         _err(f"仿真推进运行时错误: {type(exc).__name__}: {exc}")
         return EXIT_RUNTIME
 
-    # 4) 落盘三产物
+    # 4) 落盘产物（events / world_state / perception_snapshot / link_events / manifest）
     out_dir = Path(args.out)
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
         with (out_dir / "events.jsonl").open("w", encoding="utf-8") as f:
             for rec in events_out:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        with (out_dir / "link_events.jsonl").open("w", encoding="utf-8") as f:
+            for rec in link_events_out:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         (out_dir / "world_state.json").write_text(
             json.dumps(world_state, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -175,6 +215,11 @@ def cmd_run(args: argparse.Namespace) -> int:
                 "n_pairs": len(snap["pairwise"]),
                 "snapshot": "perception_snapshot.json",
             },
+            "link": {
+                "n_link_events": len(link_events_out),
+                "events": "link_events.jsonl",
+                "summary": layer.summary(),
+            },
         }
         (out_dir / "run_manifest.json").write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -187,9 +232,12 @@ def cmd_run(args: argparse.Namespace) -> int:
     print(f"  ticks: {args.ticks}  dt_s: {dt}  events: {len(events_out)}")
     print(f"  perception: {snap['weather']}/{snap['time_of_day']} "
           f"{snap['n_platforms']} 平台 {len(snap['pairwise'])} 对")
+    print(f"  link: m1_channel × {len(layer.entity_ids)} 实体 "
+          f"link_events: {len(link_events_out)}")
     print(f"  -> {out_dir / 'events.jsonl'}")
     print(f"  -> {out_dir / 'world_state.json'}")
     print(f"  -> {out_dir / 'perception_snapshot.json'}")
+    print(f"  -> {out_dir / 'link_events.jsonl'}")
     print(f"  -> {out_dir / 'run_manifest.json'}")
     return EXIT_OK
 

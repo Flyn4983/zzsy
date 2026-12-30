@@ -353,7 +353,8 @@ class TestDataTableChannel:
         data_secs = {k for k, v in data.items()
                      if isinstance(v, dict) and not k.startswith("_")
                      and k not in ("schema_version", "sources")}
-        assert data_secs == {"weather", "time_of_day", "optics"}
+        # 22 号挂账清偿新增 comms_m1_baseline 段（m1 链路基线，数据表通路消费）
+        assert data_secs == {"weather", "time_of_day", "optics", "comms_m1_baseline"}
         for sec in sorted(data_secs):
             assert unflatten(flatten(data[sec])) == data[sec], sec
 
