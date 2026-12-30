@@ -309,3 +309,18 @@ class TestPerceptionSnapshot:
         broken.scene = {"id": "x", "terrain": "urban", "size_m": [100, 100]}
         with pytest.raises(PerceptionError, match="weather"):
             build_snapshot(broken, EnvEffects.load(ENV_PATH))
+
+    def test_power_preview_passthrough(self, snap, pkg):
+        """功耗/电池因子逐列透传表值；组合=乘法；场景实际风速优先呈现。"""
+        env = EnvEffects.load(ENV_PATH)
+        pw = snap["power_preview"]
+        wx, tod = snap["weather"], snap["time_of_day"]
+        assert pw["power_draw_factor_weather"] == env.weather[wx].power_draw_factor
+        assert pw["battery_capacity_factor_tod"] == env.time_of_day[tod].battery_capacity_factor
+        assert pw["combined_factor"] == pytest.approx(
+            pw["power_draw_factor_weather"] * pw["battery_capacity_factor_tod"])
+        assert pw["wind_typical_mps"] == env.weather[wx].wind_typical_mps
+        assert pw["wind_speed_mps_scenario"] == \
+            pkg.scene["environment"].get("wind_speed_mps")
+        assert any("comms_quality" in n for n in snap["upgrade_notes"]), \
+            "未接线消费方必须显式登记在快照里，不许静默缺失"

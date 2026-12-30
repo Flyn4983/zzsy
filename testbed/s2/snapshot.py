@@ -21,6 +21,8 @@ SNAPSHOT_SCHEMA = "s2_perception_snapshot/1"
 UPGRADE_NOTES = [
     "range_ref_m 现为场景对角线推导；待想定包出现装备级传感器距离参数后改读词条",
     "一阶平方反比 + 乘法质量合成；回填通道衰减曲线（虚拟试验 Phase 5.4）后升级",
+    "comms_quality 尚未接 m1 信道（需装配层把 em_interference/表系数注入 "
+    "insertion_db 与 p_ok 合成，属 m1 契约变更，单独一轮做）",
 ]
 
 
@@ -102,5 +104,16 @@ def build_snapshot(pkg: Any, env: EnvEffects) -> Dict[str, Any]:
         "n_platforms": len(pkg.platforms),
         "platform_quality": platforms,
         "pairwise": rows,
+        "power_preview": {
+            # 环境表功耗/电池因子逐列透传（组合=乘法，1.0=无影响）；
+            # 消费方为续航模型/导调面板，仿真侧接线见 upgrade_notes
+            "power_draw_factor_weather": env.weather[weather].power_draw_factor,
+            "battery_capacity_factor_tod": env.time_of_day[time_of_day].battery_capacity_factor,
+            "combined_factor": (env.weather[weather].power_draw_factor
+                                * env.time_of_day[time_of_day].battery_capacity_factor),
+            "wind_typical_mps": env.weather[weather].wind_typical_mps,
+            # 场景给了实际风速则以场景为准（表值只是该天气的典型缺省）
+            "wind_speed_mps_scenario": environment.get("wind_speed_mps"),
+        },
         "upgrade_notes": list(UPGRADE_NOTES),
     }
