@@ -47,6 +47,7 @@ EXPECTED: Dict[str, Dict[str, Any]] = {
     "m1_channel": {"ns": "m1_channel", "domain": 1},
     "s1_kernel": {"ns": "s1_kernel", "domain": 2},
     "m4_adjudicator": {"ns": "bt-bootstrap", "domain": None},
+    "s2_perception": {"ns": "s2_perception", "domain": 4},  # 3 预定给 m2_blue
 }
 
 _DOCSTR = re.compile(r'""".*?"""|\'\'\'.*?\'\'\'', re.S)
@@ -403,6 +404,7 @@ def _good_sites() -> List[Dict[str, Any]]:
     """与 EXPECTED 一一对应的正例基线（先立住，再往上做错）。"""
     return [_site(),
             _site(rel="y/rng.py", owner="s1_kernel", ns="s1_kernel", domain=2),
+            _site(rel="v/perception.py", owner="s2_perception", ns="s2_perception", domain=4),
             _site(rel="w/stats.py", owner="m4_adjudicator", ns="bt-bootstrap", domain=None,
                   text=_BOOT)]
 

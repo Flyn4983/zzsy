@@ -1,0 +1,233 @@
+"""S2 感知模型机检：环境效应表消费、物理方向性、确定性判定、RNG 域隔离。
+
+口径：
+- 概率合成是纯函数（表系数 × 几何衰减），逐条可解析复算；
+- 判定确定性 = 同 (master_seed, run_index, 调用序) 两跑逐位一致；
+- 词表零写死：天气/昼夜名一律查表，未知词条 fail-fast。
+"""
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import pytest
+
+from testbed.s0.env_effects import EnvEffects
+from testbed.s2.perception import (
+    PERCEPTION_STREAM_NAMES,
+    VALID_CHANNELS,
+    DetectionResult,
+    PerceptionError,
+    PerceptionModel,
+    PerceptionRng,
+    SensorSpec,
+    purpose_seed_int,
+)
+
+REPO = Path(__file__).resolve().parents[1]
+ENV_PATH = REPO / "plans" / "scenarios" / "environment_effects.json"
+
+
+@pytest.fixture(scope="module")
+def env() -> EnvEffects:
+    return EnvEffects.load(ENV_PATH)
+
+
+@pytest.fixture()
+def model(env) -> PerceptionModel:
+    return PerceptionModel(env, PerceptionRng({"master_seed": 7, "run_index": 0}))
+
+
+RADAR = SensorSpec("radar-01", "radar", 2000.0)
+EOIR = SensorSpec("eoir-01", "eo_ir", 1500.0)
+
+
+class TestSensorSpec:
+    def test_valid_channels(self):
+        assert VALID_CHANNELS == ("eo_ir", "radar")
+        for ch in VALID_CHANNELS:
+            SensorSpec(f"s-{ch}", ch, 100.0)
+
+    @pytest.mark.parametrize("bad", [
+        ("s", "lidar", 100.0),        # 未知通道：词表外的硬件不接受
+        ("", "radar", 100.0),         # 空 id
+        ("s", "radar", 0.0),          # 非正参考距离
+        ("s", "radar", -5.0),
+        ("s", "radar", float("nan")),
+        ("s", "radar", float("inf")),
+    ])
+    def test_invalid_spec_rejected(self, bad):
+        with pytest.raises(PerceptionError):
+            SensorSpec(*bad)
+
+
+class TestProbabilitySynthesis:
+    """纯函数概率合成：与表系数逐条解析复算一致 + 物理方向性。"""
+
+    def test_radar_quality_is_table_value(self, model, env):
+        for wx in env.weather:
+            assert model.channel_quality("radar", wx, "noon") == env.weather[wx].radar_quality
+
+    def test_radar_time_invariant(self, model):
+        """雷达不依赖光照：昼夜不应改变雷达通道质量。"""
+        for tod in ("night", "noon", "dusk"):
+            assert model.channel_quality("radar", "clear", tod) \
+                == model.channel_quality("radar", "clear", "noon")
+
+    def test_eo_ir_uses_light_and_bonus(self, model, env):
+        """EO/IR = max(可见光路, 热红外路)，逐天气/昼夜复算。"""
+        for wx in env.weather:
+            for tod in env.time_of_day:
+                q = model.channel_quality("eo_ir", wx, tod)
+                expect = max(env.weather[wx].eo_ir_quality * env.time_of_day[tod].ambient_light,
+                             env.weather[wx].eo_ir_quality
+                             * (0.5 + 0.5 * env.time_of_day[tod].eo_ir_bonus))
+                assert q == pytest.approx(expect), (wx, tod)
+
+    def test_night_eo_relies_on_thermal(self, model, env):
+        """夜暗可见光路塌缩（ambient→小），热红外补光撑住通道——方向性。"""
+        night = model.channel_quality("eo_ir", "clear", "night")
+        eo_only = env.weather["clear"].eo_ir_quality * env.time_of_day["night"].ambient_light
+        assert night > eo_only
+        # 夜间红外通道不应好于正午可见光通道（补光是补偿，不是反超）
+        assert night < model.channel_quality("eo_ir", "clear", "noon")
+
+    def test_storm_hits_eo_harder_than_radar(self, model):
+        """沙暴/大雾：EO 退化幅度必须 ≥ 雷达（公开常识方向性，供回填校准）。"""
+        for wx in ("fog", "sandstorm", "heavy_rain"):
+            eo_drop = (model.channel_quality("eo_ir", wx, "noon")
+                       / model.channel_quality("eo_ir", "clear", "noon"))
+            radar_drop = (model.channel_quality("radar", wx, "noon")
+                          / model.channel_quality("radar", "clear", "noon"))
+            assert eo_drop <= radar_drop, wx
+
+    def test_geo_factor(self, model):
+        assert model.geo_factor(1000.0, 500.0) == 1.0            # ref 内满概率
+        assert model.geo_factor(1000.0, 1000.0) == 1.0
+        assert model.geo_factor(1000.0, 2000.0) == pytest.approx(0.25)
+        assert model.geo_factor(1000.0, 10000.0) == pytest.approx(0.01)
+
+    @pytest.mark.parametrize("bad", [0.0, -1.0, float("nan"), float("inf")])
+    def test_bad_range_rejected(self, model, bad):
+        with pytest.raises(PerceptionError):
+            model.geo_factor(1000.0, bad)
+
+    def test_probability_monotonic_in_range(self, model):
+        p = [model.detection_probability(RADAR, r, "clear", "noon")
+             for r in (500, 1000, 2000, 4000, 8000)]
+        assert all(a >= b for a, b in zip(p, p[1:]))
+        assert p[0] >= p[-1] and p[-1] > 0.0
+
+    def test_probability_in_unit_interval(self, model):
+        for wx in env_all(model):
+            for tod in model.env.time_of_day:
+                for ch_sensor in (RADAR, EOIR):
+                    for r in (1.0, 1500.0, 1e5):
+                        pr = model.detection_probability(ch_sensor, r, wx, tod)
+                        assert 0.0 <= pr <= 1.0
+
+    def test_unknown_vocabulary_fail_fast(self, model):
+        """词表以数据文件为准：代码不兜底、不猜。"""
+        with pytest.raises(PerceptionError, match="缺词条"):
+            model.detection_probability(RADAR, 500.0, "blizzard", "noon")
+        with pytest.raises(PerceptionError, match="缺词条"):
+            model.detection_probability(RADAR, 500.0, "clear", "midnight")
+
+
+def env_all(model: PerceptionModel):
+    return sorted(model.env.weather)
+
+
+class TestDeterministicDetection:
+    def test_same_seed_bitwise_replay(self, env):
+        m1 = PerceptionModel(env, PerceptionRng({"master_seed": 42, "run_index": 0}))
+        m2 = PerceptionModel(env, PerceptionRng({"master_seed": 42, "run_index": 0}))
+        seq1 = [m1.detect(s, r, wx, tod).hit
+                for s in (RADAR, EOIR) for r in (500.0, 3000.0)
+                for wx in ("clear", "fog", "sandstorm") for tod in ("noon", "night")]
+        seq2 = [m2.detect(s, r, wx, tod).hit
+                for s in (RADAR, EOIR) for r in (500.0, 3000.0)
+                for wx in ("clear", "fog", "sandstorm") for tod in ("noon", "night")]
+        assert seq1 == seq2
+
+    def test_result_carries_full_evidence(self, model):
+        res = model.detect(RADAR, 4000.0, "fog", "night")
+        assert isinstance(res, DetectionResult)
+        assert res.sensor_id == "radar-01" and res.channel == "radar"
+        assert res.weather == "fog" and res.time_of_day == "night"
+        # p/roll 双出参：hit 可由 p 与 roll 独立复算（m7 对拍口径）
+        assert res.hit == (res.roll < res.p_det)
+        assert res.p_det == pytest.approx(res.channel_quality * res.geo_factor)
+        assert 0.0 <= res.roll < 1.0
+
+    def test_p0_always_hit_p1_never(self, env):
+        m = PerceptionModel(env, PerceptionRng({"master_seed": 1, "run_index": 0}))
+        near = m.detect(SensorSpec("s", "radar", 1e6), 1.0, "clear", "noon")
+        assert near.p_det == 1.0 and near.hit  # roll < 1.0 恒成立
+        # (1e-200/1e9)² 下溢为 0：p=0 ⇒ 永不命中，两个退化端点钉死
+        far = m.detect(SensorSpec("s", "radar", 1e-200), 1e9, "clear", "noon")
+        assert far.p_det == 0.0 and not far.hit
+
+    def test_monte_carlo_direction(self, env):
+        """同几何下 clear 命中率显著高于 sandstorm（分布级方向性）。"""
+        sensor = SensorSpec("mc", "eo_ir", 1000.0)
+        r = 800.0  # geo=1，p 直接是通道质量：clear 1.0 vs sandstorm ~0.4
+
+        def rate(wx: str, n: int = 400) -> float:
+            m = PerceptionModel(env, PerceptionRng({"master_seed": 99, "run_index": 0}))
+            hits = sum(m.detect(sensor, r, wx, "noon").hit for _ in range(n))
+            return hits / n
+
+        assert rate("clear") == 1.0
+        assert rate("sandstorm") < 0.8
+
+
+class TestRngDiscipline:
+    def test_stream_registry_closed(self):
+        assert PERCEPTION_STREAM_NAMES == ("detection",)
+        rng = PerceptionRng({"master_seed": 5, "run_index": 0})
+        with pytest.raises(PerceptionError, match="未登记"):
+            rng.random("los")  # 不许越用 s1 的流名
+
+    def test_bad_seed_ctx_rejected(self):
+        for bad in ({}, {"master_seed": -1}, {"master_seed": "x"},
+                    {"master_seed": 1, "run_index": -1},
+                    {"master_seed": 1, "run_index": True}):
+            with pytest.raises(PerceptionError):
+                PerceptionRng(bad)
+
+    def test_domain_disjoint_from_m1_s1(self):
+        """同 master_seed 下 s2 取数序列与 s1 内核逐位不同（撞号即红的最直接对拍）。"""
+        from testbed.s1.rng import KernelRng
+
+        s2 = PerceptionRng({"master_seed": 1234, "run_index": 0})
+        k1 = KernelRng({"master_seed": 1234, "run_index": 0},
+                       {"m1_video": 1, "m1_ctrl": 2, "m2_blue": 3, "sensors": 4})
+        s2_rolls = [s2.random("detection") for _ in range(8)]
+        s1_rolls = [k1.random("speed_noise") for _ in range(8)]
+        assert s2_rolls != s1_rolls
+
+    def test_fallback_formula_recomputable(self):
+        """降级后端派生公式钉死：sha256(ns|domain|seed|run|purpose) 前 8 字节。"""
+        import hashlib
+        v = purpose_seed_int(7, 0, "detection")
+        digest = hashlib.sha256(b"s2_perception|4|7|0|detection").digest()
+        assert v == int.from_bytes(digest[:8], "big")
+
+    def test_snapshot_for_diag(self):
+        snap = PerceptionRng({"master_seed": 3, "run_index": 2}).snapshot()
+        assert snap["owner"] == "s2_perception"
+        assert snap["master_seed"] == 3 and snap["run_index"] == 2
+        assert "domain=4" in snap["backend"]
+
+
+class TestModelGuardrails:
+    def test_model_type_gates(self, env):
+        with pytest.raises(PerceptionError):
+            PerceptionModel({"weather": {}}, PerceptionRng({"master_seed": 1}))
+        with pytest.raises(PerceptionError):
+            PerceptionModel(env, object())
+
+    def test_detect_requires_sensor_spec(self, model):
+        with pytest.raises(PerceptionError):
+            model.detect({"sensor_id": "x"}, 100.0, "clear", "noon")

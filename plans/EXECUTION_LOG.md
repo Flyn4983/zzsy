@@ -306,3 +306,21 @@
   数值写回用 `TJsonValueNumberString`（内部存字符串、序列化为不带引号 number）双保险
 - 机检 +3（接口 UFUNCTION 守护、Atod/TJsonValueNumberString 精度守护、
   点分展平↔还原 Python 契约镜像）；编译 BUILD_EXIT=0；全量回归 **926 passed, 0 failed**
+
+### 12. S2 感知模型（环境效应表第二个消费方：传感器探测）
+- 新包 `testbed/s2/`：`SensorSpec`（sensor_id/channel∈{eo_ir,radar}/range_ref_m，
+  装备零预设）+ `PerceptionModel` + `PerceptionRng` + `DetectionResult`
+  （p/roll/系数全量出参，可进 trace 供 m7 对拍）
+- 概率合成（数据表驱动，代码零数值）：雷达 q=radar_quality（昼夜无关）；
+  EO/IR q=max(quality×ambient, quality×(0.5+0.5×eo_ir_bonus))（夜暗可见光塌缩、
+  热红外补光补偿）；几何 min(1,(R_ref/R)²)；p=clip(q·geo,0,1)；判定 roll<p
+- RNG 纪律：`_RNG_OWNER=s2_perception` 三常量登记，**流域号 4**（SPEC 预定
+  domain=3 给 m2_blue，没抢号）；台账三处同步（SPEC §7.22 表 /
+  EXPECTED / `_good_sites()` 正例基线——漏第三处会被"台账腐烂"闸反咬）
+- 机检 `tests/test_s2_perception.py` 29 项：表系数逐条解析复算、物理方向性
+  （沙暴/雾 EO 退化≥雷达、夜 IR 补偿不反超正午 EO、距离单调）、确定性两跑
+  逐位一致、p=0/1 退化端点、词表外 fail-fast、与 s1 流域同 seed 逐位不同、
+  降级公式 sha256 独立复算
+- 排障：`KernelRng` 构造需**合法 stream_map**（非空 + 键不得撞内核自有流名
+  "speed_noise"，用想定同款 {m1_video,m1_ctrl,m2_blue,sensors}）
+- 全量回归 **957 passed, 0 failed**

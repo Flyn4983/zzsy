@@ -664,6 +664,7 @@ ms 判据的 δ 都必须有对应行（新加判据忘了算账 ⇒ 红）、�
 | `s1_kernel` | 2 | `s1_kernel` | 同上（`domain=2` 写进 `KernelRng.backend`） | 内核、非可插拔模块 ⇒ 无 `ModuleMeta`，声明面豁免在此记明 |
 | `m4_adjudicator` | —（本处无 `SeedSequence`） | `bt-bootstrap` | `random.Random(str-key)`，取自 `stats.RNG_BACKEND_FORM` | 隔离＝前缀 + 调用方带的 `master_seed`；不占 spawn 流域 |
 | `m2_blue`（待建） | **3（预定）** | `m2_blue` | — | 落地时同改本表与 `EXPECTED`；**别把注册表 `stream_map` 的号当流域号** |
+| `s2_perception` | 4 | `s2_perception` | 同 m1/s1（`domain=4` 写进 `PerceptionRng.backend`） | 感知探测判定流；**没有抢 3**——预定号照留 |
 | 4 及以后 | 未分配 | — | — | 顺延、不得复用；复用即红 |
 
 **于是隔离依据有四层，少查一层就是给另外三层留后门**：① 流域号跨模块唯一（numpy 后端）；
