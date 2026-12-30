@@ -462,6 +462,17 @@ class TestPerceptionSnapshot:
         assert "m1_channel" in cp["consumer"]
 
 
+    def test_wind_ratio_vs_typical(self, snap, pkg):
+        """审查 S9（提示性）：场景风/天气典型风比值透传——零阈值零魔法数，
+        导调面板自行标红；场景无风速时透传 null（不编造）。"""
+        pw = snap["power_preview"]
+        ws = pkg.scene["environment"].get("wind_speed_mps")
+        if ws is not None and pw["wind_typical_mps"] > 0.0:
+            assert pw["wind_ratio_vs_typical"] == pytest.approx(
+                float(ws) / pw["wind_typical_mps"])
+        else:
+            assert pw["wind_ratio_vs_typical"] is None
+
     def test_power_preview_passthrough(self, snap, pkg):
         """功耗/电池因子逐列透传表值；组合=乘法；场景实际风速优先呈现。"""
         env = EnvEffects.load(ENV_PATH)

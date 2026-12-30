@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "_comment": "环境效应数据表（段一）：天气×昼夜 → 感知/通信/功耗/电池修正。GUI 可编辑，禁止代码写死。p_los 必须与 testbed/s1/scenario_adapter._WEATHER_TO_P_LOS 一致（tests 机检）。系数语义：乘法因子，1.0=无影响。optics.contrast_epsilon：Koschmieder 能见度模型的大气对比度阈值 ε（消光系数 σ=ln(1/ε)/V，经典能见度定义取 0.02），s2 EO/IR 通道透过率 T(R)=exp(−σR) 消费。",
+  "_comment": "环境效应数据表（段一）：天气×昼夜 → 感知/通信/功耗/电池修正。GUI 可编辑，禁止代码写死。p_los 必须与 testbed/s1/scenario_adapter._WEATHER_TO_P_LOS 一致（tests 机检）。系数语义：乘法因子，1.0=无影响。optics.contrast_epsilon：Koschmieder 能见度模型的大气对比度阈值 ε（消光系数 σ=ln(1/ε)/V，经典能见度定义取 0.02），s2 EO/IR 通道透过率 T(R)=exp(−σR) 消费。battery_capacity_factor 语义定死（审查 S8）：锂电池可用容量随低温下降，昼夜温度以正午最高、夜间最低，故因子正午=1.0 全局最大、夜间全局最小，夜→午单调回升（tests 方向机检钉住，反方向数据直接红）。",
   "weather": {
     "clear":      {"p_los": 1.0, "radar_quality": 1.00, "eo_ir_quality": 1.00, "comms_quality": 1.00, "power_draw_factor": 1.00, "wind_typical_mps": 2.0},
     "overcast":   {"p_los": 0.9, "radar_quality": 1.00, "eo_ir_quality": 0.95, "comms_quality": 1.00, "power_draw_factor": 1.00, "wind_typical_mps": 4.0},
@@ -11,11 +11,11 @@
     "sandstorm":  {"p_los": 0.3, "radar_quality": 0.70, "eo_ir_quality": 0.40, "comms_quality": 0.75, "power_draw_factor": 1.20, "wind_typical_mps": 14.0}
   },
   "time_of_day": {
-    "dawn":      {"ambient_light": 0.25, "eo_ir_bonus": 0.6, "battery_capacity_factor": 0.97},
+    "dawn":      {"ambient_light": 0.25, "eo_ir_bonus": 0.6, "battery_capacity_factor": 0.95},
     "morning":   {"ambient_light": 0.55, "eo_ir_bonus": 0.4, "battery_capacity_factor": 0.98},
-    "noon":      {"ambient_light": 1.00, "eo_ir_bonus": 0.2, "battery_capacity_factor": 0.95},
-    "afternoon": {"ambient_light": 0.70, "eo_ir_bonus": 0.3, "battery_capacity_factor": 0.96},
-    "dusk":      {"ambient_light": 0.30, "eo_ir_bonus": 0.6, "battery_capacity_factor": 0.98},
+    "noon":      {"ambient_light": 1.00, "eo_ir_bonus": 0.2, "battery_capacity_factor": 1.00},
+    "afternoon": {"ambient_light": 0.70, "eo_ir_bonus": 0.3, "battery_capacity_factor": 0.99},
+    "dusk":      {"ambient_light": 0.30, "eo_ir_bonus": 0.6, "battery_capacity_factor": 0.96},
     "night":     {"ambient_light": 0.05, "eo_ir_bonus": 0.9, "battery_capacity_factor": 0.93}
   },
   "optics": {

@@ -166,6 +166,17 @@ class TestEnvEffectsTable:
         with pytest.raises(EnvEffectsError):
             EnvEffects.load(p)
 
+    def test_battery_capacity_direction_pinned(self, effects):
+        """审查 S8：容量因子语义定死——低温降容，正午=1.0 全局最大、夜间全局最小，
+        夜→黎明→上午→正午单调回升、正午→午后→黄昏→夜单调回落（方向反了直接红）。"""
+        f = {k: v.battery_capacity_factor for k, v in effects.time_of_day.items()}
+        cycle = ["night", "dawn", "morning", "noon", "afternoon", "dusk"]  # 绕一圈
+        vals = [f[k] for k in cycle]
+        assert all(a <= b for a, b in zip(vals[:3], vals[1:4])), f  # 夜→午回升
+        assert all(a >= b for a, b in zip(vals[3:], vals[4:])), f  # 午→夜回落
+        assert f["noon"] == 1.0, "正午必须是全局最大值 1.0（无退化基准）"
+        assert f["night"] == min(f.values()), "夜间必须是全局最小值（低温降容）"
+
     def test_optics_section_parsed(self, effects):
         """审查 S4：Koschmieder 对比度阈值 ε 是**表值**（代码零数值口径不破）。"""
         assert effects.optics is not None

@@ -618,6 +618,9 @@ class ScenarioCompiler:
                 self.errors.append(f"平台 {p.id} 保真等级 {p.fidelity} 不合法，允许：{self.VALID_FIDELITY}")
             if not (0.0 <= p.initial_state.battery_pct <= 100.0):
                 self.errors.append(f"平台 {p.id} 电量 {p.initial_state.battery_pct} 必须在 0..100")
+            # 审查 S7：fuel_pct 同域校验（电动平台带燃油是语义噪声，但值域仍须合法）
+            if not (0.0 <= p.initial_state.fuel_pct <= 100.0):
+                self.errors.append(f"平台 {p.id} 燃油 {p.initial_state.fuel_pct} 必须在 0..100")
             if p.loadout.ammo_count > p.loadout.max_ammo:
                 self.errors.append(f"平台 {p.id} 弹药数量 {p.loadout.ammo_count} 超过最大 {p.loadout.max_ammo}")
             if p.type == "quadruped" and p.gait is None:

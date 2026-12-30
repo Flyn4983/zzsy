@@ -190,6 +190,12 @@ class TestAuditGuards:
                                   "location_m: [9999.0, 300.0, 0.0]", 1)
         self._compile_bad(tmp_path, content, "超出")
 
+    def test_fuel_out_of_range_rejected(self, tmp_path):
+        """审查 S7：fuel_pct 与电量同域 [0,100]。"""
+        content = EXAMPLE_YAML.read_text(encoding="utf-8")
+        content = content.replace("fuel_pct: 100.0", "fuel_pct: 150.0", 1)
+        self._compile_bad(tmp_path, content, "燃油")
+
     def test_no_fly_zone_out_of_scene_frame_rejected(self, tmp_path):
         # example 想定禁飞区为空，用海岛想定（nfz 顶点 [3000,1000]-[3500,1500]）做反例
         src = (EXAMPLE_YAML.parent / "maritime_night_patrol_001.yaml").read_text(encoding="utf-8")

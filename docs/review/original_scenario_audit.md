@@ -239,6 +239,9 @@
 | B2 | ✅ 已修复 | ① 编译器新增**引用完整性闸**：`target_platform_id` 悬空即拒、`destroy` 型必须给目标、编成名册同样校验；② example/desert 两份想定蓝方补 `blue_radar_001` 词条（轮载雷达车形态，复用 wheeled_ugv 词表零新类型）并进蓝方名册 |
 | B1 | ✅ 数据层修复 / 🟡 资产层残留 | ① `size_m` 坐标系约定**首次成文**：西南角锚定框架 [0,sx]×[0,sy]（scenario.schema.yaml），四份出厂想定坐标全部在框内（人工+机检复核）；② 编译器新增**框架越界闸**：平台初始位置/禁飞区/限制区顶点越界即拒；③ 残留：L_Gen_* 占位地面**以原点中心放置**（island 2000 m、city 4000 m），罩不住角点框架的想定范围——`LevelMapResolver` 新增覆盖告警 note（不拒跑，按清单回补真实地形后自动消失） |
 | S1 | ✅ | 即 B1-①，约定成文并被编译闸强制 |
-| S4 | 🟡 未动 | visibility_m 消费（感知链读数口径）留待 s2 下一轮，本表继续挂账 |
+| S4 | ✅ 已修复 | s2 EO/IR **Koschmieder 能见度闸门**（commit 4fe5d48）：环境表新增 `optics.contrast_epsilon=0.02`（表值非代码常量，GUI 通用数据表通路可编辑）；`T(R)=exp(−ln(1/ε)·R/V)`，R=V 处 T≡ε（能见度定义锚点）；仅 EO/IR 吃闸、雷达一阶不受（雨衰挂 upgrade_notes）；DetectionResult/快照 schema/2 全链路 trace |
+| S7 | ✅ 值域闸 / 🟡 语义裁剪 | 编译器新增 `fuel_pct ∈ [0,100]` 校验；"电动平台燃油语义噪声"的**按类型裁剪**并入 S10（sensors/底盘字段类型门）一并处理 |
+| S8 | ✅ 语义定死 | 表注释钉死方向（锂电池低温降容：正午=1.0 全局最大、夜间全局最小、夜→午单调回升）；dawn/noon/afternoon/dusk 四值按方向修正；**方向机检**钉住，反方向数据直接红；温度数值仍待 Phase 5.4 回填 |
+| S9 | ✅ 提示性透传 | 快照 `power_preview.wind_ratio_vs_typical`（场景风/该天气典型风比值，**零阈值零魔法数**，导调面板自行标红）；自动改风需气象一致性策略，另行立项 |
 
-新增机检：`tests/test_s0_scenario_compiler.py::TestAuditGuards`（悬空目标/destroy 缺目标/平台越界/禁飞区越界 4 反例 + 出厂想定全过闸正例）、`tests/test_map_resolver.py::TestResolver::test_ground_coverage_warning`。出厂想定平台数变化引起的引脚同步（3→4）涉及 cli/e2e/s1_adapter 共 8 处。全量回归 **976 passed, 0 failed**。
+新增机检：`tests/test_s0_scenario_compiler.py::TestAuditGuards`（悬空目标/destroy 缺目标/平台越界/禁飞区越界/燃油越域 5 反例 + 出厂想定全过闸正例）、`tests/test_map_resolver.py::TestResolver::test_ground_coverage_warning`、`TestEnvEffectsTable::test_battery_capacity_direction_pinned`、`TestPerceptionSnapshot::test_wind_ratio_vs_typical`。出厂想定平台数变化引起的引脚同步（3→4）涉及 cli/e2e/s1_adapter 共 8 处。全量回归 **1004 passed, 0 failed**。

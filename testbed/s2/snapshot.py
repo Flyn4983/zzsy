@@ -143,6 +143,12 @@ def build_snapshot(pkg: Any, env: EnvEffects) -> Dict[str, Any]:
             "wind_typical_mps": env.weather[weather].wind_typical_mps,
             # 场景给了实际风速则以场景为准（表值只是该天气的典型缺省）
             "wind_speed_mps_scenario": environment.get("wind_speed_mps"),
+            # 审查 S9（提示性）：场景风/天气典型风 比值透传（不设阈值=零魔法数，
+            # 导调面板自行标红；自动改风需要气象一致性策略，另行立项）
+            "wind_ratio_vs_typical": (
+                float(environment["wind_speed_mps"]) / env.weather[weather].wind_typical_mps
+                if environment.get("wind_speed_mps") is not None
+                and env.weather[weather].wind_typical_mps > 0.0 else None),
         },
         "comms_preview": {
             # 审查挂账：comms_quality 列的派生消费方（m1 eff 建议，一阶规则）
