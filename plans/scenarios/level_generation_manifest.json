@@ -20,7 +20,11 @@
           "buildings_spawned": 400,
           "city_blocks_asset": "osm_denver_parsed_blocks",
           "level_path": "/Game/Maps/Gen/L_Gen_city",
-          "placeholder_size_m": 4000.0,
+          "placeholder_size_m": [
+            4000.0,
+            4000.0
+          ],
+          "sized_by": "dem",
           "terrain": "city",
           "upgrade_notes": [
             "用 ArtSrc/geo/real_denver_city.npz 建 Landscape + OSM parsed.json 建筑体（PCG/UDS）",
@@ -35,7 +39,11 @@
           "buildings_spawned": 0,
           "city_blocks_asset": null,
           "level_path": "/Game/Maps/Gen/L_Gen_desert",
-          "placeholder_size_m": 2000.0,
+          "placeholder_size_m": [
+            4000.0,
+            4000.0
+          ],
+          "sized_by": "scenario_need",
           "terrain": "desert",
           "upgrade_notes": [
             "先按注册表缺口说明抓沙漠 DEM；过渡期地面用 sand biome 纯色",
@@ -49,7 +57,11 @@
           "buildings_spawned": 0,
           "city_blocks_asset": null,
           "level_path": "/Game/Maps/Gen/L_Gen_island",
-          "placeholder_size_m": 2000.0,
+          "placeholder_size_m": [
+            8000.0,
+            6000.0
+          ],
+          "sized_by": "scenario_need",
           "terrain": "island",
           "upgrade_notes": [
             "需带水深 coastal DEM + 程序水面（Water 插件）；过渡期 real_alps 海岸段",
@@ -63,7 +75,11 @@
           "buildings_spawned": 0,
           "city_blocks_asset": null,
           "level_path": "/Game/Maps/Gen/L_Gen_mountain",
-          "placeholder_size_m": 4000.0,
+          "placeholder_size_m": [
+            4000.0,
+            4000.0
+          ],
+          "sized_by": "dem",
           "terrain": "mountain",
           "upgrade_notes": [
             "用 ArtSrc/geo/real_alps_hm.png（u16, 512², 约27km）在编辑器 GUI 建 Landscape；或等引擎暴露 LandscapeImportHelper 后无头导入",
@@ -77,7 +93,11 @@
           "buildings_spawned": 400,
           "city_blocks_asset": "osm_denver_parsed_blocks",
           "level_path": "/Game/Maps/Gen/L_Gen_urban",
-          "placeholder_size_m": 4000.0,
+          "placeholder_size_m": [
+            4000.0,
+            4000.0
+          ],
+          "sized_by": "dem",
           "terrain": "urban",
           "upgrade_notes": [
             "同 city：real_denver_city + OSM parsed.json",
@@ -102,7 +122,11 @@
         "buildings_spawned": 400,
         "city_blocks_asset": "osm_denver_parsed_blocks",
         "level_path": "/Game/Maps/Gen/L_Gen_city",
-        "placeholder_size_m": 4000.0,
+        "placeholder_size_m": [
+          4000.0,
+          4000.0
+        ],
+        "sized_by": "dem",
         "terrain": "city",
         "upgrade_notes": [
           "用 ArtSrc/geo/real_denver_city.npz 建 Landscape + OSM parsed.json 建筑体（PCG/UDS）",
@@ -117,7 +141,11 @@
         "buildings_spawned": 0,
         "city_blocks_asset": null,
         "level_path": "/Game/Maps/Gen/L_Gen_desert",
-        "placeholder_size_m": 2000.0,
+        "placeholder_size_m": [
+          4000.0,
+          4000.0
+        ],
+        "sized_by": "scenario_need",
         "terrain": "desert",
         "upgrade_notes": [
           "先按注册表缺口说明抓沙漠 DEM；过渡期地面用 sand biome 纯色",
@@ -131,7 +159,11 @@
         "buildings_spawned": 0,
         "city_blocks_asset": null,
         "level_path": "/Game/Maps/Gen/L_Gen_island",
-        "placeholder_size_m": 2000.0,
+        "placeholder_size_m": [
+          8000.0,
+          6000.0
+        ],
+        "sized_by": "scenario_need",
         "terrain": "island",
         "upgrade_notes": [
           "需带水深 coastal DEM + 程序水面（Water 插件）；过渡期 real_alps 海岸段",
@@ -145,7 +177,11 @@
         "buildings_spawned": 0,
         "city_blocks_asset": null,
         "level_path": "/Game/Maps/Gen/L_Gen_mountain",
-        "placeholder_size_m": 4000.0,
+        "placeholder_size_m": [
+          4000.0,
+          4000.0
+        ],
+        "sized_by": "dem",
         "terrain": "mountain",
         "upgrade_notes": [
           "用 ArtSrc/geo/real_alps_hm.png（u16, 512², 约27km）在编辑器 GUI 建 Landscape；或等引擎暴露 LandscapeImportHelper 后无头导入",
@@ -159,7 +195,11 @@
         "buildings_spawned": 400,
         "city_blocks_asset": "osm_denver_parsed_blocks",
         "level_path": "/Game/Maps/Gen/L_Gen_urban",
-        "placeholder_size_m": 4000.0,
+        "placeholder_size_m": [
+          4000.0,
+          4000.0
+        ],
+        "sized_by": "dem",
         "terrain": "urban",
         "upgrade_notes": [
           "同 city：real_denver_city + OSM parsed.json",

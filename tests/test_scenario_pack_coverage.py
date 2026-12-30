@@ -120,3 +120,17 @@ class TestPackCoverage:
                 has_jamming = True
         assert has_weather_inj, "应包含天气故障注入用例"
         assert has_jamming, "应包含通信干扰注入用例"
+
+    def test_placeholder_grounds_cover_pack(self):
+        """审查 S2 钉：每份想定地形的占位地面（西南角锚定 [0,sx]×[0,sy]）
+        必须罩住其 extent——desert 想定 4000 vs 兜底地面 2000 的洞不许复发。"""
+        import yaml
+        from testbed.s0.map_resolver import LevelMapResolver
+        r = LevelMapResolver()
+        assert r.manifest_ok, "关卡生成清单应有效"
+        for path in FILES:
+            scene = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("scene") or {}
+            res = r.resolve({"map": "", "terrain": str(scene.get("terrain", "")),
+                             "size_m": scene.get("size_m") or []})
+            assert res.source == "generated_fallback", (path.name, res.source)
+            assert not any("超出占位地面" in n for n in res.notes), (path.name, res.notes)

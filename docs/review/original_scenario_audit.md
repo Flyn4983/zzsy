@@ -195,7 +195,7 @@
 | B1 | 阻塞 | maritime_night_patrol_001.yaml L31/L70/L170/L180 ↔ gen_levels_from_scene_pack.py L157-164, manifest L120 | 海岛想定坐标(y≈3000)整体落在兜底关卡 L_Gen_island 地面(|·|≤1000)之外 | 真实海岛关卡落地前不引入；或坐标收缩+显式声明 |
 | B2 | 阻塞 | example_scenario.yaml L247/L155; desert_sandstorm_strike_001.yaml L190/L116 | destroy 目标 blue_radar_001 在平台表中不存在（蓝方空编成），评测目标永不可达；编译器无引用校验 | 补蓝方平台词条或改 zone 判据；加引用完整性校验 |
 | S1 | 建议 | scenario.schema.yaml L16; maritime L70 | size_m 坐标系基准未定义（原点角 vs 中心），[0,size] 与 ±size/2 解读结果不同（usv y=3100 后者越界）；无位置∈size_m 校验 | schema 写明基准+编译器加界内校验 |
-| S2 | 建议 | desert L12 ↔ manifest L120 | 声明 4000 m 战域 vs 兜底地面 2000 m | 对齐尺寸或扩关卡 |
+| S2 | ✅ 已修复 | gen_levels_from_scene_pack.py; scene_pack_registry.json | **双管**：①占位地面改**西南角锚定 [0,sx]×[0,sy]**（原中心放置=只罩住角点框架的 1/4，这才是 S2 根因）；②尺寸改 max(DEM 词条, 注册表新增 `terrain_ground_needs` 需求侧归集)，desert 2000→4000、island 2000→8000×6000；OSM 建筑组平移入地面留边；**尺寸变更击穿 reused 证据**（防假修复）；五图无头重生成收敛 reused | 机检钉死 |
 | S3 | 建议 | mountain L31/L70/L109 ↔ scene_pack_registry.json L304-305 | 平台 z(55/120/220) 低于规划 DEM z_min=292.6 m，真实地形回补后埋山 | z 改相对地面口径或按 DEM 标定 |
 | S4 | 建议 | compiler L390（唯一透传）; s2/perception.py 全文 | visibility_m 零消费，与感知系数双源脱钩，试验数据物理口径不一致 | s2 引入 visibility 项或移除字段并文档化 |
 | S5 | 建议 | m1_channel/channel.py L18/L429; maritime L208 | p_los 逐 tick 抽签非时间齐次，跨 tick_rate(120/60 Hz) 气象信道统计不可比 | 改时间基换算 |

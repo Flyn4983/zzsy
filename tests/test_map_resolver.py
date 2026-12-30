@@ -70,15 +70,18 @@ class TestResolver:
         assert any("未解析" in n for n in res.notes)
 
     def test_ground_coverage_warning(self, resolver):
-        """审查 B1 残留：想定 extent 罩不进占位地面（中心放置 ±half）必须出 note。"""
-        big = resolver.resolve({"map": "", "terrain": "island", "size_m": [8000, 6000]})
+        """审查 B1/S2：想定与占位地面同用西南角锚定 [0,sx]×[0,sy]；
+        extent 罩不进必须出 note，罩得进（海岛 8000×6000 恰好贴边）必须无 note。"""
+        big = resolver.resolve({"map": "", "terrain": "island", "size_m": [9000, 6000]})
         assert big.source == SOURCE_GENERATED
-        assert any("超出占位地面覆盖" in n for n in big.notes), big.notes
+        assert any("超出占位地面" in n for n in big.notes), big.notes
+        fits = resolver.resolve({"map": "", "terrain": "island", "size_m": [8000, 6000]})
+        assert not any("超出占位地面" in n for n in fits.notes), fits.notes
         small = resolver.resolve({"map": "", "terrain": "urban", "size_m": [1000, 1000]})
-        assert not any("超出占位地面覆盖" in n for n in small.notes), small.notes
+        assert not any("超出占位地面" in n for n in small.notes), small.notes
         # 不带 size_m 的老清单条目不报错也不误报
         legacy = resolver.resolve({"map": "", "terrain": "island"})
-        assert not any("超出占位地面覆盖" in n for n in legacy.notes)
+        assert not any("超出占位地面" in n for n in legacy.notes)
 
 
 class TestCliIntegration:

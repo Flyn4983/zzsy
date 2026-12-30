@@ -26,7 +26,11 @@ MANIFEST = REPO + "/plans/scenarios/level_generation_manifest.json"
 MATURITY = "generated_placeholder"
 
 DEFAULT_SIZE_M = 2000.0        # 无 DEM 词条的默认地面边长
-MAX_PLACEHOLDER_SIZE_M = 4000.0  # 占位地面边长上限（Landscape 落地后按真实尺寸）
+# 占位地面只是缩放的平面 mesh，无 Landscape 细分成本；DEMAND 词条侧仍按
+# DEM_CAP 封顶（沿用原 4000 口径，防 27km Alps 把地面撑到引擎坐标带边缘），
+# 想定需求侧上限 MAX 只防笔误（海岛 8000×6000 必须罩得住，审查 S2）。
+DEMAND_CAP_M = 4000.0
+MAX_PLACEHOLDER_SIZE_M = 12000.0
 
 MAX_BUILDINGS = 400            # 每关卡建筑体上限（占位阶段控制关卡体积）
 CITY_BLOCKS_ASSET_ID = "osm_denver_parsed_blocks"  # registry 中的 OSM 街区词条
@@ -98,11 +102,18 @@ def _load_city_blocks():
 
 def _spawn_city_blocks(world, blocks):
     cube = unreal.load_asset("/Engine/BasicShapes/Cube.Cube")
+    # 审查 S2：占位地面改西南角锚定 [0,sx]×[0,sy] 后，OSM 城区质心附近坐标可为
+    # 负——整组建筑平移到地面内 (50,50) m 留边起步（保持相对布局不变）
+    offs = (0.0, 0.0)
+    if blocks:
+        x0 = min(-b[1] * 100.0 - b[3] * 50.0 for b in blocks)
+        y0 = min(b[0] * 100.0 - b[2] * 50.0 for b in blocks)
+        offs = (5000.0 - x0, 5000.0 - y0)
     placed = 0
     for (ex, ny, w, d, h) in blocks:
         actor = unreal.EditorLevelLibrary.spawn_actor_from_class(
             unreal.StaticMeshActor,
-            unreal.Vector(-ny * 100.0, ex * 100.0, h * 50.0),
+            unreal.Vector(-ny * 100.0 + offs[0], ex * 100.0 + offs[1], h * 50.0),
             unreal.Rotator(0, 0, 0))
         if actor is None:
             continue
@@ -115,6 +126,8 @@ def _spawn_city_blocks(world, blocks):
 
 
 def _gen_level(terrain, size_m, ok_terrains, prev_actors, city_blocks):
+    # size_m=[sx,sy]：地面**西南角锚定** [0,sx]×[0,sy]（审查 S2，与 s0 编译器
+    # B1/S1 的角点框架同一口径——此前中心放置，等于只罩住想定的 1/4）
     level_path = "/Game/Maps/Gen/L_Gen_" + terrain.lower()
     sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     # 复用判定看"证据"，两层：清单证据（actors_spawned>0）直接 reused 并继承
@@ -127,6 +140,14 @@ def _gen_level(terrain, size_m, ok_terrains, prev_actors, city_blocks):
             # 证据继承：不重载计数，沿用上次清单实测值（actors+buildings 整体
             # 继承），保证 ok 集合单调累积、字段不丢
             prev = prev_actors.get(terrain) or {}
+            prev_sz = prev.get("placeholder_size_m")
+            want = [float(size_m[0]), float(size_m[1])]
+            if (isinstance(prev_sz, (list, tuple)) and len(prev_sz) >= 2
+                    and [float(prev_sz[0]), float(prev_sz[1])] != want):
+                raise RuntimeError(
+                    "关卡 %s 上次地面尺寸 %s ≠ 本轮需求 %s（审查 S2：尺寸变更必须"
+                    "重建）：请在 UE 进程外删除对应 .umap 后重跑"
+                    % (level_path, prev_sz, want))
             action, actors = "reused", prev.get("actors_spawned")
             buildings_spawned = prev.get("buildings_spawned") or 0
         else:
@@ -154,14 +175,16 @@ def _gen_level(terrain, size_m, ok_terrains, prev_actors, city_blocks):
         raise RuntimeError("new_level 失败: " + level_path)
     action = "created"
     world = unreal.EditorLevelLibrary.get_editor_world()
-    # 地面：引擎基础平面（原生 100cm）缩放到 size_m 见方
+    # 地面：引擎基础平面（原生 100cm）缩放到 sx×sy，中心抬到 (sx/2, sy/2)
+    # 实现西南角锚定 [0,sx]×[0,sy]
+    sx, sy = float(size_m[0]), float(size_m[1])
     ground = _spawn_actor(world, unreal.StaticMeshActor,
-                          unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+                          unreal.Vector(sx * 50.0, sy * 50.0, 0), unreal.Rotator(0, 0, 0))
     plane = unreal.load_asset("/Engine/BasicShapes/Plane.Plane")
     smc = ground.get_component_by_class(unreal.StaticMeshComponent)
     smc.set_editor_property("static_mesh", plane)
     ground.get_editor_property("root_component").set_world_scale3d(
-        unreal.Vector(size_m / 100.0, size_m / 100.0, 1.0))
+        unreal.Vector(sx / 100.0, sy / 100.0, 1.0))
     buildings_spawned = _spawn_city_blocks(world, city_blocks) \
         if city_blocks else 0
     # 光照/大气（链路可跑的最小集，数值后续由环境效应表驱动）
@@ -224,18 +247,30 @@ def main():
         result["diag"]["raw_evidence_actions"] = {e["terrain"]: e["action"] for e in json.loads(os.popen('cat "%s"' % MANIFEST).read())["result"]["entries"]}
         result["diag"]["ok_terrains"] = sorted(ok_terrains)
         result["diag"]["prev_actors"] = prev_actors
-        # terrain → 尺寸（有 DEM 取 DEM 边长上限封顶，无 DEM 用默认）
+        # terrain → 地面边长（逐轴）：max(DEM 词条边长, 出厂想定需求)，上限防笔误。
+        # 审查 S2：desert 想定 4000 vs 兜底 2000 的根因就是尺寸只看 DEM 词条。
+        # 需求真源=注册表 terrain_ground_needs（宿主侧生成器从想定包归集）。
         dem_size = {}
         for e in registry["assets"]["terrain_dem"]:
             sz = e["meta"].get("size_m") or [DEFAULT_SIZE_M, DEFAULT_SIZE_M]
-            dem_size[e["meta"].get("terrain_type", "")] = min(float(sz[0]), MAX_PLACEHOLDER_SIZE_M)
+            key = e["meta"].get("terrain_type", "")
+            dem_size[key] = [min(float(sz[0]), DEMAND_CAP_M),
+                             min(float(sz[1] if len(sz) > 1 else sz[0]), DEMAND_CAP_M)]
+        needs = registry.get("terrain_ground_needs", {})
         for terrain in sorted(registry["terrain_coverage"]):
-            size = dem_size.get("city" if terrain in ("urban", "city") else terrain,
-                                DEFAULT_SIZE_M)
+            key = "city" if terrain in ("urban", "city") else terrain
+            base = dem_size.get(key, [DEFAULT_SIZE_M, DEFAULT_SIZE_M])
+            need = needs.get(terrain) or needs.get(key)
+            size = [min(max(base[0], float(need[0])) if need else base[0], MAX_PLACEHOLDER_SIZE_M),
+                    min(max(base[1], float(need[1])) if need else base[1], MAX_PLACEHOLDER_SIZE_M)]
+            size_note = "scenario_need" if need and (size[0] > base[0] or size[1] > base[1]) \
+                else ("dem" if key in dem_size else "default")
             blocks = city_blocks if terrain in ("city", "urban") else []
             entry = _gen_level(terrain, size, ok_terrains, prev_actors, blocks)
+            entry["sized_by"] = size_note
             result["entries"].append(entry)
-            _log("%s %s (size=%dm)" % (entry["action"], entry["level_path"], size))
+            _log("%s %s (size=%.0fx%.0fm by=%s)" % (
+                entry["action"], entry["level_path"], size[0], size[1], size_note))
         result["ok"] = True
     except Exception:
         result["errors"].append(traceback.format_exc())

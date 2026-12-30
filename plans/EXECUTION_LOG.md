@@ -447,3 +447,20 @@
 - 机检 +4（相机 fov 反例、mount 反例、trial 日期合法性、零建筑标注）
 - 审查备忘项余 M1-M4/M6（判据几何 m7 接线时补、DroneFly/MountainBattle 留档类）
 - 全量回归 **1022 passed, 0 failed**
+
+### 21. 审查 S2 落地：占位地面西南角锚定 + 尺寸需求侧驱动（五图重生成）
+- 根因不止"desert 2000 vs 4000"：占位地面**中心放置**（±half），想定是 B1/S1
+  西南角锚定框架 [0,sx]×[0,sy]——4000 想定配 4000 地面也只罩住 1/4
+- 生成器改锚定 [0,sx]×[0,sy]；尺寸=逐轴 max(DEM 词条[封顶 DEMAND_CAP 4000],
+  想定需求[上限 12000 防笔误])；需求真源=注册表新段 `terrain_ground_needs`
+  （宿主侧 build_scene_pack_registry 从想定包归集，UE 侧只读 JSON——绕开
+  UE Python 无 yaml 的限制）
+- 结果：desert 4000²、island 8000×6000、mountain/urban/city 4000²；
+  OSM 建筑组整组平移进地面 (50,50)m 留边；**尺寸变更击穿 reused 证据**
+  （旧关卡尺寸≠本轮需求直接拒绝复用，防"改了脚本地面没变"的假修复）
+- map_resolver 覆盖判定同口径改写（兼容旧标量清单），出厂想定包全罩零告警
+- 五张 L_Gen_* 无头重生成，两轮收敛全 reused；机检 +1（想定包×占位地面
+  覆盖钉）+ 覆盖告警测试改锚定语义（海岛 8000×6000 贴边=无 note）
+- 审查表 §7 加 S2 行；资产层余 S3（DEM z 标定，待 Landscape 能力）、
+  S6（HDRI 视觉变体，网络阻塞挂账）
+- 全量回归 **1023 passed, 0 failed**

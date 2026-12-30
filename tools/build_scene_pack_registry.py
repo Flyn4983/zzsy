@@ -226,6 +226,26 @@ class ScenePackScanner:
                 terrains.add(str(t))
         return sorted(terrains)
 
+    def terrain_ground_needs(self) -> Dict[str, List[float]]:
+        """审查 S2：出厂想定对占位地面的逐轴需求 terrain→[max_sx, max_sy]。
+
+        口径=西南角锚定框架 [0,sx]×[0,sy]（与 s0 编译器 B1/S1 一致）。
+        关卡生成器据此定地面边长——desert 想定 4000 vs 兜底地面 2000 的
+        S2 根因就是生成器只看 DEM 词条、不看需求侧。
+        """
+        needs: Dict[str, List[float]] = {}
+        for y in sorted(self.scenarios_dir.glob("*.yaml")):
+            if y.name == "scenario.schema.yaml":
+                continue
+            raw = yaml.safe_load(y.read_text(encoding="utf-8")) or {}
+            scene = raw.get("scene") or {}
+            t, sz = scene.get("terrain"), scene.get("size_m") or []
+            if not t or len(sz) < 2:
+                continue
+            cur = needs.get(str(t), [0.0, 0.0])
+            needs[str(t)] = [max(cur[0], float(sz[0])), max(cur[1], float(sz[1]))]
+        return {k: v for k, v in sorted(needs.items())}
+
     def coverage(self, dems: List[SceneAssetEntry], blocks: List[SceneAssetEntry]
                  ) -> Dict[str, Dict[str, Any]]:
         """词表 = DEM 供给 ∪ 想定需求；每个词条给出资产/缺口/升级说明。"""
@@ -277,6 +297,7 @@ class ScenePackScanner:
                 "terrain_vocab": len(cov),
             },
             "terrain_coverage": cov,
+            "terrain_ground_needs": self.terrain_ground_needs(),
             "assets": {
                 "terrain_dem": [asdict(e) for e in dems],
                 "city_blocks": [asdict(e) for e in blocks],

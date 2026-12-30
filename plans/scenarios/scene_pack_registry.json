@@ -416,5 +416,23 @@
       "gaps": [],
       "upgrade_notes": []
     }
+  },
+  "terrain_ground_needs": {
+    "desert": [
+      4000.0,
+      4000.0
+    ],
+    "island": [
+      8000.0,
+      6000.0
+    ],
+    "mountain": [
+      3000.0,
+      3000.0
+    ],
+    "urban": [
+      2000.0,
+      2000.0
+    ]
   }
 }
