@@ -17,7 +17,8 @@ enum class EUnmannedPlatformType : uint8
 	TrackedUGV = 4 UMETA(DisplayName = "履带式无人车"),
 	Quadruped  = 5 UMETA(DisplayName = "四足无人狗"),
 	SurfaceVessel = 6 UMETA(DisplayName = "无人水面船(预留)"),
-	Submersible = 7 UMETA(DisplayName = "无人潜航器(预留)")
+	Submersible = 7 UMETA(DisplayName = "无人潜航器(预留)"),
+	Helicopter = 8 UMETA(DisplayName = "旋翼(直升机)无人机")
 };
 
 UENUM(BlueprintType)

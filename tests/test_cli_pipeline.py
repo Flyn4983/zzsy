@@ -1,0 +1,201 @@
+"""统一 CLI（`python3 -m testbed`）端到端测试：validate / run / report。
+
+全部走 subprocess（`sys.executable -m testbed`，cwd=仓库根），验证：
+- validate：合法想定 rc=0 并打印哈希与平台数；非法想定 rc=2 且 stderr 点名错误；
+- run：产出 events.jsonl / world_state.json / run_manifest.json 三件套，
+  events.jsonl 可逐行 json.loads 且 payload 是 dict；run_manifest.json 的
+  scenario_hash 与 ScenarioCompiler 直接编译一致；重复运行逐字节确定；
+- report：统计模式与 m7_ote 全链路（trial CSV + pin spec）均跑通，
+  报告文件落盘；缺输入文件 rc=2。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+EXAMPLE_YAML = REPO / "plans" / "scenarios" / "example_scenario.yaml"
+TRIAL_CSV = REPO / "plans" / "scenarios" / "trial_data_sample.csv"
+# pin spec 在 sop_templates 与 ote_templates 各有一份且内容一致；
+# m7_ote 属 OTE 段，取 ote_templates 一份。
+PIN_SPEC = REPO / "plans" / "ote_templates" / "pin_spec_sample.json"
+
+
+def run_cli(*argv: str) -> subprocess.CompletedProcess:
+    """跑 `python3 -m testbed ...`，utf-8 解码，返回 CompletedProcess。"""
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    return subprocess.run(
+        [sys.executable, "-m", "testbed", *argv],
+        cwd=str(REPO), capture_output=True, text=True,
+        encoding="utf-8", errors="replace", env=env, timeout=180,
+    )
+
+
+@pytest.fixture()
+def run_dir(tmp_path) -> Path:
+    """先跑一次 `run`，返回产物目录（供 report 类测试复用）。"""
+    proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(tmp_path / "run"),
+                   "--ticks", "5")
+    assert proc.returncode == 0, proc.stderr
+    return tmp_path / "run"
+
+
+class TestValidate:
+    def test_validate_example_ok(self):
+        proc = run_cli("validate", str(EXAMPLE_YAML))
+        assert proc.returncode == 0, proc.stderr
+        assert "scenario_hash:" in proc.stdout
+        assert "platforms: 3" in proc.stdout
+        # 哈希与直接调用 ScenarioCompiler 一致
+        from testbed.s0.scenario_compiler import ScenarioCompiler
+        direct = ScenarioCompiler().compile(EXAMPLE_YAML).scenario_hash
+        assert direct in proc.stdout
+
+    def test_validate_missing_file_rejected(self, tmp_path):
+        proc = run_cli("validate", str(tmp_path / "nope.yaml"))
+        assert proc.returncode == 2
+        assert "不存在" in proc.stderr
+
+    def test_validate_missing_sections_rejected(self, tmp_path):
+        bad = tmp_path / "bad_sections.yaml"
+        bad.write_text("schema_version: '1.0.0'\n", encoding="utf-8")
+        proc = run_cli("validate", str(bad))
+        assert proc.returncode == 2
+        assert "缺少必需章节" in proc.stderr
+
+
+class TestRun:
+    def test_run_produces_three_files(self, tmp_path):
+        out = tmp_path / "run"
+        proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(out), "--ticks", "5")
+        assert proc.returncode == 0, proc.stderr
+        for name in ("events.jsonl", "world_state.json", "run_manifest.json"):
+            assert (out / name).exists(), name
+
+        # manifest：hash 与直接编译一致，ticks/dt/事件数自洽
+        from testbed.s0.scenario_compiler import ScenarioCompiler
+        direct_hash = ScenarioCompiler().compile(EXAMPLE_YAML).scenario_hash
+        manifest = json.loads((out / "run_manifest.json").read_text(encoding="utf-8"))
+        assert manifest["scenario_hash"] == direct_hash
+        assert manifest["ticks"] == 5
+        assert manifest["dt_s"] == pytest.approx(1.0 / 120)
+        n_lines = sum(1 for line in (out / "events.jsonl").read_text(
+            encoding="utf-8").splitlines() if line.strip())
+        assert manifest["n_events"] == n_lines
+
+        # world_state = 末帧 world_view：dict 且带 entities
+        world = json.loads((out / "world_state.json").read_text(encoding="utf-8"))
+        assert isinstance(world, dict)
+        assert len(world["entities"]) == 3
+
+        # stdout 摘要含哈希
+        assert direct_hash in proc.stdout
+
+    def test_run_events_jsonl_lines_are_objects_with_dict_payload(self, tmp_path):
+        """给无人机加初速 ⇒ 越区事件出现；逐行 loads 且 payload 为 dict。"""
+        content = EXAMPLE_YAML.read_text(encoding="utf-8")
+        old = "velocity_mps: [0.0, 0.0, 0.0]"
+        assert old in content
+        moving = tmp_path / "moving.yaml"
+        moving.write_text(content.replace(old, "velocity_mps: [100.0, 0.0, 0.0]", 1),
+                          encoding="utf-8")
+        out = tmp_path / "run"
+        proc = run_cli("run", str(moving), "--out", str(out), "--ticks", "5")
+        assert proc.returncode == 0, proc.stderr
+
+        records = []
+        for line in (out / "events.jsonl").read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            item = json.loads(line)  # 逐行可 loads
+            assert set(item) == {"timestamp_us", "platform_id", "event_kind", "payload"}
+            assert isinstance(item["payload"], dict)  # dict 直落，非双重序列化
+            records.append(item)
+        # drone_001 从 x=100 以 100 m/s 起步，第 1 拍即 ActorCrossedZone
+        kinds = [r["event_kind"] for r in records]
+        assert "ActorCrossedZone" in kinds
+        crossed = next(r for r in records if r["event_kind"] == "ActorCrossedZone")
+        assert crossed["payload"] == {"zone_id": "Z1"}
+        assert isinstance(crossed["timestamp_us"], int)
+
+    def test_run_is_deterministic(self, tmp_path):
+        out_a, out_b = tmp_path / "a", tmp_path / "b"
+        for out in (out_a, out_b):
+            proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(out), "--ticks", "20")
+            assert proc.returncode == 0, proc.stderr
+        assert (out_a / "events.jsonl").read_bytes() == (out_b / "events.jsonl").read_bytes()
+        assert (out_a / "run_manifest.json").read_bytes() == (out_b / "run_manifest.json").read_bytes()
+
+    def test_run_dt_mismatch_rejected(self, tmp_path):
+        proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(tmp_path / "run"),
+                       "--dt", "0.02")
+        assert proc.returncode == 2
+        assert "dt" in proc.stderr
+
+    def test_run_rejects_invalid_scenario(self, tmp_path):
+        bad = tmp_path / "bad.yaml"
+        bad.write_text("schema_version: '1.0.0'\n", encoding="utf-8")
+        proc = run_cli("run", str(bad), "--out", str(tmp_path / "run"))
+        assert proc.returncode == 2
+        assert "编译拒绝" in proc.stderr
+
+
+class TestReport:
+    def test_report_stats_only(self, run_dir, tmp_path):
+        out = tmp_path / "rep"
+        proc = run_cli("report", str(run_dir), "--out", str(out))
+        assert proc.returncode == 0, proc.stderr
+        summary = json.loads((out / "sim_summary.json").read_text(encoding="utf-8"))
+        assert summary["n_events"] == 0  # 示例想定零初速 ⇒ 无事件
+        assert "n_events" in proc.stdout
+
+    def test_report_full_m7_pipeline(self, tmp_path):
+        run_out = tmp_path / "run"
+        proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(run_out), "--ticks", "5")
+        assert proc.returncode == 0, proc.stderr
+
+        rep_out = tmp_path / "rep"
+        proc = run_cli("report", str(run_out),
+                       "--trial", str(TRIAL_CSV),
+                       "--pin-spec", str(PIN_SPEC),
+                       "--out", str(rep_out))
+        assert proc.returncode == 0, proc.stderr
+        assert "trial_id" in proc.stdout
+
+        for name in ("calibration_report.json", "diff_report.json", "report_summary.json"):
+            assert (rep_out / name).exists(), name
+
+        n_trial = sum(1 for line in TRIAL_CSV.read_text(
+            encoding="utf-8").splitlines() if line.strip()) - 1  # 减表头
+        digest = json.loads((rep_out / "report_summary.json").read_text(encoding="utf-8"))
+        assert digest["n_trial_events"] == n_trial
+        assert digest["calibration"]["n_pins"] > 0
+
+        diff_data = json.loads((rep_out / "diff_report.json").read_text(encoding="utf-8"))
+        assert diff_data["n_trial_events"] == n_trial
+        assert diff_data["n_sim_events"] == 0
+
+    def test_report_missing_events_rejected(self, tmp_path):
+        proc = run_cli("report", str(tmp_path / "empty"), "--out", str(tmp_path / "rep"))
+        assert proc.returncode == 2
+        assert "events.jsonl" in proc.stderr
+
+    def test_report_trial_without_pin_rejected(self, run_dir, tmp_path):
+        proc = run_cli("report", str(run_dir), "--trial", str(TRIAL_CSV),
+                       "--out", str(tmp_path / "rep"))
+        assert proc.returncode == 2
+        assert "pin-spec" in proc.stderr
+
+    def test_report_missing_trial_file_rejected(self, run_dir, tmp_path):
+        proc = run_cli("report", str(run_dir),
+                       "--trial", str(tmp_path / "nope.csv"),
+                       "--pin-spec", str(PIN_SPEC),
+                       "--out", str(tmp_path / "rep"))
+        assert proc.returncode == 2
+        assert "不存在" in proc.stderr

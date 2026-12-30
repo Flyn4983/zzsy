@@ -1,11 +1,22 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "1.1.0",
+  "maturity_legend": {
+    "generated_placeholder": "自有程序生成占位模型：几何为简化体，已绑骨骼可分体动画；待补全：用同骨骼真实模型替换 asset_path（接口已预留）",
+    "vendor_real_model": "第三方真实模型（许可见 license 字段）：几何写实；待补全：分体拆解为部件+损伤树（当前为单一 MainBody）",
+    "manual_configured": "人工精配资产：部件树/自由度/毁伤参数均已人工核定"
+  },
   "platforms": [
     {
       "platform_id": "apc-8x8",
       "platform_name": "Apc-8X8",
       "platform_type": "WheeledUGV",
       "root_part_id": "Turret",
+      "source": "generated_rig",
+      "asset_maturity": "generated_placeholder",
+      "license": "own_generated",
+      "upgrade_notes": [
+        "replace_with_real_model: 占位几何需替换为真实模型（保持骨骼名约定即可无缝替换）"
+      ],
       "parts": [
         {
           "component_id": "Turret",
@@ -276,8 +287,14 @@
     {
       "platform_id": "attack-helicopter",
       "platform_name": "Attack-Helicopter",
-      "platform_type": "FixedWing",
+      "platform_type": "Helicopter",
       "root_part_id": "Main_Rotor",
+      "source": "generated_rig",
+      "asset_maturity": "generated_placeholder",
+      "license": "own_generated",
+      "upgrade_notes": [
+        "replace_with_real_model: 占位几何需替换为真实模型（保持骨骼名约定即可无缝替换）"
+      ],
       "parts": [
         {
           "component_id": "Main_Rotor",
@@ -358,6 +375,12 @@
       "platform_name": "Cargo-Truck-6X6",
       "platform_type": "WheeledUGV",
       "root_part_id": "Wheel_BL",
+      "source": "generated_rig",
+      "asset_maturity": "generated_placeholder",
+      "license": "own_generated",
+      "upgrade_notes": [
+        "replace_with_real_model: 占位几何需替换为真实模型（保持骨骼名约定即可无缝替换）"
+      ],
       "parts": [
         {
           "component_id": "Wheel_BL",
@@ -534,6 +557,12 @@
       "platform_name": "Fpv-Racing-Drone",
       "platform_type": "MultiRotor",
       "root_part_id": "Rotor_FL",
+      "source": "generated_rig",
+      "asset_maturity": "generated_placeholder",
+      "license": "own_generated",
+      "upgrade_notes": [
+        "replace_with_real_model: 占位几何需替换为真实模型（保持骨骼名约定即可无缝替换）"
+      ],
       "parts": [
         {
           "component_id": "Rotor_FL",
@@ -660,8 +689,14 @@
     {
       "platform_id": "mrap-4x4",
       "platform_name": "Mrap-4X4",
-      "platform_type": "TrackedUGV",
+      "platform_type": "WheeledUGV",
       "root_part_id": "Turret",
+      "source": "generated_rig",
+      "asset_maturity": "generated_placeholder",
+      "license": "own_generated",
+      "upgrade_notes": [
+        "replace_with_real_model: 占位几何需替换为真实模型（保持骨骼名约定即可无缝替换）"
+      ],
       "parts": [
         {
           "component_id": "Turret",
@@ -838,6 +873,12 @@
       "platform_name": "Quadcopter-Drone",
       "platform_type": "MultiRotor",
       "root_part_id": "Rotor_FL",
+      "source": "generated_rig",
+      "asset_maturity": "generated_placeholder",
+      "license": "own_generated",
+      "upgrade_notes": [
+        "replace_with_real_model: 占位几何需替换为真实模型（保持骨骼名约定即可无缝替换）"
+      ],
       "parts": [
         {
           "component_id": "Rotor_FL",
@@ -964,8 +1005,14 @@
     {
       "platform_id": "tank_pivot",
       "platform_name": "Tank Pivot",
-      "platform_type": "WheeledUGV",
+      "platform_type": "TrackedUGV",
       "root_part_id": "Track_L",
+      "source": "generated_rig",
+      "asset_maturity": "generated_placeholder",
+      "license": "own_generated",
+      "upgrade_notes": [
+        "replace_with_real_model: 占位几何需替换为真实模型（保持骨骼名约定即可无缝替换）"
+      ],
       "parts": [
         {
           "component_id": "Track_L",
@@ -1188,8 +1235,14 @@
     {
       "platform_id": "vtol-fixed-wing-drone",
       "platform_name": "Vtol-Fixed-Wing-Drone",
-      "platform_type": "MultiRotor",
+      "platform_type": "FixedWing",
       "root_part_id": "Rotor_FL",
+      "source": "generated_rig",
+      "asset_maturity": "generated_placeholder",
+      "license": "own_generated",
+      "upgrade_notes": [
+        "replace_with_real_model: 占位几何需替换为真实模型（保持骨骼名约定即可无缝替换）"
+      ],
       "parts": [
         {
           "component_id": "Rotor_FL",
@@ -1338,10 +1391,435 @@
       ]
     },
     {
+      "platform_id": "articulated_tank_pivot",
+      "platform_name": "tank_pivot",
+      "platform_type": "TrackedUGV",
+      "root_part_id": "articulated_tank_pivot_MainBody",
+      "source": "vendor/articulated",
+      "asset_maturity": "vendor_real_model",
+      "license": "unknown",
+      "upgrade_notes": [
+        "split_parts: 单体模型需拆解为部件+损伤树（分体式建模要求）"
+      ],
+      "parts": [
+        {
+          "component_id": "articulated_tank_pivot_MainBody",
+          "component_type": "MainBody",
+          "asset_path": "vendor/articulated/tank_pivot.glb",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 100.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "mil_cc0_evtol",
+      "platform_name": "EVTOL",
+      "platform_type": "FixedWing",
+      "root_part_id": "mil_cc0_evtol_MainBody",
+      "source": "vendor/mil_cc0",
+      "asset_maturity": "vendor_real_model",
+      "license": "unknown",
+      "upgrade_notes": [
+        "split_parts: 单体模型需拆解为部件+损伤树（分体式建模要求）"
+      ],
+      "parts": [
+        {
+          "component_id": "mil_cc0_evtol_MainBody",
+          "component_type": "MainBody",
+          "asset_path": "vendor/mil_cc0/EVTOL.glb",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 100.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "mil_cc0_abrams",
+      "platform_name": "abrams",
+      "platform_type": "TrackedUGV",
+      "root_part_id": "mil_cc0_abrams_MainBody",
+      "source": "vendor/mil_cc0",
+      "asset_maturity": "vendor_real_model",
+      "license": "unknown",
+      "upgrade_notes": [
+        "split_parts: 单体模型需拆解为部件+损伤树（分体式建模要求）"
+      ],
+      "parts": [
+        {
+          "component_id": "mil_cc0_abrams_MainBody",
+          "component_type": "MainBody",
+          "asset_path": "vendor/mil_cc0/abrams.glb",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 100.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "mil_cc0_brdm3",
+      "platform_name": "brdm3",
+      "platform_type": "TrackedUGV",
+      "root_part_id": "mil_cc0_brdm3_MainBody",
+      "source": "vendor/mil_cc0",
+      "asset_maturity": "vendor_real_model",
+      "license": "unknown",
+      "upgrade_notes": [
+        "split_parts: 单体模型需拆解为部件+损伤树（分体式建模要求）"
+      ],
+      "parts": [
+        {
+          "component_id": "mil_cc0_brdm3_MainBody",
+          "component_type": "MainBody",
+          "asset_path": "vendor/mil_cc0/brdm3.glb",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 100.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "mil_cc0_drone",
+      "platform_name": "drone",
+      "platform_type": "MultiRotor",
+      "root_part_id": "mil_cc0_drone_MainBody",
+      "source": "vendor/mil_cc0",
+      "asset_maturity": "vendor_real_model",
+      "license": "unknown",
+      "upgrade_notes": [
+        "split_parts: 单体模型需拆解为部件+损伤树（分体式建模要求）"
+      ],
+      "parts": [
+        {
+          "component_id": "mil_cc0_drone_MainBody",
+          "component_type": "MainBody",
+          "asset_path": "vendor/mil_cc0/drone.glb",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 100.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "mil_cc0_flackp",
+      "platform_name": "flackp",
+      "platform_type": "Unknown",
+      "root_part_id": "mil_cc0_flackp_MainBody",
+      "source": "vendor/mil_cc0",
+      "asset_maturity": "vendor_real_model",
+      "license": "unknown",
+      "upgrade_notes": [
+        "split_parts: 单体模型需拆解为部件+损伤树（分体式建模要求）",
+        "confirm_platform_type: 平台类型推断失败，需人工核定"
+      ],
+      "parts": [
+        {
+          "component_id": "mil_cc0_flackp_MainBody",
+          "component_type": "MainBody",
+          "asset_path": "vendor/mil_cc0/flackp.glb",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 100.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "mil_cc0_ft17ber",
+      "platform_name": "ft17ber",
+      "platform_type": "TrackedUGV",
+      "root_part_id": "mil_cc0_ft17ber_MainBody",
+      "source": "vendor/mil_cc0",
+      "asset_maturity": "vendor_real_model",
+      "license": "unknown",
+      "upgrade_notes": [
+        "split_parts: 单体模型需拆解为部件+损伤树（分体式建模要求）"
+      ],
+      "parts": [
+        {
+          "component_id": "mil_cc0_ft17ber_MainBody",
+          "component_type": "MainBody",
+          "asset_path": "vendor/mil_cc0/ft17ber.glb",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 100.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "mil_cc0_gmc",
+      "platform_name": "gmc",
+      "platform_type": "WheeledUGV",
+      "root_part_id": "mil_cc0_gmc_MainBody",
+      "source": "vendor/mil_cc0",
+      "asset_maturity": "vendor_real_model",
+      "license": "unknown",
+      "upgrade_notes": [
+        "split_parts: 单体模型需拆解为部件+损伤树（分体式建模要求）"
+      ],
+      "parts": [
+        {
+          "component_id": "mil_cc0_gmc_MainBody",
+          "component_type": "MainBody",
+          "asset_path": "vendor/mil_cc0/gmc.glb",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 100.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "mil_cc0_hemtt",
+      "platform_name": "hemtt",
+      "platform_type": "WheeledUGV",
+      "root_part_id": "mil_cc0_hemtt_MainBody",
+      "source": "vendor/mil_cc0",
+      "asset_maturity": "vendor_real_model",
+      "license": "unknown",
+      "upgrade_notes": [
+        "split_parts: 单体模型需拆解为部件+损伤树（分体式建模要求）"
+      ],
+      "parts": [
+        {
+          "component_id": "mil_cc0_hemtt_MainBody",
+          "component_type": "MainBody",
+          "asset_path": "vendor/mil_cc0/hemtt.glb",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 100.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "mil_cc0_hummer",
+      "platform_name": "hummer",
+      "platform_type": "WheeledUGV",
+      "root_part_id": "mil_cc0_hummer_MainBody",
+      "source": "vendor/mil_cc0",
+      "asset_maturity": "vendor_real_model",
+      "license": "unknown",
+      "upgrade_notes": [
+        "split_parts: 单体模型需拆解为部件+损伤树（分体式建模要求）"
+      ],
+      "parts": [
+        {
+          "component_id": "mil_cc0_hummer_MainBody",
+          "component_type": "MainBody",
+          "asset_path": "vendor/mil_cc0/hummer.glb",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 100.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
+      "platform_id": "mil_cc0_m60",
+      "platform_name": "m60",
+      "platform_type": "TrackedUGV",
+      "root_part_id": "mil_cc0_m60_MainBody",
+      "source": "vendor/mil_cc0",
+      "asset_maturity": "vendor_real_model",
+      "license": "unknown",
+      "upgrade_notes": [
+        "split_parts: 单体模型需拆解为部件+损伤树（分体式建模要求）"
+      ],
+      "parts": [
+        {
+          "component_id": "mil_cc0_m60_MainBody",
+          "component_type": "MainBody",
+          "asset_path": "vendor/mil_cc0/m60.glb",
+          "parent_part_id": "",
+          "relative_location": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
+          "is_movable": false,
+          "max_damage": 100.0,
+          "is_critical": true
+        }
+      ]
+    },
+    {
       "platform_id": "vinish_drones",
       "platform_name": "drones",
       "platform_type": "MultiRotor",
       "root_part_id": "vinish_drones_MainBody",
+      "source": "vendor/vinish",
+      "asset_maturity": "vendor_real_model",
+      "license": "check_attribution",
+      "upgrade_notes": [
+        "split_parts: 单体模型需拆解为部件+损伤树（分体式建模要求）"
+      ],
       "parts": [
         {
           "component_id": "vinish_drones_MainBody",
@@ -1374,6 +1852,13 @@
       "platform_name": "military",
       "platform_type": "Unknown",
       "root_part_id": "vinish_military_MainBody",
+      "source": "vendor/vinish",
+      "asset_maturity": "vendor_real_model",
+      "license": "check_attribution",
+      "upgrade_notes": [
+        "split_parts: 单体模型需拆解为部件+损伤树（分体式建模要求）",
+        "confirm_platform_type: 平台类型推断失败，需人工核定"
+      ],
       "parts": [
         {
           "component_id": "vinish_military_MainBody",
@@ -1401,5 +1886,13 @@
         }
       ]
     }
-  ]
+  ],
+  "summary": {
+    "total_platforms": 21,
+    "by_maturity": {
+      "generated_placeholder": 8,
+      "vendor_real_model": 13
+    },
+    "platforms_with_upgrade_notes": 21
+  }
 }

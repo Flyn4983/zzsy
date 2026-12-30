@@ -159,3 +159,36 @@
 - [ ] 准备真实作战试验数据 CSV/JSON 格式
 - [ ] 运行差异报告：仿真 vs 试验真值，输出 δ 上界/下界
 - [ ] 生成“仿真-试验差异报告”文档模板
+
+---
+
+## 2026-12-30 会话：软件链路贯通（三段式统一入口 + 多平台 Python 层 + 资产占位标记）
+
+按"商业软件发布链路必须从头到尾各环节可用"的要求，本轮补齐三块链路硬伤。
+
+### 1. 顶层统一入口（新增 `testbed/cli.py` + `testbed/__main__.py`）
+一条命令跑通 想定校验 → 编译 → 仿真 → 导出 → 报告：
+- `python3 -m testbed validate <yaml>`：schema 校验 + scenario_hash；非法想定退出码 2
+- `python3 -m testbed run <yaml> --out DIR [--ticks N] [--dt S]`：产出 events.jsonl / world_state.json / run_manifest.json（含溯源 hash）；`--dt` 与想定声明不符即拒（不猜语义）
+- `python3 -m testbed report <run_dir> [--trial CSV] [--pin-spec JSON] --out DIR`：m7_ote 导入→钉子映射→标定→差异报告三件落盘
+- 退出码约定：0 成功 / 2 输入非法 / 3 运行时错误；错误全部 stderr 点名
+- 测试：`tests/test_cli_pipeline.py`（13 条 subprocess 端到端）
+
+### 2. Python 平台抽象层补全（`testbed/platform_abstraction/`）
+修复半成品导入崩溃（曾致全仓 pytest 收集中断）：
+- `FpvPlatformTypes.py`：补齐部件损伤字段与方法；枚举与 UE `EUnmannedPlatformType` 对齐（新增 Helicopter=8，C++ 头文件同步追加）
+- `platform_base.py`/`ugv_platform.py`/`quadruped_platform.py`：平台运行时，派生类仅覆写限速/姿态钩子（"新装备仅改配置不改代码"）
+- `platform_manager.py`：注册（重复 ID 拒绝）+ 按观察点距离的保真度调度（>3000m→L1 上限，只降不升）+ tick_all
+- 测试：`tests/test_multiplatform_sim.py`（19 条：独立运动互不干扰、损伤链逐级传递、SOP 独立推进、Stand 步态零位移等真实断言）
+
+### 3. 资产成熟度标记（占位可追踪，用户硬性要求）
+`tools/build_platform_asset_registry.py` 升级（registry schema 1.1.0）：
+- 每平台携带 `source` / `asset_maturity` / `license` / `upgrade_notes`；顶层 `maturity_legend` 图例 + `summary` 统计
+- 成熟度词表：`generated_placeholder`（自有占位，待换真实模型）/ `vendor_real_model`（第三方真实，待分体拆解）/ `manual_configured`
+- vendor 扫描支持平铺 GLB（mil_cc0 11 个 CC0 模型入册），平台总数 10 → 21（占位 8 / 真实 13）
+- 类型推断修正：MRAP→轮式、M60/Abrams→履带、直升机独立 Helicopter 类；判不了保持 Unknown+confirm 待办
+- 机检：`tests/test_platform_asset_registry_markers.py`（8 条，含 registry 新鲜度检查）
+
+### 验证
+- 全量回归：`python3 -m pytest tests/` → **877 passed, 0 failed**（原 837 + 多平台 19 + CLI 13 + 成熟度机检 8）
+- CLI 终态 smoke：validate/run 三产物落盘，hash 与编译器直编一致

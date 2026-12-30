@@ -46,6 +46,27 @@ class PlatformPartConfig:
     is_critical: bool = False     # 是否关键部件（损坏后整体失效）
 
 
+# ---------------------------------------------------------------------------
+# 资产成熟度（用户要求：高保真资源难获取时先用自有资源替代，但必须标记，
+# 后续按 upgrade_notes 补全。替换接口 = 更新 asset_path + 重跑本扫描器。）
+# ---------------------------------------------------------------------------
+
+MATURITY_GENERATED_PLACEHOLDER = "generated_placeholder"  # 程序生成占位（带骨骼分体，可动画，需换真实模型）
+MATURITY_VENDOR_REAL = "vendor_real_model"                # 第三方真实模型（可能未分体）
+MATURITY_MANUAL = "manual_configured"                     # 人工精配（暂不自动产生）
+
+MATURITY_LEGEND = {
+    MATURITY_GENERATED_PLACEHOLDER:
+        "自有程序生成占位模型：几何为简化体，已绑骨骼可分体动画；"
+        "待补全：用同骨骼真实模型替换 asset_path（接口已预留）",
+    MATURITY_VENDOR_REAL:
+        "第三方真实模型（许可见 license 字段）：几何写实；"
+        "待补全：分体拆解为部件+损伤树（当前为单一 MainBody）",
+    MATURITY_MANUAL:
+        "人工精配资产：部件树/自由度/毁伤参数均已人工核定",
+}
+
+
 @dataclass
 class PlatformAssetConfig:
     """平台资产配置"""
@@ -54,6 +75,11 @@ class PlatformAssetConfig:
     platform_type: str  # MultiRotor, FixedWing, WheeledUGV, TrackedUGV, Quadruped, etc.
     root_part_id: str
     parts: List[PlatformPartConfig] = field(default_factory=list)
+    # --- 成熟度标记（回头补全的依据） ---
+    source: str = ""                    # generated_rig / vendor/<name>
+    asset_maturity: str = MATURITY_GENERATED_PLACEHOLDER
+    license: str = "unknown"            # CC0 / check_attribution / unknown
+    upgrade_notes: List[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -118,13 +144,23 @@ class AssetScanner:
                 platform_type=platform_type,
                 root_part_id=parts[0].component_id if parts else "",
                 parts=parts,
+                source="generated_rig",
+                asset_maturity=MATURITY_GENERATED_PLACEHOLDER,
+                license="own_generated",
+                upgrade_notes=self._upgrade_notes(
+                    platform_type, len(parts), rigged=True),
             )
             platforms.append(config)
 
         return platforms
 
     def _scan_vendor(self, vendor_dir: Path) -> List[PlatformAssetConfig]:
-        """扫描 vendor/ 目录，第三方资产"""
+        """扫描 vendor/ 目录，第三方资产。
+
+        支持两种目录布局：
+          vendor/<vendor>/<model_dir>/*.glb   （每模型一个子目录）
+          vendor/<vendor>/*.glb               （平铺，每文件一个模型）
+        """
         platforms: List[PlatformAssetConfig] = []
 
         for vendor_dir_entry in sorted(vendor_dir.iterdir()):
@@ -132,12 +168,13 @@ class AssetScanner:
                 continue
 
             vendor_name = vendor_dir_entry.name
+            license_hint = self._guess_vendor_license(vendor_dir_entry)
 
+            # 布局 1：每模型一个子目录
             for model_dir in sorted(vendor_dir_entry.iterdir()):
                 if not model_dir.is_dir():
                     continue
 
-                # 查找 GLB 或 FBX 文件
                 model_files = list(model_dir.glob("*.glb")) + list(model_dir.glob("*.fbx"))
                 if not model_files:
                     continue
@@ -146,50 +183,106 @@ class AssetScanner:
 
                 platform_id = f"{vendor_name}_{model_dir.name}".lower().replace(" ", "_")
                 platform_type = self._infer_platform_type(model_dir.name, model_dir)
+                platforms.append(self._make_vendor_platform(
+                    platform_id, model_dir.name, vendor_name,
+                    model_file, platform_type, license_hint))
 
-                parts = [
-                    PlatformPartConfig(
-                        component_id=f"{platform_id}_MainBody",
-                        component_type="MainBody",
-                        asset_path=str(model_file.relative_to(self.source_dir)),
-                        parent_part_id="",
-                        relative_location=(0.0, 0.0, 0.0),
-                        relative_rotation=(0.0, 0.0, 0.0),
-                        relative_scale=(1.0, 1.0, 1.0),
-                        is_movable=False,
-                        max_damage=100.0,
-                        is_critical=True,
-                    )
-                ]
-
-                config = PlatformAssetConfig(
-                    platform_id=platform_id,
-                    platform_name=model_dir.name,
-                    platform_type=platform_type,
-                    root_part_id=parts[0].component_id,
-                    parts=parts,
-                )
-                platforms.append(config)
+            # 布局 2：平铺模型文件（如 mil_cc0/*.glb）
+            for model_file in sorted(
+                    list(vendor_dir_entry.glob("*.glb")) + list(vendor_dir_entry.glob("*.fbx"))):
+                stem = model_file.stem
+                platform_id = f"{vendor_name}_{stem}".lower().replace(" ", "_")
+                platform_type = self._infer_platform_type(stem, model_file.parent)
+                platforms.append(self._make_vendor_platform(
+                    platform_id, stem, vendor_name,
+                    model_file, platform_type, license_hint))
 
         return platforms
 
+    def _make_vendor_platform(
+        self, platform_id: str, display_name: str, vendor_name: str,
+        model_file: Path, platform_type: str, license_hint: str,
+    ) -> PlatformAssetConfig:
+        """构造一个 vendor 真实模型平台配置（当前单体，待分体拆解）"""
+        parts = [
+            PlatformPartConfig(
+                component_id=f"{platform_id}_MainBody",
+                component_type="MainBody",
+                asset_path=str(model_file.relative_to(self.source_dir)),
+                parent_part_id="",
+                relative_location=(0.0, 0.0, 0.0),
+                relative_rotation=(0.0, 0.0, 0.0),
+                relative_scale=(1.0, 1.0, 1.0),
+                is_movable=False,
+                max_damage=100.0,
+                is_critical=True,
+            )
+        ]
+        return PlatformAssetConfig(
+            platform_id=platform_id,
+            platform_name=display_name,
+            platform_type=platform_type,
+            root_part_id=parts[0].component_id,
+            parts=parts,
+            source=f"vendor/{vendor_name}",
+            asset_maturity=MATURITY_VENDOR_REAL,
+            license=license_hint,
+            upgrade_notes=self._upgrade_notes(
+                platform_type, len(parts), rigged=False),
+        )
+
+    @staticmethod
+    def _guess_vendor_license(vendor_root: Path) -> str:
+        """从目录内许可说明文件粗判许可证；判不了标 check_attribution"""
+        for name in ("LICENSE", "LICENSE.md", "LICENSE_ATTRIBUTION.md", "license.txt"):
+            p = vendor_root / name
+            if p.exists():
+                try:
+                    text = p.read_text(encoding="utf-8", errors="ignore").upper()
+                except OSError:
+                    break
+                if "CC0" in text:
+                    return "CC0"
+                return "check_attribution"
+        return "unknown"
+
+    @staticmethod
+    def _upgrade_notes(platform_type: str, n_parts: int, rigged: bool) -> List[str]:
+        """生成回头补全清单（用户要求：占位必须可追踪）"""
+        notes: List[str] = []
+        if not rigged:
+            notes.append("split_parts: 单体模型需拆解为部件+损伤树（分体式建模要求）")
+        if platform_type == "Unknown":
+            notes.append("confirm_platform_type: 平台类型推断失败，需人工核定")
+        if rigged:
+            notes.append("replace_with_real_model: 占位几何需替换为真实模型（保持骨骼名约定即可无缝替换）")
+        return notes
+
     def _infer_platform_type(self, dir_name: str, directory: Path) -> str:
-        """根据目录名推断平台类型"""
-        name_lower = dir_name.lower()
-        if "quad" in name_lower or "drone" in name_lower or "fpv" in name_lower:
-            return "MultiRotor"
-        elif "dog" in name_lower or "quadruped" in name_lower or "go1" in name_lower.lower():
+        """根据目录名推断平台类型（保守判断，判不了返回 Unknown 待人工核定）"""
+        n = dir_name.lower()
+
+        # 四足先判（避免被其它关键词吞掉）
+        if "quadruped" in n or "dog" in n or "go1" in n:
             return "Quadruped"
-        elif "car" in name_lower or "ugv" in name_lower or "tank" in name_lower or "apc" in name_lower:
-            return "WheeledUGV"
-        elif "tracked" in name_lower or "mrap" in name_lower:
-            return "TrackedUGV"
-        elif "wing" in name_lower or "fixed" in name_lower or "vtol" in name_lower:
+        # 直升机/旋翼类
+        if "heli" in n or "rotor" in n:
+            return "Helicopter"
+        # 固定翼/倾转旋翼（drone 后缀不影响：vtol-fixed-wing-drone → FixedWing）
+        if "vtol" in n or "fixed-wing" in n or "fixedwing" in n:
             return "FixedWing"
-        elif "helicopter" in name_lower or "heli" in name_lower:
-            return "FixedWing"  # 直升机暂归为固定翼类
-        else:
-            return "Unknown"
+        # 旋翼无人机
+        if "quad" in n or "fpv" in n or "multirotor" in n or "drone" in n:
+            return "MultiRotor"
+        # 履带载具（tank/known tracked types）
+        if "tank" in n or "abrams" in n or "m60" in n or "ft17" in n \
+                or "brdm" in n or "tracked" in n:
+            return "TrackedUGV"
+        # 轮式载具（mrap 实为轮式防雷车）
+        if "truck" in n or "humvee" in n or "hummer" in n or "mrap" in n \
+                or "apc" in n or "gmc" in n or "hemtt" in n or "ugv" in n:
+            return "WheeledUGV"
+        return "Unknown"
 
     def _build_parts_from_generated_rig(
         self,
@@ -272,7 +365,8 @@ class AssetScanner:
     ) -> None:
         """导出平台资产配置为 JSON"""
         output_data = {
-            "schema_version": "1.0.0",
+            "schema_version": "1.1.0",
+            "maturity_legend": MATURITY_LEGEND,
             "platforms": [],
         }
 
@@ -282,6 +376,10 @@ class AssetScanner:
                 "platform_name": platform.platform_name,
                 "platform_type": platform.platform_type,
                 "root_part_id": platform.root_part_id,
+                "source": platform.source,
+                "asset_maturity": platform.asset_maturity,
+                "license": platform.license,
+                "upgrade_notes": list(platform.upgrade_notes),
                 "parts": [],
             }
 
@@ -302,6 +400,20 @@ class AssetScanner:
 
             output_data["platforms"].append(platform_data)
 
+        # 回头补全进度摘要（占位标记统计）
+        by_maturity: Dict[str, int] = {}
+        n_pending = 0
+        for platform in platforms:
+            by_maturity[platform.asset_maturity] = \
+                by_maturity.get(platform.asset_maturity, 0) + 1
+            if platform.upgrade_notes:
+                n_pending += 1
+        output_data["summary"] = {
+            "total_platforms": len(platforms),
+            "by_maturity": by_maturity,
+            "platforms_with_upgrade_notes": n_pending,
+        }
+
         output_path.parent.mkdir(parents=True, exist_ok=True)
         with open(output_path, "w", encoding="utf-8") as f:
             json.dump(output_data, f, ensure_ascii=False, indent=2)
@@ -309,7 +421,9 @@ class AssetScanner:
         print(f"[INFO] 资产清单已写入: {output_path}")
         print(f"[INFO] 发现 {len(platforms)} 个平台资产")
         for p in platforms:
-            print(f"  - {p.platform_id} ({p.platform_type}): {len(p.parts)} 个部件")
+            flag = "⚠占位" if p.upgrade_notes else "  "
+            print(f"  {flag} {p.platform_id} ({p.platform_type}, "
+                  f"{p.asset_maturity}): {len(p.parts)} 个部件")
 
 
 def main():
@@ -321,10 +435,6 @@ def main():
 
     importer = AssetScanner(Path(args.source_dir), Path(args.output_dir))
     platforms = importer.scan_all()
-
-    print(f"[INFO] 发现 {len(platforms)} 个平台资产")
-    for p in platforms:
-        print(f"  - {p.platform_id} ({p.platform_type}): {len(p.parts)} 个部件")
 
     importer.export_config(platforms, Path(args.manifest_out))
 
