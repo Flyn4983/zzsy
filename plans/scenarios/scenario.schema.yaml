@@ -40,7 +40,12 @@ platforms:
     
     # 初始状态
     initial_state:
-      location_m: [0.0, 0.0, 0.0]             # (自) 初始位置 (X, Y, Z) 米
+      location_m: [0.0, 0.0, 0.0]             # (自) 初始位置 (X, Y, Z) 米；X/Y=西南角锚定
+                                              #   框架 [0,sx]×[0,sy]；Z=**相对地面 (AGL)**：
+                                              #   基准=平台正下方局部地表（占位平地地表=0；
+                                              #   真实 Landscape 回补时由宿主在 spawn 点叠加
+                                              #   地表海拔——DEM z_min 只作素材层标定，
+                                              #   不写进想定 z，S3 口径）
       rotation_deg: [0.0, 0.0, 0.0]           # (自) 初始姿态 (Roll, Pitch, Yaw) 度
       velocity_mps: [0.0, 0.0, 0.0]           # (自) 初始速度 (m/s)
       battery_pct: 100.0                      # (自) 初始电量百分比

@@ -485,3 +485,15 @@
   链路产物/重放/缺质量拒/缺基线拒；另既有用例扩展：五件套名单、确定性含 link、
   数据表段名钉 +comms_m1_baseline）
 - 全量回归 **1046 passed, 0 failed**
+
+### 23. 审查 S3 落地：平台 Z 语义定死「相对地面 (AGL)」
+- 根因：mountain 平台 z(55/120/220) 是拍脑袋"谷地海拔"——按规划 real_alps DEM
+  (z_min=292.6) 回补即全埋山体；跑占位平地又表现为悬空自由落体
+- 决策：**Z 基准=平台正下方局部地表（AGL）**，与 DEM 海拔解耦——占位平地地表=0
+  （现值数值不变）；真实 Landscape 回补时由**宿主在 spawn 点叠加局部地表海拔**，
+  z_min/z_max 只作素材层标定不写进想定 z（想定数据地形无关，参数化纪律一致）
+- 成文三处：schema `location_m` 注释（全局口径）、mountain 三处 z 逐条注记
+  （含"中继 220 回补后复核"）、registry terrain_dem 词条 AGL note（生成器改+重生成）
+- 机检 +3（schema 成文钉 / mountain 逐条注记钉 / DEM 词条 note 钉）；全量回归 **1049 passed, 0 failed**
+- 残留（登记在案）：Landscape 落地后的 spawn 海拔叠加实现与 real_alps 实标定
+  （本引擎构建未暴露 LandscapeImportHelper，S3 遗留同一卡点）

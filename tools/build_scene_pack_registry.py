@@ -108,7 +108,9 @@ class ScenePackScanner:
                 meta["friction_mu"] = float(d["friction_mu"])
             if "res_tier" in d.files:
                 meta["res_tier"] = int(d["res_tier"])
-            notes = ["待 UE Landscape 导入（ue_heightmap 或 npz 直读插件），完成前场景地形为程序占位"]
+            notes = ["待 UE Landscape 导入（ue_heightmap 或 npz 直读插件），完成前场景地形为程序占位",
+                     "想定 z 口径=相对地面 (AGL)：Landscape 落地后宿主 spawn 叠加局部地表海拔；"
+                     "z_min/z_max 只作素材层标定不写进想定 z（S3 口径）"]
             if meta["ue_heightmap"] is None:
                 notes.append("缺 UE 可直接导入的 16bit PNG 高度图：tools 导出 {id}_hm.png")
             entries.append(SceneAssetEntry(

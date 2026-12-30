@@ -196,7 +196,7 @@
 | B2 | 阻塞 | example_scenario.yaml L247/L155; desert_sandstorm_strike_001.yaml L190/L116 | destroy 目标 blue_radar_001 在平台表中不存在（蓝方空编成），评测目标永不可达；编译器无引用校验 | 补蓝方平台词条或改 zone 判据；加引用完整性校验 |
 | S1 | 建议 | scenario.schema.yaml L16; maritime L70 | size_m 坐标系基准未定义（原点角 vs 中心），[0,size] 与 ±size/2 解读结果不同（usv y=3100 后者越界）；无位置∈size_m 校验 | schema 写明基准+编译器加界内校验 |
 | S2 | ✅ 已修复 | gen_levels_from_scene_pack.py; scene_pack_registry.json | **双管**：①占位地面改**西南角锚定 [0,sx]×[0,sy]**（原中心放置=只罩住角点框架的 1/4，这才是 S2 根因）；②尺寸改 max(DEM 词条, 注册表新增 `terrain_ground_needs` 需求侧归集)，desert 2000→4000、island 2000→8000×6000；OSM 建筑组平移入地面留边；**尺寸变更击穿 reused 证据**（防假修复）；五图无头重生成收敛 reused | 机检钉死 |
-| S3 | 建议 | mountain L31/L70/L109 ↔ scene_pack_registry.json L304-305 | 平台 z(55/120/220) 低于规划 DEM z_min=292.6 m，真实地形回补后埋山 | z 改相对地面口径或按 DEM 标定 |
+| S3 | ✅ 口径定死 / 🟡 标定待回补 | mountain L31/L70/L109 ↔ scene_pack_registry.json L304-305 | 平台 z(55/120/220) 低于规划 DEM z_min=292.6 m，真实地形回补后埋山 | 已改**相对地面 (AGL) 口径**（见 §7）；real_alps 标定待 Landscape |
 | S4 | 建议 | compiler L390（唯一透传）; s2/perception.py 全文 | visibility_m 零消费，与感知系数双源脱钩，试验数据物理口径不一致 | s2 引入 visibility 项或移除字段并文档化 |
 | S5 | 建议 | m1_channel/channel.py L18/L429; maritime L208 | p_los 逐 tick 抽签非时间齐次，跨 tick_rate(120/60 Hz) 气象信道统计不可比 | 改时间基换算 |
 | S6 | 建议 | scene_pack_registry.json L138; 各 .umap 名称表 | 关卡视觉静态（仅晴天 HDRI/默认雾参数），想定天气/昼夜无视觉变体 | HDRI/雾参数按表驱动或补词条 |
@@ -244,6 +244,7 @@
 | S8 | ✅ 语义定死 | 表注释钉死方向（锂电池低温降容：正午=1.0 全局最大、夜间全局最小、夜→午单调回升）；dawn/noon/afternoon/dusk 四值按方向修正；**方向机检**钉住，反方向数据直接红；温度数值仍待 Phase 5.4 回填 |
 | S9 | ✅ 提示性透传 | 快照 `power_preview.wind_ratio_vs_typical`（场景风/该天气典型风比值，**零阈值零魔法数**，导调面板自行标红）；自动改风需气象一致性策略，另行立项 |
 | S10 | ✅ 已修复 | 编译器新增**类型字段交叉闸**（raw 键级，缺省注入前判）：`TYPE_FIELD_POLICY`——旋翼/固定翼/水面船**不写 chassis/gait**（无此语义块；飞行速度/舵推进未立项禁止借用轮式字段）、四足 chassis 仅 `max_speed_mps`+gait 全字段、轮/履底盘全字段不写 gait；`assets.sensors[].type` 词表闸（radar/eo_ir/ladar/acoustic）；**激活两个空旋钮**：`VALID_STEER_MODE/VALID_GAIT_MODE` 原声明未消费，现强制校验。四份出厂想定+schema 模板同步手术（文本级保注释，无下游消费方零风险） |
+| S3 | ✅ 口径定死 / 🟡 标定待回补 | **Z 语义定死为「相对地面 (AGL)」**：schema `location_m` 注释成文（Z 基准=平台正下方局部地表，占位平地=0；真实 Landscape 回补时宿主 spawn 叠加局部地表海拔，DEM z_min/z_max 只作素材层标定**不写进想定 z**）；mountain 想定三处 z(55/120/220) 逐条注记口径与回补后标定要求；registry 生成器对 terrain_dem 词条注入 AGL 口径 note 并重生成；机检 3 钉（schema 成文/mountain 逐条注记/DEM 词条 note）。残留：Landscape 落地后的 spawn 海拔叠加实现与real_alps 实标定（受限于构建未暴露 LandscapeImportHelper） |
 | S5 | ✅ 已修复 | m1 LOS 抽签改**两态连续时间 Markov 精确核**：`P(→NLOS)=(1−p_los)(1−e^{−dt/T_c})`、`P(→LOS)=p_los(1−e^{−dt/T_c})`，p_los 语义定死为 **LOS 时间占比**（平稳分布）；T_c=一次图传周期（注册参数导出，天气相干时间待 5.4 回填）；平稳性任意 dt 严格、半群性 ⇒ 跨 tick_rate 统计可比；旧"逐 tick Bernoulli+最小驻留"删除（`_last_flip_s` 退场），退化端钉死恒态；纯函数 `los_markov_flip_prob` 解析可单测 |
 
 新增机检：`tests/test_s0_scenario_compiler.py::TestAuditGuards`（悬空目标/destroy 缺目标/平台越界/禁飞区越界/燃油越域 5 反例 + 出厂想定全过闸正例）、`tests/test_map_resolver.py::TestResolver::test_ground_coverage_warning`、`TestEnvEffectsTable::test_battery_capacity_direction_pinned`、`TestPerceptionSnapshot::test_wind_ratio_vs_typical`。出厂想定平台数变化引起的引脚同步（3→4）涉及 cli/e2e/s1_adapter 共 8 处。机检再加 `tests/test_m1_channel.py::TestLosMarkovKernel`（平稳/半群/极限/退化端/定义域 8 项）

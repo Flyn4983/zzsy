@@ -80,6 +80,16 @@ class TestRegistryContract:
             assert m["z_max_m"] > m["z_min_m"], d.id
             assert m["grid"] and all(g >= 128 for g in m["grid"]), d.id
 
+    def test_dem_agl_semantics_annotated(self, registry):
+        """审查 S3 口径钉：DEM 词条必须登记「想定 z=相对地面 AGL」——缺口不静默。
+
+        真实 Landscape 落地当日，宿主须在 spawn 点叠加局部地表海拔；z_min/z_max
+        只作素材层标定（real_alps z_min=292.6），不得写进想定 z。
+        """
+        for d in registry.assets["terrain_dem"]:
+            joined = " ".join(d.upgrade_notes)
+            assert "AGL" in joined, f"{d.id} 词条缺 AGL 口径登记（S3）"
+
     def test_city_blocks_have_buildings(self, registry):
         parsed = [b for b in registry.assets["city_blocks"]
                   if b.meta.get("format") == "parsed_metrics"]

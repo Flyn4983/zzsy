@@ -28,7 +28,7 @@ platforms:
     primary: true
 
     initial_state:
-      location_m: [120.0, 400.0, 55.0]
+      location_m: [120.0, 400.0, 55.0]  # Z=AGL 相对地面(S3)；real_alps Landscape 回补后标定
       rotation_deg: [0.0, 0.0, 30.0]
       velocity_mps: [0.0, 0.0, 0.0]
       battery_pct: 100.0
@@ -64,7 +64,7 @@ platforms:
     primary: false
 
     initial_state:
-      location_m: [120.0, 400.0, 120.0]
+      location_m: [120.0, 400.0, 120.0]  # Z=AGL 相对地面(S3)；real_alps Landscape 回补后标定
       rotation_deg: [0.0, 0.0, 30.0]
       velocity_mps: [0.0, 0.0, 0.0]
       battery_pct: 95.0
@@ -94,7 +94,7 @@ platforms:
     primary: false
 
     initial_state:
-      location_m: [600.0, 400.0, 220.0]
+      location_m: [600.0, 400.0, 220.0]  # Z=AGL 相对地面(S3)；中继悬空高度按回补后地形复核
       rotation_deg: [0.0, 0.0, 0.0]
       velocity_mps: [0.0, 0.0, 0.0]
       battery_pct: 100.0

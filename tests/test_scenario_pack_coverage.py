@@ -134,3 +134,19 @@ class TestPackCoverage:
                              "size_m": scene.get("size_m") or []})
             assert res.source == "generated_fallback", (path.name, res.source)
             assert not any("超出占位地面" in n for n in res.notes), (path.name, res.notes)
+
+
+class TestGroundZSemantics:
+    """S3：Z=相对地面 (AGL) 口径成文——schema 注释 + mountain 想定注记双钉。"""
+
+    def test_schema_declares_agl_z(self):
+        text = (SCENARIO_DIR / "scenario.schema.yaml").read_text(encoding="utf-8")
+        assert "AGL" in text and "相对地面" in text, \
+            "schema 必须成文 Z=相对地面口径（真实地形回补埋山防线）"
+
+    def test_mountain_pack_lines_annotated(self):
+        text = (SCENARIO_DIR / "mountain_rainy_rescue_001.yaml").read_text(encoding="utf-8")
+        n_loc = sum(1 for ln in text.splitlines() if "location_m:" in ln)
+        n_agl = sum(1 for ln in text.splitlines() if "location_m:" in ln and "AGL" in ln)
+        assert n_loc >= 3 and n_agl == n_loc, \
+            "mountain 平台 z 值（55/120/220）逐条带 AGL 口径注记"
