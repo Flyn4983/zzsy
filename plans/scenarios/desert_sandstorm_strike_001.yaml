@@ -216,6 +216,18 @@ objectives:
     failure_criteria:
       - "fpv_lost"
       - "battery_below_20_percent"
+    # M6：本想定判据全部依赖毁伤/能源数值源（S1 未立项）⇒ 显式 pending_model
+    # 登记，缺口不静默；UE 交战链毁伤回传接入后改绑（upgrade 挂账）
+    criteria_binding:
+      target_destroyed:
+        kind: "pending_model"
+        reason: "S1 无毁伤模型；destroy 判据待 UE 交战毁伤回传数值链接入"
+      fpv_lost:
+        kind: "pending_model"
+        reason: "S1 无毁伤/失联模型（毁伤树在 UE 交战链），损失判据暂无数值源"
+      battery_below_20_percent:
+        kind: "pending_model"
+        reason: "电池放电模型未立项（battery_pct 仅透传初值，无消耗流）"
     priority: 1
     reward_points: 1500
 

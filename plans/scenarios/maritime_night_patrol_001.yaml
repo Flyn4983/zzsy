@@ -183,6 +183,27 @@ objectives:
     failure_criteria:
       - "fw_lost"
       - "usv_lost"
+    # M6 判据几何绑定：巡逻走廊=航路点顺序穿越（(自) 占位走廊，贴近 fw 出生
+    # 航线 [1000,3000]→+x；半径=固定翼过点容差）
+    criteria_binding:
+      patrol_corridor_completed:
+        kind: "waypoint_sequence"
+        platform_id: "fw_001"
+        waypoints:
+          - [2000.0, 3000.0]
+          - [4000.0, 2900.0]
+          - [6000.0, 3100.0]
+          - [7500.0, 3000.0]
+        radius_m: 120.0
+      contact_reported:
+        kind: "pending_model"
+        reason: "侦察接触上报依赖感知事件轨迹化（快照仅末帧），m5_trace 挂账"
+      fw_lost:
+        kind: "pending_model"
+        reason: "S1 无毁伤/失联模型（毁伤树在 UE 交战链），损失判据暂无数值源"
+      usv_lost:
+        kind: "pending_model"
+        reason: "S1 无毁伤/失联模型（毁伤树在 UE 交战链），损失判据暂无数值源"
     priority: 1
     reward_points: 800
 

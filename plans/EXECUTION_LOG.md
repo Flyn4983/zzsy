@@ -500,3 +500,33 @@
 - 机检 +3（schema 成文钉 / mountain 逐条注记钉 / DEM 词条 note 钉）；全量回归 **1049 passed, 0 failed**
 - 残留（登记在案）：Landscape 落地后的 spawn 海拔叠加实现与 real_alps 实标定
   （本引擎构建未暴露 LandscapeImportHelper，S3 遗留同一卡点）
+
+### 24. 审查 M6 落地：任务判定引擎（判据几何绑定 + 轨迹采样 + report 出证）
+- 背景：objectives 的 success/failure 判据字符串全仓零消费者，走廊/受困点几何只在
+  名称里——"判据不进内核"口径下走**离线轨迹后处理**（内核仍只发 ARCH §18.6 三事件）
+- 数据链三段闭环：
+  ① **s0 编译器**：`ObjectiveEntry.criteria_binding` 字段 + 结构闸（绑定键必须对位
+     判据字符串、kind 词表 `zone_reach`/`waypoint_sequence`/`pending_model`、逐 kind
+     结构校验：平台引用∈平台表、center/waypoints∈西南角锚定框、radius>0、
+     min_dwell_s≥0、pending_model 必给非空 reason——缺口登记不空转）
+  ② **CLI run**：新产物 `trajectory.jsonl`（trace_sample_hz 声明值的消费方落地，
+     每 k=round(tick_rate/trace_hz) 拍一采，含 t=0 与末帧，实体排序确定）；
+     manifest 内嵌 `objectives` 绑定快照 + `trajectory` 段——**产物目录即证据闭包**，
+     report 不回读 yaml
+  ③ **testbed/mission.py**（新建，只读判据引擎）：zone_reach=进区+首个连续在区段
+     驻留判定（反证 min_dist/t_closest）；waypoint_sequence=贪心单遍顺序强制；
+     pending_model/未绑定 ⇒ not_evaluated 带原因；目标三态 failed（失败判据 satisfied
+     优先）→ succeeded → pending；**水平距离口径**（z 不参与，出证字段写明）；
+     纯函数逐字节确定
+- report 分支 A 消费：`sim_summary["mission"]`（horizon 与 link 同一权威时基），
+  无 trajectory / 无 objectives 各自显式出证；与 m4_adjudicator 通道独立
+  （m4 判证据质量，mission 判任务达成，永不合成）
+- 四出厂想定每条判据全部绑定（geometry 或 pending_model，零 unbound，机检钉）：
+  mountain zone_reach(quad_011→[560,400] r30 dwell10，(自) 占位待实地标定) +
+  毁伤/电池 pending_model；maritime waypoint_sequence(fw_001 四点走廊 r120)；
+  desert/example 毁伤类全部 pending_model；schema objectives 段补绑定模板注释
+- 机检 +23（compiler 7：kind 词表/悬空键/悬空平台/脏几何/reason 必填/正例序列化/
+  出厂全绑定；mission 13：进区驻留/反证/水平口径/顺序强制/三态/确定性；CLI 3：
+  六件套+采样间隔+mission 形状/无轨迹显式出证）；全量回归 **1067 passed, 0 failed**
+- 残留（登记在案）：判据几何坐标为 (自) 占位，真实地形/航线回补后按实地标定；
+  毁伤/失联/电池类判据待 UE 交战链/电源模型接入后由 pending_model 改绑

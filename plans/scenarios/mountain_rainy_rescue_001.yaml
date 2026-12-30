@@ -220,6 +220,24 @@ objectives:
     failure_criteria:
       - "quad_fallen"
       - "battery_below_15_percent"
+    # M6 判据几何绑定（testbed/mission.py 消费；坐标为 (自) 占位，
+    # real_alps Landscape 回补后按实地标定）
+    criteria_binding:
+      target_zone_reached:
+        kind: "zone_reach"
+        platform_id: "quad_011"
+        center_m: [560.0, 400.0]     # (自) 占位农户点（西南角锚定框架 [0,3000]²）
+        radius_m: 30.0
+        min_dwell_s: 10.0            # 进区驻留 10 s 才算"抵达确认"
+      victim_confirmed:
+        kind: "pending_model"
+        reason: "受困人员确认依赖人在环/交互事件链，未立项（缺口登记）"
+      quad_fallen:
+        kind: "pending_model"
+        reason: "S1 无毁伤模型（毁伤树在 UE 交战链），坠落判据暂无数值源"
+      battery_below_15_percent:
+        kind: "pending_model"
+        reason: "电池放电模型未立项（battery_pct 仅透传初值，无消耗流）"
     priority: 1
     reward_points: 1200
 

@@ -190,6 +190,17 @@ objectives:
       - "battery_below_15_percent"
     priority: 1                               # (自) 优先级 1..5
     reward_points: 1000                       # (自) 完成得分
+    criteria_binding:                         # (自) 判据几何/数据源绑定（M6，可省略
+                                              #   ⇒ 判定出证 unbound 不静默）。kind 词表：
+                                              #   zone_reach（platform_id+center_m[x,y]
+                                              #   +radius_m(+min_dwell_s)，水平距离口径）/
+                                              #   waypoint_sequence（platform_id+waypoints
+                                              #   [[x,y]×≥2]+radius_m，顺序穿越）/
+                                              #   pending_model（reason 必填：语义暂无
+                                              #   数据源，显式挂账）
+      target_destroyed:
+        kind: "pending_model"
+        reason: "S1 无毁伤模型，待 UE 交战链接入"
 
 # ---------------------------------------------------------------
 # 8. 仿真控制（Simulation Control）

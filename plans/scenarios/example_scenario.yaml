@@ -258,6 +258,17 @@ objectives:
       - "target_zone_reached"
     failure_criteria:
       - "drone_lost"
+    # M6 判据几何绑定（(自) 占位区域，坐标在西南角锚定框架内）
+    criteria_binding:
+      target_zone_reached:
+        kind: "zone_reach"
+        platform_id: "drone_001"
+        center_m: [800.0, 600.0]
+        radius_m: 50.0
+        min_dwell_s: 0.0
+      drone_lost:
+        kind: "pending_model"
+        reason: "S1 无毁伤/失联模型（毁伤树在 UE 交战链），损失判据暂无数值源"
     priority: 1
     reward_points: 500
 
@@ -269,6 +280,13 @@ objectives:
       - "target_destroyed"
     failure_criteria:
       - "drone_lost"
+    criteria_binding:
+      target_destroyed:
+        kind: "pending_model"
+        reason: "S1 无毁伤模型；destroy 判据待 UE 交战毁伤回传数值链接入"
+      drone_lost:
+        kind: "pending_model"
+        reason: "S1 无毁伤/失联模型（毁伤树在 UE 交战链），损失判据暂无数值源"
     priority: 2
     reward_points: 1000
 

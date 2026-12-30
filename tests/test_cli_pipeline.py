@@ -3,13 +3,15 @@
 全部走 subprocess（`sys.executable -m testbed`，cwd=仓库根），验证：
 - validate：合法想定 rc=0 并打印哈希与平台数；非法想定 rc=2 且 stderr 点名错误；
 - run：产出 events.jsonl / world_state.json / perception_snapshot.json /
-  link_events.jsonl / run_manifest.json 五件套，
+  link_events.jsonl / trajectory.jsonl / run_manifest.json 六件套，
   events.jsonl 可逐行 json.loads 且 payload 是 dict；run_manifest.json 的
   scenario_hash 与 ScenarioCompiler 直接编译一致；重复运行逐字节确定；
   link_events.jsonl 为 m1 链路事件（LinkDegraded/LinkRecovered），
   manifest.link.summary 出证 q_eff/覆盖/占位成熟度；
+  trajectory.jsonl 按 trace_sample_hz 采样、manifest 内嵌 objectives 快照（M6）；
 - report：统计模式与 m7_ote 全链路（trial CSV + pin spec）均跑通，
-  报告文件落盘；缺输入文件 rc=2。
+  报告文件落盘；统计模式含 link 可用度与 mission 任务判定（M6）；
+  缺输入文件 rc=2。
 """
 
 from __future__ import annotations
@@ -74,13 +76,13 @@ class TestValidate:
 
 
 class TestRun:
-    def test_run_produces_five_files(self, tmp_path):
+    def test_run_produces_six_files(self, tmp_path):
         out = tmp_path / "run"
         proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(out), "--ticks", "5")
         assert proc.returncode == 0, proc.stderr
         for name in ("events.jsonl", "world_state.json",
                      "perception_snapshot.json", "link_events.jsonl",
-                     "run_manifest.json"):
+                     "trajectory.jsonl", "run_manifest.json"):
             assert (out / name).exists(), name
 
         # manifest：hash 与直接编译一致，ticks/dt/事件数自洽
@@ -188,8 +190,30 @@ class TestRun:
             proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(out), "--ticks", "20")
             assert proc.returncode == 0, proc.stderr
         for name in ("events.jsonl", "link_events.jsonl",
-                     "run_manifest.json"):
+                     "trajectory.jsonl", "run_manifest.json"):
             assert (out_a / name).read_bytes() == (out_b / name).read_bytes(), name
+
+    def test_run_trajectory_sampling_and_manifest(self, tmp_path):
+        """M6：trajectory.jsonl 采样间隔=trace_sample_hz（含 t=0/末帧）；
+        manifest.objectives 内嵌绑定快照（证据闭包自包含，report 不回读 yaml）。"""
+        out = tmp_path / "run"
+        proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(out), "--ticks", "240")
+        assert proc.returncode == 0, proc.stderr
+
+        samples = [json.loads(x) for x in
+                   (out / "trajectory.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
+        assert samples, "轨迹不应为空"
+        ts = [s["timestamp_us"] for s in samples]
+        assert ts[0] == 0 and ts == sorted(ts)
+        step = 1 / 120.0 * 12  # trace 10 Hz ⇒ 每 12 拍一采（example 120 Hz）
+        gaps = {round(b - a) for a, b in zip(ts, ts[1:])}
+        assert all(abs(g - round(step * 1e6)) <= 1 for g in gaps), gaps
+        manifest = json.loads((out / "run_manifest.json").read_text(encoding="utf-8"))
+        assert manifest["trajectory"] == {
+            "file": "trajectory.jsonl", "sample_hz_declared": 10,
+            "tick_step": 12, "n_samples": len(samples)}
+        assert len(manifest["objectives"]) == 2
+        assert manifest["objectives"][0]["criteria_binding"]["target_zone_reached"]["kind"] == "zone_reach"
 
     def test_run_dt_mismatch_rejected(self, tmp_path):
         proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(tmp_path / "run"),
@@ -258,6 +282,40 @@ class TestReport:
         assert summary["link"] == {
             "present": False,
             "note": "link_events.jsonl 不存在（该 run 未接链路层）"}
+
+    def test_report_mission_verdict(self, tmp_path):
+        """M6：report 配对 manifest.objectives + trajectory.jsonl 出任务判定。"""
+        run_out = tmp_path / "run"
+        proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(run_out), "--ticks", "100")
+        assert proc.returncode == 0, proc.stderr
+        rep_out = tmp_path / "rep"
+        proc = run_cli("report", str(run_out), "--out", str(rep_out))
+        assert proc.returncode == 0, proc.stderr
+
+        summary = json.loads((rep_out / "sim_summary.json").read_text(encoding="utf-8"))
+        mission = summary["mission"]
+        assert mission["schema"] == "mission_verdict/1"
+        assert mission["n_objectives"] == 2
+        assert mission["horizon_us"] == summary["link"]["horizon_us"]  # 同一权威时基
+        assert mission["n_trajectory_samples"] > 0
+        for obj in mission["objectives"]:  # 逐判据必带三态之一，缺口不静默
+            for crit in list(obj["success_criteria"].values()) + \
+                    list(obj["failure_criteria"].values()):
+                assert crit["status"] in ("satisfied", "violated", "not_evaluated")
+        assert "mission obj_reconnoiter_zone:" in proc.stdout  # stdout 出证行
+
+    def test_report_mission_without_trajectory_noted(self, tmp_path):
+        """manifest 有 objectives 而无 trajectory（早于 M6 的 run）：显式未判定。"""
+        run_out = tmp_path / "run"
+        proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(run_out), "--ticks", "5")
+        assert proc.returncode == 0, proc.stderr
+        (run_out / "trajectory.jsonl").unlink()
+        rep_out = tmp_path / "rep"
+        proc = run_cli("report", str(run_out), "--out", str(rep_out))
+        assert proc.returncode == 0, proc.stderr
+        summary = json.loads((rep_out / "sim_summary.json").read_text(encoding="utf-8"))
+        assert summary["mission"]["n_objectives"] == 2
+        assert "trajectory.jsonl 不存在" in summary["mission"]["note"]
 
     def test_report_full_m7_pipeline(self, tmp_path):
         run_out = tmp_path / "run"

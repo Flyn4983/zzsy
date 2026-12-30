@@ -11,15 +11,19 @@
 - validate：``testbed.s0.scenario_compiler.ScenarioCompiler().compile()``；
 - run：``testbed.s1.scenario_adapter.build_s1_from_package`` 建核，
   ``kernel.step(dt)`` 推进 N tick，导出 events.jsonl / world_state.json /
-  perception_snapshot.json / link_events.jsonl / run_manifest.json；事件行
+  perception_snapshot.json / link_events.jsonl / trajectory.jsonl /
+  run_manifest.json；事件行
   payload 直接落 dict（不双重序列化，m7 importer 对 dict 直接消费）；payload
   未点名实体时 platform_id 记 "UNKNOWN"
   （与 tests/test_phase5_4_trial_data_integration.py 同一口径）；
   链路层（m1_channel，RNG 域 1）每平台一模块随内核同步 step，
   LinkDegraded/LinkRecovered 只进 link_events.jsonl，不混入物理事件流；
+  trajectory.jsonl 按想定 trace_sample_hz 采样（含 t=0 与末帧），
+  manifest 内嵌 objectives 绑定快照——任务判定（M6）证据闭包自包含；
 - report：给了 --trial 与 --pin-spec 则走 m7_ote 四段
-  （importer → pin_mapper → calibrator → diff_report），否则只输出
-  run_dir/events.jsonl 的统计摘要。
+  （importer → pin_mapper → calibrator → diff_report），否则输出
+  run_dir/events.jsonl 统计摘要 + link 可用度 + mission 任务判定
+  （testbed/mission.py，只读产物配对）。
 
 退出码约定（全子命令一致，不猜语义、不静默降级）：
     0 = 成功；
@@ -36,6 +40,7 @@ import argparse
 import json
 import sys
 from collections import Counter
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -159,10 +164,28 @@ def cmd_run(args: argparse.Namespace) -> int:
         return EXIT_BAD_INPUT
 
     # 3) 推进 N tick 并收事件（物理事件流 + 链路事件流各自独立）
+    #    M6 轨迹采样：trace_sample_hz 声明值的消费方落地——每 tick_step 拍一采
+    #    （含 t=0，末帧补采若不重合），供 testbed/mission.py 事后任务判定
+    trace_hz = pkg.simulation.trace_sample_hz
+    tick_step = max(1, round(scenario.params.tick_rate_hz / trace_hz))
+    samples_out: List[Dict[str, Any]] = []
+
+    def _sample(t_us: int) -> None:
+        ents = kernel.world_view()["entities"]
+        samples_out.append({
+            "timestamp_us": int(t_us),
+            "entities": sorted(
+                ({"entity_id": e["entity_id"],
+                  "position_m": [float(c) for c in e["position_m"]]}
+                 for e in ents), key=lambda d: d["entity_id"]),
+        })
+
     events_out: List[Dict[str, Any]] = []
     link_events_out: List[Dict[str, Any]] = []
     try:
-        for _ in range(args.ticks):
+        for i in range(args.ticks):
+            if i % tick_step == 0:
+                _sample(kernel.sim_time_us)
             for ev in kernel.step(dt):
                 events_out.append({
                     "timestamp_us": ev.sim_time_us,
@@ -180,12 +203,15 @@ def cmd_run(args: argparse.Namespace) -> int:
                     "link": ev.link,
                     "reason": ev.reason,
                 })
+        if not samples_out or samples_out[-1]["timestamp_us"] != kernel.sim_time_us:
+            _sample(kernel.sim_time_us)
         world_state = kernel.world_view()
     except Exception as exc:  # noqa: BLE001
         _err(f"仿真推进运行时错误: {type(exc).__name__}: {exc}")
         return EXIT_RUNTIME
 
-    # 4) 落盘产物（events / world_state / perception_snapshot / link_events / manifest）
+    # 4) 落盘产物（events / world_state / perception_snapshot / link_events /
+    #    trajectory / manifest）
     out_dir = Path(args.out)
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -194,6 +220,9 @@ def cmd_run(args: argparse.Namespace) -> int:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         with (out_dir / "link_events.jsonl").open("w", encoding="utf-8") as f:
             for rec in link_events_out:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        with (out_dir / "trajectory.jsonl").open("w", encoding="utf-8") as f:
+            for rec in samples_out:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         (out_dir / "world_state.json").write_text(
             json.dumps(world_state, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -220,6 +249,15 @@ def cmd_run(args: argparse.Namespace) -> int:
                 "events": "link_events.jsonl",
                 "summary": layer.summary(),
             },
+            # M6 任务判定自包含出证：判据绑定快照 + 轨迹采样出证
+            # （report 端不再回读 yaml，产物目录即完整证据闭包）
+            "objectives": [asdict(o) for o in pkg.objectives],
+            "trajectory": {
+                "file": "trajectory.jsonl",
+                "sample_hz_declared": trace_hz,
+                "tick_step": tick_step,
+                "n_samples": len(samples_out),
+            },
         }
         (out_dir / "run_manifest.json").write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -238,6 +276,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     print(f"  -> {out_dir / 'world_state.json'}")
     print(f"  -> {out_dir / 'perception_snapshot.json'}")
     print(f"  -> {out_dir / 'link_events.jsonl'}")
+    print(f"  -> {out_dir / 'trajectory.jsonl'}")
     print(f"  -> {out_dir / 'run_manifest.json'}")
     return EXIT_OK
 
@@ -353,11 +392,12 @@ def cmd_report(args: argparse.Namespace) -> int:
         link_path = run_dir / "link_events.jsonl"
         horizon = summary["last_timestamp_us"]
         manifest_path = run_dir / "run_manifest.json"
+        manifest_data: Optional[Dict[str, Any]] = None
         if manifest_path.exists():
             try:
-                st = json.loads(manifest_path.read_text(encoding="utf-8"))
-                if isinstance(st.get("sim_time_us"), int):
-                    horizon = st["sim_time_us"]
+                manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if isinstance(manifest_data.get("sim_time_us"), int):
+                    horizon = manifest_data["sim_time_us"]
             except (json.JSONDecodeError, OSError) as exc:
                 _err(f"输入非法: {manifest_path} 解析失败: {exc}")
                 return EXIT_BAD_INPUT
@@ -369,6 +409,23 @@ def cmd_report(args: argparse.Namespace) -> int:
         else:
             summary["link"] = {"present": False,
                                "note": "link_events.jsonl 不存在（该 run 未接链路层）"}
+        # M6 任务判定：manifest.objectives（绑定快照）+ trajectory.jsonl 配对；
+        # 无判据/无轨迹各自显式出证，不静默。
+        objectives = (manifest_data or {}).get("objectives") or []
+        if objectives:
+            traj_path = run_dir / "trajectory.jsonl"
+            if traj_path.exists():
+                from testbed.mission import evaluate as _mission_eval
+                samples = _load_run_events(traj_path)
+                if samples is None:
+                    return EXIT_BAD_INPUT
+                summary["mission"] = _mission_eval(objectives, samples, horizon)
+            else:
+                summary["mission"] = {
+                    "n_objectives": len(objectives),
+                    "note": "trajectory.jsonl 不存在（该 run 早于 M6 轨迹采样），未判定"}
+        else:
+            summary["mission"] = {"n_objectives": 0, "note": "想定无 objectives"}
         try:
             out_dir.mkdir(parents=True, exist_ok=True)
             summary_path = out_dir / "sim_summary.json"
@@ -389,6 +446,9 @@ def cmd_report(args: argparse.Namespace) -> int:
                     stt = link["per_platform"][pid][lk]
                     print(f"  {pid}/{lk}: degraded={stt['n_degraded']} "
                           f"availability={stt['availability']}")
+        mission = summary["mission"]
+        for obj in mission.get("objectives", []):
+            print(f"  mission {obj['objective_id']}: {obj['status']}")
         print(f"  -> {summary_path}")
         return EXIT_OK
 

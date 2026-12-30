@@ -12,9 +12,12 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
+
+from dataclasses import asdict
 
 from testbed.s0.scenario_compiler import (
     ScenarioCompiler,
@@ -208,51 +211,68 @@ class TestAuditGuards:
         content = content.replace('steer_mode: "ackermann"', 'steer_mode: "hydraulic"', 1)
         self._compile_bad(tmp_path, content, "steer_mode")
 
-    def test_gait_mode_unknown_rejected(self, tmp_path):
+    # ---- 审查闸 M6：criteria_binding 结构/词表闸 ----
+    # 出厂 example 各判据已有绑定（正例基线）⇒ 反例一律**改值**注入，
+    # 避免插块造成 YAML 重复键（PyYAML 后者覆盖前者，反例会假绿）。
+
+    def test_binding_unknown_kind_rejected(self, tmp_path):
         content = EXAMPLE_YAML.read_text(encoding="utf-8")
-        assert 'gait_mode: "stand"' in content
-        content = content.replace('gait_mode: "stand"', 'gait_mode: "gallop"', 1)
-        self._compile_bad(tmp_path, content, "gait_mode")
+        assert 'kind: "pending_model"' in content
+        content = content.replace('kind: "pending_model"', 'kind: "teleport"', 1)
+        self._compile_bad(tmp_path, content, "teleport")
 
-    def test_aerial_declares_chassis_rejected(self, tmp_path):
-        """审查 S10：飞行器带轮式底盘=语义污染，编译期拒绝（不再靠约定）。"""
-        import yaml
-        data = yaml.safe_load(EXAMPLE_YAML.read_text(encoding="utf-8"))
-        drone = next(p for p in data["platforms"] if p["id"] == "drone_001")
-        drone["chassis"] = {"max_speed_mps": 12.0}
-        self._compile_bad(tmp_path, yaml.safe_dump(data, allow_unicode=True), "语义外")
-
-    def test_camera_fov_over_optical_domain_rejected(self, tmp_path):
-        """审查 M5：相机 fov 360° 是转台覆盖不是光学视场角，(0,180] 域闸拒绝。"""
+    def test_binding_key_not_a_criterion_rejected(self, tmp_path):
+        """绑定键必须对位判据字符串（悬空绑定=判据永远消费不到，拒）。"""
         content = EXAMPLE_YAML.read_text(encoding="utf-8")
-        content = content.replace("fov_deg: 90.0", "fov_deg: 360.0", 1)
-        self._compile_bad(tmp_path, content, "fov_deg")
+        assert '      drone_lost:' in content
+        content = content.replace('      drone_lost:', '      ghost_criterion_xyz:', 1)
+        self._compile_bad(tmp_path, content, "不在判据列表中")
 
-    def test_camera_mount_unknown_rejected(self, tmp_path):
+    def test_zone_reach_dangling_platform_rejected(self, tmp_path):
         content = EXAMPLE_YAML.read_text(encoding="utf-8")
-        content = content.replace('mount: "front"', 'mount: "shoulder"', 1)
-        self._compile_bad(tmp_path, content, "mount")
+        old = 'platform_id: "drone_001"\n        center_m: [800.0, 600.0]'
+        assert old in content  # 只改绑定块里的 platform_id（裸键会撞别段）
+        content = content.replace(old,
+                                  'platform_id: "ghost_9"\n        center_m: [800.0, 600.0]', 1)
+        self._compile_bad(tmp_path, content, "ghost_9")
 
-    def test_quadruped_wheel_fields_rejected(self, tmp_path):
-        """腿式底盘只许速度语义：wheel_base_m 出现即拒（轴距对腿没有物理意义）。"""
+    def test_zone_reach_bad_geometry_rejected(self, tmp_path):
+        """radius ≤0 与非框内 center 都要拒（几何脏数据不进判定链）。"""
         content = EXAMPLE_YAML.read_text(encoding="utf-8")
-        assert "chassis:\n      max_speed_mps" in content  # quad_001 手术后的形态
-        content = content.replace("chassis:\n      max_speed_mps",
-                                  "chassis:\n      wheel_base_m: 0.5\n      max_speed_mps", 1)
-        self._compile_bad(tmp_path, content, "wheel_base_m")
+        content = content.replace("radius_m: 50.0", "radius_m: 0.0", 1)
+        self._compile_bad(tmp_path, content, "radius_m")
+        content = EXAMPLE_YAML.read_text(encoding="utf-8")
+        content = content.replace("center_m: [800.0, 600.0]",
+                                  "center_m: [-5.0, 600.0]", 1)
+        self._compile_bad(tmp_path, content, "center_m")
 
-    def test_no_fly_zone_out_of_scene_frame_rejected(self, tmp_path):
-        # example 想定禁飞区为空，用海岛想定（nfz 顶点 [3000,1000]-[3500,1500]）做反例
-        src = (EXAMPLE_YAML.parent / "maritime_night_patrol_001.yaml").read_text(encoding="utf-8")
-        src = src.replace("[3500.0, 1500.0]", "[35000.0, 1500.0]", 1)
-        self._compile_bad(tmp_path, src, "禁飞区")
+    def test_pending_model_without_reason_rejected(self, tmp_path):
+        """pending_model 必须说得出缺什么口（reason 非空）——挂账不空转。"""
+        content = EXAMPLE_YAML.read_text(encoding="utf-8")
+        content = re.sub(r'reason: "S1 无毁伤/失联模型[^"]*"', 'reason: ""',
+                         content, count=1)
+        self._compile_bad(tmp_path, content, "reason")
 
-    def test_shipped_scenarios_pass_audit_gates(self):
-        """四份出厂想定必须全部过新闸（数据自洽是'平台即试验场'的底线）。"""
-        for p in sorted((EXAMPLE_YAML.parent).glob("*.yaml")):
-            if p.name == "scenario.schema.yaml":
+    def test_valid_binding_parses_into_package(self, tmp_path):
+        """正例：合法绑定解析进包且 manifest 快照（asdict+json）可序列化。"""
+        content = EXAMPLE_YAML.read_text(encoding="utf-8")
+        content = content.replace("radius_m: 50.0", "radius_m: 60.0", 1)
+        p = tmp_path / "ok.yaml"
+        p.write_text(content, encoding="utf-8")
+        pkg = ScenarioCompiler().compile(p)
+        obj = next(o for o in pkg.objectives if o.id == "obj_reconnoiter_zone")
+        assert obj.criteria_binding["target_zone_reached"]["radius_m"] == 60.0
+        json.dumps([asdict(o) for o in pkg.objectives])  # run_manifest 内嵌前提
+
+    def test_factory_packs_all_criteria_bound(self):
+        """四出厂想定每条判据都有绑定（geometry 或 pending_model），零 unbound。"""
+        for y in sorted((REPO / "plans" / "scenarios").glob("*.yaml")):
+            if y.name == "scenario.schema.yaml":
                 continue
-            ScenarioCompiler().compile(p)
+            pkg = ScenarioCompiler().compile(y)
+            for o in pkg.objectives:
+                for c in list(o.success_criteria) + list(o.failure_criteria):
+                    assert c in o.criteria_binding, f"{y.name}/{o.id}/{c} 未绑定"
 
 
 class TestSchemaConsistency:

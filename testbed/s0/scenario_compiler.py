@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
@@ -184,6 +185,9 @@ class ObjectiveEntry:
     failure_criteria: List[str]
     priority: int
     reward_points: int
+    # M6 判据几何绑定（testbed/mission.py 消费）：判据字符串 → 结构化绑定。
+    # 键必须落在 success/failure_criteria 之内；kind 词表见 VALID_BINDING_KIND。
+    criteria_binding: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -303,6 +307,9 @@ class ScenarioCompiler:
     VALID_RELEASE_AUTHORITY = ("human", "auto")
     # 允许的目标类型
     VALID_OBJECTIVE_TYPE = ("destroy", "reconnoiter", "deliver", "escort")
+    # M6 判据绑定词表：zone_reach 进区驻留 / waypoint_sequence 走廊顺序穿越 /
+    # pending_model 语义暂无数据源（必须给 reason，缺口显式登记不静默）
+    VALID_BINDING_KIND = ("zone_reach", "waypoint_sequence", "pending_model")
     # 允许的转向模式
     VALID_STEER_MODE = ("ackermann", "differential", "skid_steer")
     # 允许的步态
@@ -562,6 +569,7 @@ class ScenarioCompiler:
                 failure_criteria=o.get("failure_criteria", []),
                 priority=o.get("priority", 1),
                 reward_points=o.get("reward_points", 0),
+                criteria_binding=o.get("criteria_binding", {}) or {},
             ))
 
         # simulation
@@ -714,6 +722,72 @@ class ScenarioCompiler:
             for pid in f.platforms:
                 if pid not in platform_ids:
                     self.errors.append(f"编成 {f.id}: 名册平台 '{pid}' 不在平台表中")
+
+        # 审查闸 M6：判据几何绑定结构闸。判据字符串↔绑定必须一一对位（悬空绑定
+        # 即拒）；kind 词表 + 逐 kind 结构校验。未绑定的判据**不在此拒**（向后
+        # 兼容），由 testbed/mission.py 出证为 unbound——缺口显式登记不静默。
+        for o in pkg.objectives:
+            crit_all = set(o.success_criteria) | set(o.failure_criteria)
+            for cname, b in o.criteria_binding.items():
+                if cname not in crit_all:
+                    self.errors.append(
+                        f"目标 {o.id}: criteria_binding 键 '{cname}' 不在判据列表中")
+                if not isinstance(b, dict) or "kind" not in b:
+                    self.errors.append(
+                        f"目标 {o.id}: 判据 '{cname}' 绑定须为含 kind 的对象")
+                    continue
+                kind = b["kind"]
+                if kind not in self.VALID_BINDING_KIND:
+                    self.errors.append(
+                        f"目标 {o.id}: 判据 '{cname}' 绑定 kind '{kind}' 不合法，"
+                        f"允许：{self.VALID_BINDING_KIND}")
+                    continue
+
+                def _num(v: Any) -> bool:
+                    return (isinstance(v, (int, float)) and not isinstance(v, bool)
+                            and math.isfinite(float(v)))
+
+                if kind == "zone_reach":
+                    if b.get("platform_id") not in platform_ids:
+                        self.errors.append(
+                            f"目标 {o.id}: zone_reach 绑定 platform_id "
+                            f"'{b.get('platform_id')}' 不在平台表中")
+                    c = b.get("center_m")
+                    if (not isinstance(c, (list, tuple)) or len(c) != 2
+                            or not all(_num(x) and 0.0 <= float(x) for x in c)):
+                        self.errors.append(
+                            f"目标 {o.id}: zone_reach center_m 须为框内 2 个有限数 "
+                            f"[x, y]（西南角锚定），实得 {c!r}")
+                    r = b.get("radius_m")
+                    if not (_num(r) and float(r) > 0.0):
+                        self.errors.append(
+                            f"目标 {o.id}: zone_reach radius_m 须为正有限数，实得 {r!r}")
+                    d = b.get("min_dwell_s", 0.0)
+                    if not (_num(d) and float(d) >= 0.0):
+                        self.errors.append(
+                            f"目标 {o.id}: zone_reach min_dwell_s 须为 ≥0 有限数，实得 {d!r}")
+                elif kind == "waypoint_sequence":
+                    if b.get("platform_id") not in platform_ids:
+                        self.errors.append(
+                            f"目标 {o.id}: waypoint_sequence 绑定 platform_id "
+                            f"'{b.get('platform_id')}' 不在平台表中")
+                    wps = b.get("waypoints")
+                    if (not isinstance(wps, (list, tuple)) or len(wps) < 2
+                            or not all(isinstance(w, (list, tuple)) and len(w) == 2
+                                       and all(_num(x) and 0.0 <= float(x) for x in w)
+                                       for w in wps)):
+                        self.errors.append(
+                            f"目标 {o.id}: waypoint_sequence waypoints 须为 ≥2 个框内 "
+                            f"[x, y] 对，实得 {wps!r}")
+                    r = b.get("radius_m")
+                    if not (_num(r) and float(r) > 0.0):
+                        self.errors.append(
+                            f"目标 {o.id}: waypoint_sequence radius_m 须为正有限数，实得 {r!r}")
+                else:  # pending_model：reason 必填非空——"暂无数据源"也要说得出口
+                    reason = b.get("reason")
+                    if not isinstance(reason, str) or not reason.strip():
+                        self.errors.append(
+                            f"目标 {o.id}: pending_model 绑定必须给非空 reason（缺口登记）")
 
         # 审查闸 B1/S1：size_m 为**西南角锚定框架**（约定首次成文，schema 同步）——
         # 平台初始位置与禁飞区/限制区顶点必须落在 [0,sx]×[0,sy]，防"虚空开局"。
