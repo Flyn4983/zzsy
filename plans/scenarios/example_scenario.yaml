@@ -139,6 +139,42 @@ platforms:
       body_height_m: 0.35
       stability_margin: 1.0
 
+  # 审查修复 B2（docs/review/original_scenario_audit.md）：destroy 目标必须有真实平台词条。
+  # 雷达站以"轮载雷达车"形态入编（现实常见形态，复用 wheeled_ugv 词表，零新类型）
+  - id: "blue_radar_001"
+    type: "wheeled_ugv"
+    fidelity: "L1"
+    primary: false
+
+    initial_state:
+      location_m: [1500.0, 1200.0, 0.0]
+      rotation_deg: [0.0, 0.0, 270.0]
+      velocity_mps: [0.0, 0.0, 0.0]
+      battery_pct: 100.0
+      fuel_pct: 100.0
+
+    loadout:
+      ammo_count: 0
+      max_ammo: 0
+      weapon_safety_on: true
+      weapon_reload_sec: 0.0
+
+    sensor:
+      radar_quality: 0.9
+      eo_ir_quality: 0.3
+      comms_quality: 0.8
+
+    power:
+      battery_capacity_wh: 8000.0
+      power_draw_idle_watts: 200.0
+      power_draw_move_watts: 500.0
+
+    chassis:
+      steer_mode: "ackermann"
+      max_speed_mps: 3.0
+      wheel_base_m: 3.5
+      track_width_m: 2.0
+
 forces:
   - id: "red_force"
     name: "红方（受试方）"
@@ -152,7 +188,7 @@ forces:
   - id: "blue_force"
     name: "蓝方（对抗方）"
     side: "blue"
-    platforms: []
+    platforms: ["blue_radar_001"]
     roe:
       weapon_release_authority: "auto"
       engagement_range_m: 350.0

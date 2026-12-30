@@ -92,7 +92,7 @@ class TestEndToEndSimulation:
         """3 个平台都应被 spawn 到 S1Kernel。"""
         kernel, scenario = build_s1_from_yaml(str(EXAMPLE_YAML))
         entity_ids = {ent.entity_id for ent in scenario.entities}
-        assert entity_ids == {"drone_001", "ugv_001", "quad_001"}
+        assert entity_ids == {"drone_001", "ugv_001", "quad_001", "blue_radar_001"}
 
     def test_platform_positions_update(self):
         """各平台位置随 tick 独立更新，互不干扰。"""
@@ -321,8 +321,8 @@ class TestCalibrationIntegration:
 class TestMultiPlatformSync:
     """多平台同步验证。"""
 
-    def test_three_platforms_independent_trajectories(self):
-        """3 个平台（无人机/无人车/无人狗）同步 step，各自位置独立更新。"""
+    def test_all_platforms_independent_trajectories(self):
+        """全部平台（无人机/无人车/无人狗/蓝方雷达车）同步 step，位置独立更新。"""
         kernel, scenario = build_s1_from_yaml(str(EXAMPLE_YAML))
         dt = scenario.params.dt_s
 
@@ -340,7 +340,7 @@ class TestMultiPlatformSync:
         assert isinstance(view, dict)
 
         # 验证实体数量不变
-        assert len(scenario.entities) == 3
+        assert len(scenario.entities) == 4
 
         print(f"Multi-platform sync: {len(scenario.entities)} platforms, {_+1} ticks executed")
 

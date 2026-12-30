@@ -341,3 +341,17 @@
   规则/upgrade_notes 必带）、几何逐对复算、eff 质量逐平台复算、scene 缺
   environment fail-fast、CLI 四件套+摘要自洽（三件套→四件套口径同步）
 - 全量回归 **969 passed, 0 failed**
+
+### 14. 想定审查落地：B2 引用完整性闸 + B1 角点框架约定（审查报告 §7 跟踪表）
+- 子代理审查产出 `docs/review/original_scenario_audit.md`（阻塞 2/建议 10/备忘 8）；
+  本轮落地两条阻塞 + S1：
+  - **B2**：编译器 `_validate_business_rules` 新增目标/名册引用完整性闸
+    （destroy 必须给 target、target 与编成名册必须命中平台表）；example 与
+    desert 蓝方补 `blue_radar_001`（轮载雷达车，复用 wheeled_ugv 零新类型）
+  - **B1/S1**：`size_m` 约定成文=**西南角锚定** [0,sx]×[0,sy]（schema 注释），
+    平台位置/禁飞区/限制区顶点越界编译即拒；map_resolver 对占位地面
+    （中心放置）覆盖不足新增告警 note（island 8000×6000 vs 地面 2000 命中）
+- 出厂想定 3→4 平台引脚同步 8 处（cli/e2e/s1_adapter）；`test_entity_id_unique
+  _fails` 反例需**名册同步改名**，否则先撞新悬空闸（考点错位）——已注释
+- 反例先行：4 编译反例 + 1 覆盖告警测试先红后绿；S4（visibility_m 消费）继续挂账
+- 全量回归 **976 passed, 0 failed**

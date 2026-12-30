@@ -42,7 +42,7 @@ class TestAdapterBasic:
         assert abs(scenario.params.dt_s - (1.0 / 120.0)) < 1e-9
         assert scenario.params.master_seed == 20261229
         assert scenario.params.stream_map == {"m1_video": 1, "m1_ctrl": 2, "m2_blue": 3, "sensors": 4}
-        assert len(scenario.entities) == 3
+        assert len(scenario.entities) == 4
 
     def test_adapt_entities(self):
         compiler = ScenarioCompiler()
@@ -51,7 +51,7 @@ class TestAdapterBasic:
         scenario = adapter.adapt(package)
 
         entity_ids = {ent.entity_id for ent in scenario.entities}
-        assert entity_ids == {"drone_001", "ugv_001", "quad_001"}
+        assert entity_ids == {"drone_001", "ugv_001", "quad_001", "blue_radar_001"}
 
         # drone_001 位置
         drone = next(e for e in scenario.entities if e.entity_id == "drone_001")
@@ -67,6 +67,8 @@ class TestAdapterBasic:
         content = EXAMPLE_YAML.read_text(encoding="utf-8")
         # 把 ugv_001 的 id 改为 drone_001，制造重复
         modified = content.replace('id: "ugv_001"', 'id: "drone_001"', 1)
+        # 名册同步改名：否则先撞上编成悬空闸（那也是对的，但不是本测试考点）
+        modified = modified.replace('"ugv_001"', '"drone_001"')
         mod_yaml = tmp_path / "dup_id.yaml"
         mod_yaml.write_text(modified, encoding="utf-8")
 
@@ -256,7 +258,7 @@ class TestMultipleEntities:
         adapter = ScenarioAdapter()
         scenario = adapter.adapt(many_package)
 
-        assert len(scenario.entities) == 4  # 3 原有 + 1 额外
+        assert len(scenario.entities) == 5  # 4 原有 + 1 额外
         entity_ids = {e.entity_id for e in scenario.entities}
         assert "extra_drone_01" in entity_ids
 

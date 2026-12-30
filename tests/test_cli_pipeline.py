@@ -52,7 +52,7 @@ class TestValidate:
         proc = run_cli("validate", str(EXAMPLE_YAML))
         assert proc.returncode == 0, proc.stderr
         assert "scenario_hash:" in proc.stdout
-        assert "platforms: 3" in proc.stdout
+        assert "platforms: 4" in proc.stdout
         # 哈希与直接调用 ScenarioCompiler 一致
         from testbed.s0.scenario_compiler import ScenarioCompiler
         direct = ScenarioCompiler().compile(EXAMPLE_YAML).scenario_hash
@@ -94,7 +94,7 @@ class TestRun:
         # world_state = 末帧 world_view：dict 且带 entities
         world = json.loads((out / "world_state.json").read_text(encoding="utf-8"))
         assert isinstance(world, dict)
-        assert len(world["entities"]) == 3
+        assert len(world["entities"]) == 4
 
         # stdout 摘要含哈希
         assert direct_hash in proc.stdout
@@ -109,8 +109,8 @@ class TestRun:
         from testbed.s2.snapshot import SNAPSHOT_SCHEMA
         assert manifest["perception"]["schema"] == SNAPSHOT_SCHEMA
         assert manifest["perception"]["snapshot"] == "perception_snapshot.json"
-        assert manifest["perception"]["n_platforms"] == snap["n_platforms"] == 3
-        assert manifest["perception"]["n_pairs"] == len(snap["pairwise"]) == 3
+        assert manifest["perception"]["n_platforms"] == snap["n_platforms"] == 4
+        assert manifest["perception"]["n_pairs"] == len(snap["pairwise"]) == 6
         assert manifest["perception"]["weather"] == snap["weather"]
         assert snap["scenario_hash"] == manifest["scenario_hash"]
         assert "perception:" in proc.stdout

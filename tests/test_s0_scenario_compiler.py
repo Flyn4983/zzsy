@@ -33,7 +33,7 @@ class TestLoadAndCompile:
         pkg = compiler.compile(EXAMPLE_YAML)
         assert isinstance(pkg, ScenarioPackage)
         assert pkg.schema_version == "1.0.0"
-        assert len(pkg.platforms) == 3
+        assert len(pkg.platforms) == 4
         assert len(pkg.forces) == 2
         assert len(pkg.objectives) == 2
         assert pkg.scenario_hash != ""
@@ -70,7 +70,7 @@ class TestLoadAndCompile:
         data = json.loads(out_path.read_text(encoding="utf-8"))
         assert data["schema_version"] == "1.0.0"
         assert data["scenario_hash"] == pkg.scenario_hash
-        assert len(data["platforms"]) == 3
+        assert len(data["platforms"]) == 4
         assert len(data["forces"]) == 2
 
 
@@ -154,6 +154,54 @@ class TestValidation:
         with pytest.raises(ScenarioCompileError) as exc:
             compiler.compile(mod_yaml)
         assert "simulation" in str(exc.value)
+
+
+class TestAuditGuards:
+    """想定审查（docs/review/original_scenario_audit.md）B1/B2 的编译期闸。
+
+    B2：destroy 目标悬空 ⇒ 评测目标永不可达，编译必须拒绝；
+    B1：size_m 约定为**西南角锚定框架**（坐标 ∈ [0,sx]×[0,sy]），
+        平台初始位置与禁飞区顶点都必须在框内（框架语义首次成文）。
+    """
+
+    def _compile_bad(self, tmp_path, content: str, needle: str):
+        mod = tmp_path / "bad.yaml"
+        mod.write_text(content, encoding="utf-8")
+        compiler = ScenarioCompiler()
+        with pytest.raises(ScenarioCompileError) as exc:
+            compiler.compile(mod)
+        assert needle in str(exc.value)
+
+    def test_dangling_objective_target_rejected(self, tmp_path):
+        content = EXAMPLE_YAML.read_text(encoding="utf-8")
+        content = content.replace('target_platform_id: "blue_radar_001"',
+                                  'target_platform_id: "ghost_radar_9"', 1)
+        self._compile_bad(tmp_path, content, "ghost_radar_9")
+
+    def test_destroy_without_target_rejected(self, tmp_path):
+        content = EXAMPLE_YAML.read_text(encoding="utf-8")
+        content = content.replace('target_platform_id: "blue_radar_001"',
+                                  'target_platform_id: ""', 1)
+        self._compile_bad(tmp_path, content, "destroy")
+
+    def test_platform_out_of_scene_frame_rejected(self, tmp_path):
+        content = EXAMPLE_YAML.read_text(encoding="utf-8")
+        content = content.replace("location_m: [500.0, 300.0, 0.0]",
+                                  "location_m: [9999.0, 300.0, 0.0]", 1)
+        self._compile_bad(tmp_path, content, "超出")
+
+    def test_no_fly_zone_out_of_scene_frame_rejected(self, tmp_path):
+        # example 想定禁飞区为空，用海岛想定（nfz 顶点 [3000,1000]-[3500,1500]）做反例
+        src = (EXAMPLE_YAML.parent / "maritime_night_patrol_001.yaml").read_text(encoding="utf-8")
+        src = src.replace("[3500.0, 1500.0]", "[35000.0, 1500.0]", 1)
+        self._compile_bad(tmp_path, src, "禁飞区")
+
+    def test_shipped_scenarios_pass_audit_gates(self):
+        """四份出厂想定必须全部过新闸（数据自洽是'平台即试验场'的底线）。"""
+        for p in sorted((EXAMPLE_YAML.parent).glob("*.yaml")):
+            if p.name == "scenario.schema.yaml":
+                continue
+            ScenarioCompiler().compile(p)
 
 
 class TestSchemaConsistency:

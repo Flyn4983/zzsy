@@ -639,6 +639,48 @@ class ScenarioCompiler:
             if not (1 <= o.priority <= 5):
                 self.errors.append(f"目标 {o.id} 优先级 {o.priority} 必须在 1..5")
 
+        # 审查闸 B2（docs/review/original_scenario_audit.md）：目标引用完整性。
+        # 悬空 target_platform_id 会让"摧毁 X"在评测链上永不可达，出厂即拒。
+        platform_ids = {p.id for p in pkg.platforms}
+        for o in pkg.objectives:
+            if o.type == "destroy" and not o.target_platform_id:
+                self.errors.append(f"目标 {o.id}: destroy 型必须给出 target_platform_id")
+            if o.target_platform_id and o.target_platform_id not in platform_ids:
+                self.errors.append(
+                    f"目标 {o.id}: target_platform_id '{o.target_platform_id}' 不在平台表中")
+        # 编成名册同样引用平台表，悬空即拒（同一完整性口径）
+        for f in pkg.forces:
+            for pid in f.platforms:
+                if pid not in platform_ids:
+                    self.errors.append(f"编成 {f.id}: 名册平台 '{pid}' 不在平台表中")
+
+        # 审查闸 B1/S1：size_m 为**西南角锚定框架**（约定首次成文，schema 同步）——
+        # 平台初始位置与禁飞区/限制区顶点必须落在 [0,sx]×[0,sy]，防"虚空开局"。
+        size = pkg.scene.get("size_m") or [0.0, 0.0]
+        sx, sy = float(size[0]), float(size[1])
+        if not (sx > 0.0 and sy > 0.0):
+            self.errors.append(f"scene.size_m 须为正的边长 [sx, sy]，实得 {size!r}")
+        else:
+            def _in_frame(x: float, y: float) -> bool:
+                return 0.0 <= x <= sx and 0.0 <= y <= sy
+            for p in pkg.platforms:
+                loc = p.initial_state.location_m
+                x, y = float(loc[0]), float(loc[1])
+                if not _in_frame(x, y):
+                    self.errors.append(
+                        f"平台 {p.id} 初始位置 ({x}, {y}) 超出 size_m 角点框架 "
+                        f"[0,{sx}]×[0,{sy}]")
+            _bnd = pkg.conditions.get("boundary", {}) or {}
+            for kind, zones in (("禁飞区", _bnd.get("no_fly_zones", []) or []),
+                                ("限制区", _bnd.get("restricted_areas", []) or [])):
+                for zi, zone in enumerate(zones):
+                    for v in zone:
+                        vx, vy = float(v[0]), float(v[1])
+                        if not _in_frame(vx, vy):
+                            self.errors.append(
+                                f"{kind}[{zi}] 顶点 ({vx}, {vy}) 超出 size_m 角点框架 "
+                                f"[0,{sx}]×[0,{sy}]")
+
         # gui
         if pkg.gui.theme not in self.VALID_THEME:
             self.errors.append(f"GUI 主题 {pkg.gui.theme} 不合法，允许：{self.VALID_THEME}")

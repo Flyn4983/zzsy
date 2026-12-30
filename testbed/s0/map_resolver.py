@@ -85,7 +85,24 @@ class LevelMapResolver:
         entry = self._generated.get(terrain)
         if entry is not None and self._manifest_ok:
             notes.append("已兜底到无头生成占位关卡（真实关卡按清单 upgrade_notes 回补）")
+            self._warn_ground_coverage(notes, entry, scene)
             return MapResolution(entry["level_path"], SOURCE_GENERATED,
                                  entry.get("asset_maturity", ""), terrain, notes)
         notes.append(f"terrain={terrain!r} 无可用生成关卡，关卡未解析")
         return MapResolution("", SOURCE_UNRESOLVED, "", terrain, notes)
+
+    @staticmethod
+    def _warn_ground_coverage(notes: List[str], entry: Dict, scene: Dict) -> None:
+        """审查 B1 残留：想定是西南角锚定框架 [0,sx]×[0,sy]，占位地面为**以原点
+        为中心的 square**（边长 placeholder_size_m）。地面罩不住想定范围时如实
+        记 note（不拒跑：链路先通），提醒按清单回补更大地形/真实 DEM。"""
+        ground = entry.get("placeholder_size_m")
+        size = scene.get("size_m") or []
+        if not ground or len(size) < 2:
+            return
+        sx, sy = float(size[0]), float(size[1])
+        half = float(ground) / 2.0
+        if sx > half or sy > half:
+            notes.append(
+                f"想定 extent ({sx:.0f}, {sy:.0f}) 超出占位地面覆盖 ±{half:.0f} m"
+                "（角点框架 vs 中心放置），远处实体将落在地面外——按清单回补真实地形")
