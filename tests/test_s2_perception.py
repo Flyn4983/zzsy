@@ -228,6 +228,84 @@ class TestModelGuardrails:
         with pytest.raises(PerceptionError):
             PerceptionModel(env, object())
 
+    def test_snapshot_mode_rejects_detection(self, env):
+        """rng=None 的纯概率预览实例不许做判定（防止静默拿 None.random）。"""
+        m = PerceptionModel(env, None)
+        with pytest.raises(PerceptionError, match="未挂随机流"):
+            m.detect(RADAR, 500.0, "clear", "noon")
+
+    @pytest.mark.parametrize("bad", [-0.1, 1.5, float("nan"), float("inf")])
+    def test_platform_quality_domain(self, model, bad):
+        with pytest.raises(PerceptionError):
+            model.channel_quality("radar", "clear", "noon", platform_quality=bad)
+
+    def test_platform_quality_multiplicative(self, model):
+        """本征质量是乘法因子：1.0 向后兼容，0.5 减半，clip 不越界。"""
+        base = model.channel_quality("radar", "clear", "noon")
+        assert model.channel_quality("radar", "clear", "noon", 1.0) == base
+        assert model.channel_quality("radar", "clear", "noon", 0.5) == pytest.approx(base * 0.5)
+        assert model.channel_quality("eo_ir", "clear", "noon", 1.0) <= 1.0
+
     def test_detect_requires_sensor_spec(self, model):
         with pytest.raises(PerceptionError):
             model.detect({"sensor_id": "x"}, 100.0, "clear", "noon")
+
+
+class TestPerceptionSnapshot:
+    """想定初始态势快照（CLI run 第 4 产物）：结构、溯源、物理方向性。"""
+
+    @pytest.fixture(scope="class")
+    def pkg(self):
+        from testbed.s0.scenario_compiler import ScenarioCompiler
+        return ScenarioCompiler().compile(
+            REPO / "plans" / "scenarios" / "example_scenario.yaml")
+
+    @pytest.fixture(scope="class")
+    def snap(self, pkg):
+        from testbed.s2.snapshot import build_snapshot
+        return build_snapshot(pkg, EnvEffects.load(ENV_PATH))
+
+    def test_snapshot_provenance(self, snap, pkg):
+        assert snap["schema"] == "s2_perception_snapshot/1"
+        assert snap["scenario_hash"] == pkg.scenario_hash
+        env = pkg.scene["environment"]
+        assert snap["weather"] == env["weather"]
+        assert snap["time_of_day"] == env["time_of_day"]
+        assert snap["upgrade_notes"], "推导规则的待回补指引必须随快照携带"
+
+    def test_range_ref_is_scene_diagonal(self, snap, pkg):
+        sx, sy = pkg.scene["size_m"]
+        assert snap["range_ref_m"] == pytest.approx(math.hypot(sx, sy))
+
+    def test_pairwise_count_and_geometry(self, snap, pkg):
+        n = len(pkg.platforms)
+        assert snap["n_platforms"] == n
+        assert len(snap["pairwise"]) == n * (n - 1) // 2
+        for row in snap["pairwise"]:
+            a = next(p for p in snap["platform_quality"] if p["platform_id"] == row["observer"])
+            b = next(p for p in snap["platform_quality"] if p["platform_id"] == row["target"])
+            dist = math.sqrt(sum((x - y) ** 2 for x, y in zip(a["location_m"], b["location_m"])))
+            assert row["range_m"] == pytest.approx(dist)
+            assert 0.0 <= row["p_radar"] <= 1.0
+            assert 0.0 <= row["p_eo_ir"] <= 1.0
+
+    def test_quality_uses_platform_intrinsic(self, snap, pkg):
+        """eff 质量 = 环境系数 × 平台本征（逐平台复算）。"""
+        env = EnvEffects.load(ENV_PATH)
+        wx = snap["weather"]
+        tod = snap["time_of_day"]
+        for entry, p in zip(snap["platform_quality"], pkg.platforms):
+            assert entry["platform_id"] == p.id
+            assert entry["radar_quality_eff"] == pytest.approx(
+                env.weather[wx].radar_quality * p.sensor.radar_quality)
+            eo = env.weather[wx].eo_ir_quality * env.time_of_day[tod].ambient_light
+            ir = env.weather[wx].eo_ir_quality * (0.5 + 0.5 * env.time_of_day[tod].eo_ir_bonus)
+            assert entry["eo_ir_quality_eff"] == pytest.approx(max(eo, ir) * p.sensor.eo_ir_quality)
+
+    def test_snapshot_rejects_scene_without_environment(self, pkg):
+        from testbed.s2.snapshot import build_snapshot
+        import copy as _copy
+        broken = _copy.copy(pkg)
+        broken.scene = {"id": "x", "terrain": "urban", "size_m": [100, 100]}
+        with pytest.raises(PerceptionError, match="weather"):
+            build_snapshot(broken, EnvEffects.load(ENV_PATH))

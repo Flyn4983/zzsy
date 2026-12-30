@@ -17,12 +17,15 @@ from testbed.s2.perception import (
     PerceptionRng,
     SensorSpec,
 )
+from testbed.s2.snapshot import SNAPSHOT_SCHEMA, build_snapshot
 
 __all__ = [
     "PERCEPTION_STREAM_NAMES",
+    "SNAPSHOT_SCHEMA",
     "DetectionResult",
     "PerceptionError",
     "PerceptionModel",
     "PerceptionRng",
     "SensorSpec",
+    "build_snapshot",
 ]

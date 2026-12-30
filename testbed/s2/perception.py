@@ -163,17 +163,26 @@ class DetectionResult:
 class PerceptionModel:
     """环境效应表驱动的探测模型（无状态几何 + 确定性随机流）。"""
 
-    def __init__(self, env: EnvEffects, rng: PerceptionRng) -> None:
+    def __init__(self, env: EnvEffects, rng: "PerceptionRng | None") -> None:
         if not isinstance(env, EnvEffects):
             raise PerceptionError(f"env 须为 EnvEffects（经 s0 加载器校验），实得 {type(env).__name__}")
-        if not isinstance(rng, PerceptionRng):
-            raise PerceptionError(f"rng 须为 PerceptionRng，实得 {type(rng).__name__}")
+        if rng is not None and not isinstance(rng, PerceptionRng):
+            raise PerceptionError(f"rng 须为 PerceptionRng 或 None（纯概率预览不取随机数）")
         self.env = env
         self.rng = rng
 
     # ---------- 概率合成（纯函数，可独立机检） ----------
-    def channel_quality(self, channel: str, weather: str, time_of_day: str) -> float:
-        """环境 → 通道质量系数。天气/昼夜名一律查表，查不到 fail-fast。"""
+    def channel_quality(self, channel: str, weather: str, time_of_day: str,
+                        platform_quality: float = 1.0) -> float:
+        """环境 → 通道质量系数 × 装备本征质量（乘法合成，clip [0,1]）。
+
+        ``platform_quality`` 来自想定包平台词条（sensor.radar_quality /
+        eo_ir_quality）；缺省 1.0 = 不额外衰减（保持"仅环境表"旧行为）。
+        天气/昼夜名一律查表，查不到 fail-fast。
+        """
+        if not math.isfinite(platform_quality) or not 0.0 <= platform_quality <= 1.0:
+            raise PerceptionError(
+                f"platform_quality 须为 [0,1] 有限数，实得 {platform_quality!r}")
         if channel not in VALID_CHANNELS:
             raise PerceptionError(f"未知传感器通道 {channel!r}，合法词表={VALID_CHANNELS}")
         try:
@@ -183,11 +192,11 @@ class PerceptionModel:
             raise PerceptionError(
                 f"环境效应表缺词条 {exc.args[0]!r}（词表以数据文件为准，不兜底）") from exc
         if channel == "radar":
-            return wx.radar_quality
+            return wx.radar_quality * platform_quality
         # EO/IR：可见光随环境光线性衰减；热红外恒有底、随 eo_ir_bonus 补光增强
         eo = wx.eo_ir_quality * tod.ambient_light
         ir = wx.eo_ir_quality * (0.5 + 0.5 * tod.eo_ir_bonus)
-        return max(eo, ir)
+        return max(eo, ir) * platform_quality
 
     @staticmethod
     def geo_factor(range_ref_m: float, target_range_m: float) -> float:
@@ -197,19 +206,24 @@ class PerceptionModel:
         return min(1.0, (range_ref_m / target_range_m) ** 2)
 
     def detection_probability(self, sensor: SensorSpec, target_range_m: float,
-                              weather: str, time_of_day: str) -> float:
-        """探测概率 p = clip(通道质量 × 几何因子, 0, 1)。"""
-        q = self.channel_quality(sensor.channel, weather, time_of_day)
+                              weather: str, time_of_day: str,
+                              platform_quality: float = 1.0) -> float:
+        """探测概率 p = clip(通道质量(环境×本征) × 几何因子, 0, 1)。"""
+        q = self.channel_quality(sensor.channel, weather, time_of_day, platform_quality)
         geo = self.geo_factor(sensor.range_ref_m, target_range_m)
         return max(0.0, min(1.0, q * geo))
 
     # ---------- 判定 ----------
     def detect(self, sensor: SensorSpec, target_range_m: float,
-               weather: str, time_of_day: str) -> DetectionResult:
+               weather: str, time_of_day: str,
+               platform_quality: float = 1.0) -> DetectionResult:
         """一次探测判定：同 (seed, run, 调用序) 逐位可复现。"""
         if not isinstance(sensor, SensorSpec):
             raise PerceptionError(f"sensor 须为 SensorSpec，实得 {type(sensor).__name__}")
-        p = self.detection_probability(sensor, target_range_m, weather, time_of_day)
+        if self.rng is None:
+            raise PerceptionError("本模型实例未挂随机流（快照模式），不能做判定")
+        p = self.detection_probability(sensor, target_range_m, weather, time_of_day,
+                                       platform_quality)
         roll = self.rng.random("detection")
         return DetectionResult(
             sensor_id=sensor.sensor_id,
@@ -217,7 +231,8 @@ class PerceptionModel:
             weather=weather,
             time_of_day=time_of_day,
             target_range_m=target_range_m,
-            channel_quality=self.channel_quality(sensor.channel, weather, time_of_day),
+            channel_quality=self.channel_quality(sensor.channel, weather, time_of_day,
+                                                 platform_quality),
             geo_factor=self.geo_factor(sensor.range_ref_m, target_range_m),
             p_det=p,
             roll=roll,

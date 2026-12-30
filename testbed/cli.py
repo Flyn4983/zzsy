@@ -100,6 +100,22 @@ def cmd_run(args: argparse.Namespace) -> int:
     for note in map_res.notes:
         print(f"{_TAG} map: {note}")
 
+    # 1.6) 感知预览快照（s2）：环境效应表 × 平台本征质量 → 探测概率矩阵。
+    #      纯概率预览不推进内核；装备级传感距离暂以场景对角线推导（快照内记规则）
+    from testbed.s0.env_effects import EnvEffects, EnvEffectsError
+    from testbed.s2.perception import PerceptionError
+    from testbed.s2.snapshot import build_snapshot
+    env_path = Path(__file__).resolve().parents[1] / "plans" / "scenarios" \
+        / "environment_effects.json"
+    try:
+        snap = build_snapshot(pkg, EnvEffects.load(env_path))
+    except PerceptionError as exc:
+        _err(f"感知快照被数据闸拒绝: {exc}")
+        return EXIT_BAD_INPUT
+    except EnvEffectsError as exc:
+        _err(f"环境效应表加载失败: {exc}")
+        return EXIT_RUNTIME
+
     # 2) 建核（s1 适配器；参数闸拒 ⇒ 想定语义非法，归 2）
     try:
         kernel, scenario = build_s1_from_package(pkg)
@@ -141,6 +157,8 @@ def cmd_run(args: argparse.Namespace) -> int:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         (out_dir / "world_state.json").write_text(
             json.dumps(world_state, ensure_ascii=False, indent=2), encoding="utf-8")
+        (out_dir / "perception_snapshot.json").write_text(
+            json.dumps(snap, ensure_ascii=False, indent=2), encoding="utf-8")
         manifest = {
             "scenario_hash": scenario.scenario_hash,
             "ticks": args.ticks,
@@ -149,6 +167,14 @@ def cmd_run(args: argparse.Namespace) -> int:
             "n_events": len(events_out),
             "sim_time_us": kernel.sim_time_us,
             "map_resolution": map_res.as_dict(),
+            "perception": {
+                "schema": snap["schema"],
+                "weather": snap["weather"],
+                "time_of_day": snap["time_of_day"],
+                "n_platforms": snap["n_platforms"],
+                "n_pairs": len(snap["pairwise"]),
+                "snapshot": "perception_snapshot.json",
+            },
         }
         (out_dir / "run_manifest.json").write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -159,8 +185,11 @@ def cmd_run(args: argparse.Namespace) -> int:
     print(f"{_TAG} run OK: {args.scenario}")
     print(f"  scenario_hash: {scenario.scenario_hash}")
     print(f"  ticks: {args.ticks}  dt_s: {dt}  events: {len(events_out)}")
+    print(f"  perception: {snap['weather']}/{snap['time_of_day']} "
+          f"{snap['n_platforms']} 平台 {len(snap['pairwise'])} 对")
     print(f"  -> {out_dir / 'events.jsonl'}")
     print(f"  -> {out_dir / 'world_state.json'}")
+    print(f"  -> {out_dir / 'perception_snapshot.json'}")
     print(f"  -> {out_dir / 'run_manifest.json'}")
     return EXIT_OK
 

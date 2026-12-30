@@ -324,3 +324,20 @@
 - 排障：`KernelRng` 构造需**合法 stream_map**（非空 + 键不得撞内核自有流名
   "speed_noise"，用想定同款 {m1_video,m1_ctrl,m2_blue,sensors}）
 - 全量回归 **957 passed, 0 failed**
+
+### 13. 感知预览快照接入 run 链路（第 4 产物 perception_snapshot.json）
+- `PerceptionModel.channel_quality` 增 **装备本征质量**乘法因子
+  （platform_quality∈[0,1]，缺省 1.0 向后兼容）；`rng=None` 构造=纯概率预览
+  模式，调用 detect 明确拒绝
+- 新 `testbed/s2/snapshot.py::build_snapshot(pkg, env)`：想定初始态势 →
+  逐平台 eff 质量（环境系数×本征）+ 平台两两 (距离, p_radar, p_eo_ir)；
+  range_ref_m 用**场景对角线推导**（想定包尚无装备级传感距离，规则与
+  upgrade_notes 写进快照可溯源）；双向取较差方为无向观测量级
+- CLI `run` 第 1.6 步生成快照，`run_manifest.perception` 摘要（weather/
+  time_of_day/n_pairs/schema）；PerceptionError→rc2、EnvEffectsError→rc3
+- 冒烟：example 想定 3 平台 3 对，drone↔ugv 412m p_radar=0.6=min(0.8,0.6)×
+  clear 系数、p_eo=0.7，逐值人工复算正确
+- 机检 +12：本征质量域闸/乘法/向后兼容、快照溯源（scenario_hash/range_ref
+  规则/upgrade_notes 必带）、几何逐对复算、eff 质量逐平台复算、scene 缺
+  environment fail-fast、CLI 四件套+摘要自洽（三件套→四件套口径同步）
+- 全量回归 **969 passed, 0 failed**

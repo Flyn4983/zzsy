@@ -2,7 +2,8 @@
 
 全部走 subprocess（`sys.executable -m testbed`，cwd=仓库根），验证：
 - validate：合法想定 rc=0 并打印哈希与平台数；非法想定 rc=2 且 stderr 点名错误；
-- run：产出 events.jsonl / world_state.json / run_manifest.json 三件套，
+- run：产出 events.jsonl / world_state.json / perception_snapshot.json /
+  run_manifest.json 四件套，
   events.jsonl 可逐行 json.loads 且 payload 是 dict；run_manifest.json 的
   scenario_hash 与 ScenarioCompiler 直接编译一致；重复运行逐字节确定；
 - report：统计模式与 m7_ote 全链路（trial CSV + pin spec）均跑通，
@@ -71,11 +72,12 @@ class TestValidate:
 
 
 class TestRun:
-    def test_run_produces_three_files(self, tmp_path):
+    def test_run_produces_four_files(self, tmp_path):
         out = tmp_path / "run"
         proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(out), "--ticks", "5")
         assert proc.returncode == 0, proc.stderr
-        for name in ("events.jsonl", "world_state.json", "run_manifest.json"):
+        for name in ("events.jsonl", "world_state.json",
+                     "perception_snapshot.json", "run_manifest.json"):
             assert (out / name).exists(), name
 
         # manifest：hash 与直接编译一致，ticks/dt/事件数自洽
@@ -96,6 +98,22 @@ class TestRun:
 
         # stdout 摘要含哈希
         assert direct_hash in proc.stdout
+
+    def test_run_perception_snapshot_links_manifest(self, tmp_path):
+        """感知快照第四产物：与 manifest.perception 摘要自洽、对数=C(n,2)。"""
+        out = tmp_path / "run"
+        proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(out), "--ticks", "2")
+        assert proc.returncode == 0, proc.stderr
+        manifest = json.loads((out / "run_manifest.json").read_text(encoding="utf-8"))
+        snap = json.loads((out / "perception_snapshot.json").read_text(encoding="utf-8"))
+        from testbed.s2.snapshot import SNAPSHOT_SCHEMA
+        assert manifest["perception"]["schema"] == SNAPSHOT_SCHEMA
+        assert manifest["perception"]["snapshot"] == "perception_snapshot.json"
+        assert manifest["perception"]["n_platforms"] == snap["n_platforms"] == 3
+        assert manifest["perception"]["n_pairs"] == len(snap["pairwise"]) == 3
+        assert manifest["perception"]["weather"] == snap["weather"]
+        assert snap["scenario_hash"] == manifest["scenario_hash"]
+        assert "perception:" in proc.stdout
 
     def test_run_events_jsonl_lines_are_objects_with_dict_payload(self, tmp_path):
         """给无人机加初速 ⇒ 越区事件出现；逐行 loads 且 payload 为 dict。"""
