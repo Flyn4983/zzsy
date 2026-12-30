@@ -1,0 +1,55 @@
+{
+  "engine": "5.9.0-61469031+++UE5+Release-5.9",
+  "generated_on": "2026-12-30",
+  "generator": "tools/editor_py/gen_umg_from_spec.py",
+  "maturity_legend_note": "generated_placeholder=壳资产，UI 树待编辑器补全",
+  "result": {
+    "entries": [
+      {
+        "action": "reused",
+        "asset_maturity": "generated_placeholder",
+        "asset_path": "/Game/UMG/Generated/WBP_FpvSceneConfigForm",
+        "base_class": "FpvScenarioConfigWidgetBase",
+        "display_name": "场景与环境配置",
+        "sections": [
+          "scene",
+          "environment"
+        ],
+        "upgrade_notes": [
+          "生成的蓝图仅确立基类与数据通道（SetParameter/LoadFromScenarioPackage），UI 树（滚动面板/输入控件/绑定）待编辑器内完善后改 manual_configured"
+        ],
+        "widget": "WBP_FpvSceneConfigForm"
+      },
+      {
+        "action": "reused",
+        "asset_maturity": "generated_placeholder",
+        "asset_path": "/Game/UMG/Generated/WBP_FpvSimGuiConfigForm",
+        "base_class": "FpvScenarioConfigWidgetBase",
+        "display_name": "仿真与界面配置",
+        "sections": [
+          "simulation",
+          "gui"
+        ],
+        "upgrade_notes": [
+          "生成的蓝图仅确立基类与数据通道（SetParameter/LoadFromScenarioPackage），UI 树（滚动面板/输入控件/绑定）待编辑器内完善后改 manual_configured"
+        ],
+        "widget": "WBP_FpvSimGuiConfigForm"
+      },
+      {
+        "action": "reused",
+        "asset_maturity": "generated_placeholder",
+        "asset_path": "/Game/UMG/Generated/WBP_FpvSplitScreenLayout",
+        "base_class": "FpvSplitScreenWidgetBase",
+        "display_name": "多路回传分屏",
+        "sections": [],
+        "upgrade_notes": [
+          "生成的蓝图仅确立基类与数据通道（SetParameter/LoadFromScenarioPackage），UI 树（滚动面板/输入控件/绑定）待编辑器内完善后改 manual_configured"
+        ],
+        "widget": "WBP_FpvSplitScreenLayout"
+      }
+    ],
+    "errors": [],
+    "ok": true
+  },
+  "schema_version": "1.0.0"
+}

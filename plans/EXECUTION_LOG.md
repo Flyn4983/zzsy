@@ -210,3 +210,21 @@
 ### 验证（本节）
 - UE：`Build.sh FPVWarEditor` BUILD_EXIT=0（两次独立）
 - Python：全量 `python3 -m pytest tests/` → **901 passed, 0 failed**（877 + 想定覆盖 10 + 场景注册表 14）
+
+### 6. UMG 无头生成管线打通（Phase 5.3.1 阻塞解除）
+编辑器 GUI 不再必需——**UE 编辑器 commandlet + Python 可在命令行生成 UMG 蓝图资产**：
+- 排障：`Config/DefaultEngine.ini` 遗留原仓库 3 条 StartupScripts（指向不存在的
+  fpv-development 本机路径）导致无头启动异常退出，已注释停用并留注释；
+  原注释"-ExecutePythonScript 不可用"结论仅适用 `-game`，编辑器 `-run=pythonscript` 正常
+- `tools/gen_ui_form_specs.py`：从 scenario.schema + 词表真源（编译器 VALID_*、
+  场景注册表 terrain 词表）生成 UI 表单规格 `plans/ui_widget_specs/config_forms.json`
+  （24 参数 + 枚举词表零复制）
+- `tools/editor_py/gen_umg_from_spec.py`（UE 内跑）：按规格无头生成 3 个 WBP
+  （场景配置/仿真界面/分屏布局，基类=对应 C++ 基类），幂等（已存在则 reused 不覆盖
+  手工改动），出清单 `umg_generation_manifest.json`（壳资产标 generated_placeholder，
+  UI 树美化/绑定为补全待办）
+- 命令：`UnrealEditor-Cmd FPVWar.uproject -run=pythonscript -script=<绝对路径> -nullrhi -unattended`
+  （注意 -script 必须绝对路径，相对路径解析到引擎目录）
+- 机检 `tests/test_umg_generation_pipeline.py`（6 条）：spec 新鲜度、基类合法、
+  enum 词表与编译器同源、清单 ok + uasset 真实落盘 + 成熟度标记、UE 脚本 py_compile
+- 验证：UE 无头生成 2 次（created→reused 幂等验证）；全量回归 **908 passed, 0 failed**

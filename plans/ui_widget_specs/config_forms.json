@@ -1,0 +1,303 @@
+{
+  "forms": [
+    {
+      "base_class": "FpvScenarioConfigWidgetBase",
+      "display_name": "场景与环境配置",
+      "path": "/Game/UMG/Generated",
+      "sections": [
+        {
+          "display_name": "场景",
+          "id": "scene",
+          "parameters": [
+            {
+              "default": "scene_city_battle_01",
+              "id": "scene.id",
+              "label": "场景 ID",
+              "source": "(自)",
+              "type": "str",
+              "unit": ""
+            },
+            {
+              "default": "城市居民地边缘作战",
+              "id": "scene.name",
+              "label": "场景名称",
+              "source": "(自)",
+              "type": "str",
+              "unit": ""
+            },
+            {
+              "default": "/Game/Maps/CityBattle",
+              "id": "scene.map",
+              "label": "关卡资产路径",
+              "source": "(自)",
+              "type": "str",
+              "unit": ""
+            },
+            {
+              "default": "urban",
+              "id": "scene.terrain",
+              "label": "地形类型",
+              "source": "(自)",
+              "type": "enum",
+              "unit": "",
+              "vocabulary": {
+                "kind": "inline",
+                "values": [
+                  "city",
+                  "desert",
+                  "island",
+                  "mountain",
+                  "urban"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "display_name": "环境条件",
+          "id": "environment",
+          "parameters": [
+            {
+              "default": "clear",
+              "id": "env.weather",
+              "label": "天气",
+              "source": "(自)",
+              "type": "enum",
+              "unit": "",
+              "vocabulary": {
+                "kind": "inline",
+                "values": [
+                  "clear",
+                  "overcast",
+                  "light_rain",
+                  "heavy_rain",
+                  "fog",
+                  "snow",
+                  "sandstorm"
+                ]
+              }
+            },
+            {
+              "default": "noon",
+              "id": "env.time_of_day",
+              "label": "昼夜",
+              "source": "(自)",
+              "type": "enum",
+              "unit": "",
+              "vocabulary": {
+                "kind": "inline",
+                "values": [
+                  "dawn",
+                  "morning",
+                  "noon",
+                  "afternoon",
+                  "dusk",
+                  "night"
+                ]
+              }
+            },
+            {
+              "default": "5000.0",
+              "id": "env.visibility_m",
+              "label": "能见度",
+              "source": "(自)",
+              "type": "float",
+              "unit": "m"
+            },
+            {
+              "default": "0.1",
+              "id": "env.em_interference_level",
+              "label": "电磁干扰等级",
+              "source": "(自)",
+              "type": "float",
+              "unit": ""
+            },
+            {
+              "default": "2.0",
+              "id": "env.wind_speed_mps",
+              "label": "风速",
+              "source": "(自)",
+              "type": "float",
+              "unit": "m/s"
+            },
+            {
+              "default": "180.0",
+              "id": "env.wind_direction_deg",
+              "label": "风向",
+              "source": "(自)",
+              "type": "float",
+              "unit": "deg"
+            },
+            {
+              "default": "25.0",
+              "id": "env.temperature_c",
+              "label": "温度",
+              "source": "(自)",
+              "type": "float",
+              "unit": "C"
+            },
+            {
+              "default": "0.5",
+              "id": "env.humidity",
+              "label": "湿度",
+              "source": "(自)",
+              "type": "float",
+              "unit": ""
+            }
+          ]
+        }
+      ],
+      "widget": "WBP_FpvSceneConfigForm"
+    },
+    {
+      "base_class": "FpvScenarioConfigWidgetBase",
+      "display_name": "仿真与界面配置",
+      "path": "/Game/UMG/Generated",
+      "sections": [
+        {
+          "display_name": "仿真控制",
+          "id": "simulation",
+          "parameters": [
+            {
+              "default": "120",
+              "id": "sim.tick_rate_hz",
+              "label": "仿真频率",
+              "source": "(自)",
+              "type": "int",
+              "unit": "Hz"
+            },
+            {
+              "default": "10",
+              "id": "sim.trace_sample_hz",
+              "label": "轨迹采样率",
+              "source": "(自)",
+              "type": "int",
+              "unit": "Hz"
+            },
+            {
+              "default": "600.0",
+              "id": "sim.max_duration_sec",
+              "label": "最大时长",
+              "source": "(自)",
+              "type": "float",
+              "unit": "s"
+            },
+            {
+              "default": "True",
+              "id": "sim.headless",
+              "label": "无头模式",
+              "source": "(自)",
+              "type": "bool",
+              "unit": ""
+            },
+            {
+              "default": "True",
+              "id": "sim.save_trace",
+              "label": "保存轨迹",
+              "source": "(自)",
+              "type": "bool",
+              "unit": ""
+            },
+            {
+              "default": "True",
+              "id": "sim.save_events",
+              "label": "保存事件",
+              "source": "(自)",
+              "type": "bool",
+              "unit": ""
+            }
+          ]
+        },
+        {
+          "display_name": "界面",
+          "id": "gui",
+          "parameters": [
+            {
+              "default": "zh_CN",
+              "id": "gui.language",
+              "label": "语言",
+              "source": "(自)",
+              "type": "enum",
+              "unit": "",
+              "vocabulary": {
+                "kind": "inline",
+                "values": [
+                  "zh_CN",
+                  "en_US"
+                ]
+              }
+            },
+            {
+              "default": "military",
+              "id": "gui.theme",
+              "label": "主题",
+              "source": "(自)",
+              "type": "enum",
+              "unit": "",
+              "vocabulary": {
+                "kind": "inline",
+                "values": [
+                  "military",
+                  "dark",
+                  "light"
+                ]
+              }
+            },
+            {
+              "default": "14",
+              "id": "gui.font_size",
+              "label": "字号",
+              "source": "(自)",
+              "type": "int",
+              "unit": "pt"
+            },
+            {
+              "default": "True",
+              "id": "gui.show_grid",
+              "label": "显示网格",
+              "source": "(自)",
+              "type": "bool",
+              "unit": ""
+            },
+            {
+              "default": "True",
+              "id": "gui.show_judge_markers",
+              "label": "显示裁决标记",
+              "source": "(自)",
+              "type": "bool",
+              "unit": ""
+            },
+            {
+              "default": "2x2",
+              "id": "gui.split_screen_layout",
+              "label": "分屏布局",
+              "source": "(自)",
+              "type": "enum",
+              "unit": "",
+              "vocabulary": {
+                "kind": "inline",
+                "values": [
+                  "1x1",
+                  "2x2",
+                  "1x3",
+                  "2x3",
+                  "3x3"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "widget": "WBP_FpvSimGuiConfigForm"
+    },
+    {
+      "base_class": "FpvSplitScreenWidgetBase",
+      "display_name": "多路回传分屏",
+      "path": "/Game/UMG/Generated",
+      "sections": [],
+      "widget": "WBP_FpvSplitScreenLayout"
+    }
+  ],
+  "note": "UI 表单规格：配置即界面。词表真源见各 vocabulary.source 字段。 由 tools/gen_ui_form_specs.py 生成，tests 机检新鲜度。",
+  "schema_version": "1.0.0"
+}
