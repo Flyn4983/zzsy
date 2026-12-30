@@ -133,15 +133,28 @@
 - [x] 段一→段二适配器（`testbed/s1/scenario_adapter.py`）：想定包→S1 参数转换，13 条 pytest 全通过
 - [x] 段一→段二集成（`testbed/modules/m6_harness/s1_integration.py`）：m6 调度器 + S1 求解器，9 条 pytest 全通过
 - [x] 段二→段三集成（`testbed/modules/m7_ote/m6_pipeline.py`）：m6 排产 + S1 仿真 + m7_ote 评估，4 条 pytest 全通过
-- [x] 全量回归测试 830 条全部通过（无回归）
+- [x] 全量回归测试 836 条全部通过（无回归）
 - [x] 所有装备参数参数化，无硬编码；装备数量和类型完全动态，支持任意加入
+- [x] 段三 GUI 配置双向读写（plans/gui_umg_guide.md + tests/test_gui_config_roundtrip.py）
+  * UMG 蓝图搭建指南：新建蓝图类、添加 UI 组件、参数类型与控件映射、蓝图逻辑实现
+  * 参数类型与 UI 控件映射表（float/int/bool/enum/str/vec3）
+  * 与段一前处理器对接：想定包字段映射、参数 ID 命名规范
+  * 验证清单：7 项关键测试项
+  * 测试：tests/test_gui_config_roundtrip.py（6 条 pytest 全通过）
+- [x] 段一编译器 fail-fast 强化（testbed/s0/scenario_compiler.py）
+  * simulation.tick_rate_hz/trace_sample_hz 须为正整数
+  * simulation.max_duration_sec 须为正数
+  * simulation.headless/save_trace/save_events 须为布尔值
+  * 违规 ⇒ ScenarioCompileError，fail-fast 不静默 clamp
 
 ## 6. 下一步立即动作
 
 1. UE5 编辑器中创建 UMG 蓝图：继承 UFpvSplitScreenWidgetBase 和 UFpvScenarioConfigWidgetBase，搭建分屏布局与参数输入界面。
 2. 将 AFpvGodViewHUD 绑定到游戏模式，实现大屏上帝视角。
 3. 将 UFpvCameraManager 注册到各平台 BeginPlay，建立摄像头喂流与分屏槽位的绑定。
-4. 段一→段二→段三端到端流程已完成（YAML 想定包 → S1 求解器 → m7_ote 评估），可基于此开展真实作战试验数据接入。
-5. 如需继续，可进入参数 GUI 蓝图搭建、UE5 编译验证、真实作战试验数据接入（Phase 5.3/5.4）。
+4. 真实作战试验数据接入（Phase 5.4）：
+   - 准备真实试验数据 CSV/JSON 文件
+   - 运行差异报告：仿真 vs 试验真值，输出 δ 上界/下界
+   - 生成“仿真-试验差异报告”文档模板
 
 文件位置：`/home/shy/桌面/llm_project/zzsy/plans/UNMANNED_PLATFORM_ROADMAP.md`

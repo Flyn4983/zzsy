@@ -49,7 +49,23 @@
   * 支持任意数量、任意类型装备动态加入（scenario_builder 回调）
   * 测试：tests/test_m6_s1_integration.py（9 条 pytest 全通过）
   * 测试：tests/test_m6_m7_pipeline.py（4 条 pytest 全通过）
-- [x] 全量回归：830 条测试全部通过（无回归）
+- [x] 段三 GUI 配置双向读写（plans/gui_umg_guide.md + tests/test_gui_config_roundtrip.py）
+  * UMG 蓝图搭建指南：新建蓝图类、添加 UI 组件、参数类型与控件映射、蓝图逻辑实现
+  * 参数类型与 UI 控件映射表（float/int/bool/enum/str/vec3）
+  * 与段一前处理器对接：想定包字段映射、参数 ID 命名规范
+  * 验证清单：7 项关键测试项
+  * 测试：tests/test_gui_config_roundtrip.py（6 条 pytest 全通过）
+    * GUI 输入 → 配置文件写回 → 段一编译器读取 → S1 求解，闭环不丢失
+    * 配置文件修改 → GUI 读取 → S1 求解，闭环不丢失
+    * 所有参数类型读写：float/int/bool/enum/str/vec3
+    * 缺失/非法参数值 ⇒ 段一编译器 fail-fast 拒绝
+    * 想定包哈希随 GUI 修改而变化，保证可溯源
+- [x] 段一编译器 fail-fast 强化（testbed/s0/scenario_compiler.py）
+  * simulation.tick_rate_hz/trace_sample_hz 须为正整数
+  * simulation.max_duration_sec 须为正数
+  * simulation.headless/save_trace/save_events 须为布尔值
+  * 违规 ⇒ ScenarioCompileError，fail-fast 不静默 clamp
+- [x] 全量回归：836 条测试全部通过（无回归）
 - [x] 代码提交并推送至 GitHub 远程 main
 
 ## 已完成 (Phase 4: 作战试验闭环与标准化)
