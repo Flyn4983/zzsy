@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0.0",
+  "_comment": "环境效应数据表（段一）：天气×昼夜 → 感知/通信/功耗/电池修正。GUI 可编辑，禁止代码写死。p_los 必须与 testbed/s1/scenario_adapter._WEATHER_TO_P_LOS 一致（tests 机检）。系数语义：乘法因子，1.0=无影响。",
+  "weather": {
+    "clear":      {"p_los": 1.0, "radar_quality": 1.00, "eo_ir_quality": 1.00, "comms_quality": 1.00, "power_draw_factor": 1.00, "wind_typical_mps": 2.0},
+    "overcast":   {"p_los": 0.9, "radar_quality": 1.00, "eo_ir_quality": 0.95, "comms_quality": 1.00, "power_draw_factor": 1.00, "wind_typical_mps": 4.0},
+    "light_rain": {"p_los": 0.7, "radar_quality": 0.95, "eo_ir_quality": 0.80, "comms_quality": 0.95, "power_draw_factor": 1.05, "wind_typical_mps": 6.0},
+    "heavy_rain": {"p_los": 0.4, "radar_quality": 0.85, "eo_ir_quality": 0.55, "comms_quality": 0.85, "power_draw_factor": 1.15, "wind_typical_mps": 10.0},
+    "fog":        {"p_los": 0.2, "radar_quality": 0.90, "eo_ir_quality": 0.50, "comms_quality": 0.95, "power_draw_factor": 1.05, "wind_typical_mps": 3.0},
+    "snow":       {"p_los": 0.5, "radar_quality": 0.85, "eo_ir_quality": 0.60, "comms_quality": 0.90, "power_draw_factor": 1.10, "wind_typical_mps": 7.0},
+    "sandstorm":  {"p_los": 0.3, "radar_quality": 0.70, "eo_ir_quality": 0.40, "comms_quality": 0.75, "power_draw_factor": 1.20, "wind_typical_mps": 14.0}
+  },
+  "time_of_day": {
+    "dawn":      {"ambient_light": 0.25, "eo_ir_bonus": 0.6, "battery_capacity_factor": 0.97},
+    "morning":   {"ambient_light": 0.55, "eo_ir_bonus": 0.4, "battery_capacity_factor": 0.98},
+    "noon":      {"ambient_light": 1.00, "eo_ir_bonus": 0.2, "battery_capacity_factor": 0.95},
+    "afternoon": {"ambient_light": 0.70, "eo_ir_bonus": 0.3, "battery_capacity_factor": 0.96},
+    "dusk":      {"ambient_light": 0.30, "eo_ir_bonus": 0.6, "battery_capacity_factor": 0.98},
+    "night":     {"ambient_light": 0.05, "eo_ir_bonus": 0.9, "battery_capacity_factor": 0.93}
+  },
+  "sources": [
+    "p_los：与 s1 R-S1-06 天气映射同源",
+    "雷达穿雾/雨衰变、光电夜暗红外补光方向性：定性取自公开 EO/IR 与雷达气象衰减常识，数值待虚拟试验标定（Phase 5.4 回填）"
+  ]
+}

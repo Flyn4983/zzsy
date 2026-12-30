@@ -1,0 +1,418 @@
+{
+  "assets": {
+    "city_blocks": [
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "osm_denver_parsed_blocks",
+        "kind": "city_blocks",
+        "license": "ODbL 1.0 (c) OpenStreetMap contributors",
+        "meta": {
+          "buildings": 556,
+          "center_latlon": [
+            39.747822850000006,
+            -104.98856045
+          ],
+          "format": "parsed_metrics",
+          "roads": 1106
+        },
+        "path": "ArtSrc/osm/parsed.json",
+        "upgrade_notes": [
+          "待城市程序化生成器（UDS/PCG）读取 building rings 生成可毁建筑体"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "osm_denver_1200m",
+        "kind": "city_blocks",
+        "license": "ODbL 1.0 (c) OpenStreetMap contributors",
+        "meta": {
+          "buildings": 558,
+          "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.",
+          "elements": 2529,
+          "format": "overpass_raw",
+          "roads": 1971
+        },
+        "path": "ArtSrc/osm/denver_1200m.json",
+        "upgrade_notes": [
+          "原始 Overpass 抓取，待解析为 parsed_metrics 后供程序化生成器使用"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "osm_denver_800m",
+        "kind": "city_blocks",
+        "license": "ODbL 1.0 (c) OpenStreetMap contributors",
+        "meta": {
+          "buildings": 167,
+          "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.",
+          "elements": 976,
+          "format": "overpass_raw",
+          "roads": 809
+        },
+        "path": "ArtSrc/osm/denver_800m.json",
+        "upgrade_notes": [
+          "原始 Overpass 抓取，待解析为 parsed_metrics 后供程序化生成器使用"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "osm_denver_downtown",
+        "kind": "city_blocks",
+        "license": "ODbL 1.0 (c) OpenStreetMap contributors",
+        "meta": {
+          "buildings": 52,
+          "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.",
+          "elements": 227,
+          "format": "overpass_raw",
+          "roads": 175
+        },
+        "path": "ArtSrc/osm/denver_downtown.json",
+        "upgrade_notes": [
+          "原始 Overpass 抓取，待解析为 parsed_metrics 后供程序化生成器使用"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "osm_denver_rel",
+        "kind": "city_blocks",
+        "license": "ODbL 1.0 (c) OpenStreetMap contributors",
+        "meta": {
+          "buildings": 0,
+          "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.",
+          "elements": 3,
+          "format": "overpass_raw",
+          "roads": 0
+        },
+        "path": "ArtSrc/osm/denver_rel.json",
+        "upgrade_notes": [
+          "原始 Overpass 抓取，待解析为 parsed_metrics 后供程序化生成器使用"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "osm_denver_rel_1200m",
+        "kind": "city_blocks",
+        "license": "ODbL 1.0 (c) OpenStreetMap contributors",
+        "meta": {
+          "buildings": 0,
+          "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.",
+          "elements": 5,
+          "format": "overpass_raw",
+          "roads": 0
+        },
+        "path": "ArtSrc/osm/denver_rel_1200m.json",
+        "upgrade_notes": [
+          "原始 Overpass 抓取，待解析为 parsed_metrics 后供程序化生成器使用"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "osm_osm_beijing_wangfujing",
+        "kind": "city_blocks",
+        "license": "ODbL 1.0 (c) OpenStreetMap contributors",
+        "meta": {
+          "buildings": 163,
+          "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL.",
+          "elements": 163,
+          "format": "overpass_raw",
+          "roads": 0
+        },
+        "path": "ArtSrc/geo/osm_beijing_wangfujing.json",
+        "upgrade_notes": [
+          "原始 Overpass 抓取，待解析为 parsed_metrics 后供程序化生成器使用"
+        ]
+      }
+    ],
+    "sky_hdri": [
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "hdri_kloofendal_43d_clear_puresky_1k",
+        "kind": "sky_hdri",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "format": "exr",
+          "resolution_hint": "1k"
+        },
+        "path": "ArtSrc/vendor/env/kloofendal_43d_clear_puresky_1k.exr",
+        "upgrade_notes": [
+          "当前仅晴天 1K HDRI：昼夜/天气变体（黄昏/夜/雾/雨）缺失，待补 PolyHaven 夜间与阴天 HDRI 或程序天空替换"
+        ]
+      }
+    ],
+    "terrain_biome": [
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "biome_dirt",
+        "kind": "terrain_biome",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "texture_maps": [
+            "AO",
+            "Color",
+            "NormalGL",
+            "Roughness"
+          ]
+        },
+        "path": "ArtSrc/vendor/terrain_biomes/dirt",
+        "upgrade_notes": [
+          "PBR 贴图组待接入 UE Landscape 材质层（按 biome 混合权重）"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "biome_forest",
+        "kind": "terrain_biome",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "texture_maps": [
+            "AO",
+            "Color",
+            "NormalGL",
+            "Roughness"
+          ]
+        },
+        "path": "ArtSrc/vendor/terrain_biomes/forest",
+        "upgrade_notes": [
+          "PBR 贴图组待接入 UE Landscape 材质层（按 biome 混合权重）"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "biome_grass",
+        "kind": "terrain_biome",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "texture_maps": [
+            "AO",
+            "Color",
+            "NormalGL",
+            "Roughness"
+          ]
+        },
+        "path": "ArtSrc/vendor/terrain_biomes/grass",
+        "upgrade_notes": [
+          "PBR 贴图组待接入 UE Landscape 材质层（按 biome 混合权重）"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "biome_gravel",
+        "kind": "terrain_biome",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "texture_maps": [
+            "AO",
+            "Color",
+            "NormalGL",
+            "Roughness"
+          ]
+        },
+        "path": "ArtSrc/vendor/terrain_biomes/gravel",
+        "upgrade_notes": [
+          "PBR 贴图组待接入 UE Landscape 材质层（按 biome 混合权重）"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "biome_mud",
+        "kind": "terrain_biome",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "texture_maps": [
+            "AO",
+            "Color",
+            "NormalGL",
+            "Roughness"
+          ]
+        },
+        "path": "ArtSrc/vendor/terrain_biomes/mud",
+        "upgrade_notes": [
+          "PBR 贴图组待接入 UE Landscape 材质层（按 biome 混合权重）"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "biome_rock",
+        "kind": "terrain_biome",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "texture_maps": [
+            "AO",
+            "Color",
+            "NormalGL",
+            "Roughness"
+          ]
+        },
+        "path": "ArtSrc/vendor/terrain_biomes/rock",
+        "upgrade_notes": [
+          "PBR 贴图组待接入 UE Landscape 材质层（按 biome 混合权重）"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "biome_sand",
+        "kind": "terrain_biome",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "texture_maps": [
+            "AO",
+            "Color",
+            "NormalGL",
+            "Roughness"
+          ]
+        },
+        "path": "ArtSrc/vendor/terrain_biomes/sand",
+        "upgrade_notes": [
+          "PBR 贴图组待接入 UE Landscape 材质层（按 biome 混合权重）"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "biome_snow",
+        "kind": "terrain_biome",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "texture_maps": [
+            "Color",
+            "NormalGL",
+            "Roughness"
+          ]
+        },
+        "path": "ArtSrc/vendor/terrain_biomes/snow",
+        "upgrade_notes": [
+          "PBR 贴图组待接入 UE Landscape 材质层（按 biome 混合权重）"
+        ]
+      }
+    ],
+    "terrain_dem": [
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "real_alps",
+        "kind": "terrain_dem",
+        "license": "USGS 3DEP/SRTM (public domain) via Mapzen Terrarium/Tilezen",
+        "meta": {
+          "grid": [
+            512,
+            512
+          ],
+          "size_m": [
+            27197.77207096477,
+            27197.77207096477
+          ],
+          "terrain_type": "mountain",
+          "ue_heightmap": "ArtSrc/geo/real_alps_hm.png",
+          "z_max_m": 4520.6484375,
+          "z_min_m": 292.60546875
+        },
+        "path": "ArtSrc/geo/real_alps.npz",
+        "upgrade_notes": [
+          "待 UE Landscape 导入（ue_heightmap 或 npz 直读插件），完成前场景地形为程序占位"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "real_denver_city",
+        "kind": "terrain_dem",
+        "license": "USGS 3DEP/SRTM (public domain) via Mapzen Terrarium/Tilezen",
+        "meta": {
+          "friction_mu": 0.8,
+          "grid": [
+            512,
+            512
+          ],
+          "res_tier": 1,
+          "size_m": [
+            7523.393866334122,
+            7523.393866334122
+          ],
+          "terrain_type": "city",
+          "ue_heightmap": null,
+          "z_max_m": 1722.54296875,
+          "z_min_m": 1566.94140625
+        },
+        "path": "ArtSrc/geo/real_denver_city.npz",
+        "upgrade_notes": [
+          "待 UE Landscape 导入（ue_heightmap 或 npz 直读插件），完成前场景地形为程序占位",
+          "缺 UE 可直接导入的 16bit PNG 高度图：tools 导出 {id}_hm.png"
+        ]
+      }
+    ]
+  },
+  "counts": {
+    "city_blocks": 7,
+    "sky_hdri": 1,
+    "terrain_biome": 8,
+    "terrain_dem": 2,
+    "terrain_vocab": 5
+  },
+  "maturity_legend": {
+    "generated_placeholder": "自有程序生成占位模型：几何为简化体，已绑骨骼可分体动画；待补全：用同骨骼真实模型替换 asset_path（接口已预留）",
+    "manual_configured": "人工精配资产：部件树/自由度/毁伤参数均已人工核定",
+    "vendor_real_model": "第三方真实模型（许可见 license 字段）：几何写实；待补全：分体拆解为部件+损伤树（当前为单一 MainBody）"
+  },
+  "schema_version": "1.0.0",
+  "terrain_coverage": {
+    "city": {
+      "block_assets": [
+        "osm_denver_parsed_blocks",
+        "osm_denver_1200m",
+        "osm_denver_800m",
+        "osm_denver_downtown",
+        "osm_denver_rel",
+        "osm_denver_rel_1200m",
+        "osm_osm_beijing_wangfujing"
+      ],
+      "dem_assets": [
+        "real_denver_city"
+      ],
+      "gaps": [],
+      "upgrade_notes": []
+    },
+    "desert": {
+      "block_assets": [],
+      "dem_assets": [],
+      "gaps": [
+        "no_local_asset"
+      ],
+      "upgrade_notes": [
+        "缺沙漠 DEM：网络恢复后用 tools/ingest_real_geo.py 抓取真实沙漠地区 DEM（SRTM/3DEP）",
+        "过渡方案：real_denver_city/real_alps 重着色替换，资产必须标 generated_placeholder"
+      ]
+    },
+    "island": {
+      "block_assets": [],
+      "dem_assets": [],
+      "gaps": [
+        "no_local_asset"
+      ],
+      "upgrade_notes": [
+        "缺海岛 DEM+岸线：需带水深 coastal DEM（如 GEBCO/SRTM+OSM waterways），网络恢复后抓取",
+        "过渡方案：real_alps 裁取海岸坡度段 + 程序水面，标 generated_placeholder"
+      ]
+    },
+    "mountain": {
+      "block_assets": [],
+      "dem_assets": [
+        "real_alps"
+      ],
+      "gaps": [],
+      "upgrade_notes": []
+    },
+    "urban": {
+      "block_assets": [
+        "osm_denver_parsed_blocks",
+        "osm_denver_1200m",
+        "osm_denver_800m",
+        "osm_denver_downtown",
+        "osm_denver_rel",
+        "osm_denver_rel_1200m",
+        "osm_osm_beijing_wangfujing"
+      ],
+      "dem_assets": [
+        "real_denver_city"
+      ],
+      "gaps": [],
+      "upgrade_notes": []
+    }
+  }
+}
