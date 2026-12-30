@@ -40,19 +40,19 @@ void UFpvSopEngine::Tick(float DeltaTime)
 	{
 		if (UObject* Obj = Pair.Value.Get())
 		{
-			if (IFpvPlatform* Platform = Cast<IFpvPlatform>(Obj))
+			if (Cast<IFpvPlatform>(Obj))
 			{
-				AdvancePlatformSop(Platform, DeltaTime);
+				AdvancePlatformSop(TScriptInterface<IFpvPlatform>(Obj), DeltaTime);
 			}
 		}
 	}
 }
 
-void UFpvSopEngine::RegisterPlatform(IFpvPlatform* Platform)
+void UFpvSopEngine::RegisterPlatform(TScriptInterface<IFpvPlatform> Platform)
 {
 	if (!Platform) return;
 	const FString PlatformId = Platform->GetPlatformId();
-	PlatformPtrs.Add(PlatformId, Cast<UObject>(Platform));
+	PlatformPtrs.Add(PlatformId, Platform.GetObject());
 	if (!SopContexts.Contains(PlatformId))
 	{
 		SopContexts.Add(PlatformId, FPlatformSopContext());
@@ -64,7 +64,7 @@ void UFpvSopEngine::RegisterPlatform(IFpvPlatform* Platform)
 	}
 }
 
-void UFpvSopEngine::UnregisterPlatform(IFpvPlatform* Platform)
+void UFpvSopEngine::UnregisterPlatform(TScriptInterface<IFpvPlatform> Platform)
 {
 	if (!Platform) return;
 	const FString PlatformId = Platform->GetPlatformId();
@@ -72,7 +72,7 @@ void UFpvSopEngine::UnregisterPlatform(IFpvPlatform* Platform)
 	SopContexts.Remove(PlatformId);
 }
 
-void UFpvSopEngine::LoadSopTemplate(IFpvPlatform* Platform, const FSopTemplate& Template)
+void UFpvSopEngine::LoadSopTemplate(TScriptInterface<IFpvPlatform> Platform, const FSopTemplate& Template)
 {
 	if (!Platform) return;
 	const FString PlatformId = Platform->GetPlatformId();
@@ -89,11 +89,11 @@ void UFpvSopEngine::LoadSopTemplate(IFpvPlatform* Platform, const FSopTemplate& 
 
 	if (bRecordingEnabled)
 	{
-		RecordStepChange(Platform, ESopStep::None, ESopStep::PreCheck, TEXT("SopTemplateLoaded"));
+		RecordStepChange(Platform.GetInterface(), ESopStep::None, ESopStep::PreCheck, TEXT("SopTemplateLoaded"));
 	}
 }
 
-void UFpvSopEngine::AdvancePlatformSop(IFpvPlatform* Platform, float DeltaTime)
+void UFpvSopEngine::AdvancePlatformSop(TScriptInterface<IFpvPlatform> Platform, float DeltaTime)
 {
 	if (!Platform) return;
 	const FString PlatformId = Platform->GetPlatformId();
@@ -109,7 +109,7 @@ void UFpvSopEngine::AdvancePlatformSop(IFpvPlatform* Platform, float DeltaTime)
 		Ctx.bSopFinished = true;
 		if (bRecordingEnabled)
 		{
-			RecordStepChange(Platform, Ctx.CurrentStep, ESopStep::None, TEXT("PlatformReportedFinished"));
+			RecordStepChange(Platform.GetInterface(), Ctx.CurrentStep, ESopStep::None, TEXT("PlatformReportedFinished"));
 		}
 		OnSopFinished.Broadcast(Platform, true);
 		return;
@@ -150,7 +150,7 @@ void UFpvSopEngine::AdvancePlatformSop(IFpvPlatform* Platform, float DeltaTime)
 
 		if (bRecordingEnabled)
 		{
-			RecordStepChange(Platform, Ctx.CurrentStep, NextStep, TEXT("StepCompleted"));
+			RecordStepChange(Platform.GetInterface(), Ctx.CurrentStep, NextStep, TEXT("StepCompleted"));
 		}
 
 		Ctx.CurrentStep = NextStep;
@@ -167,7 +167,7 @@ void UFpvSopEngine::AdvancePlatformSop(IFpvPlatform* Platform, float DeltaTime)
 	}
 }
 
-void UFpvSopEngine::ResetPlatformSop(IFpvPlatform* Platform)
+void UFpvSopEngine::ResetPlatformSop(TScriptInterface<IFpvPlatform> Platform)
 {
 	if (!Platform) return;
 	const FString PlatformId = Platform->GetPlatformId();
@@ -183,7 +183,7 @@ void UFpvSopEngine::ResetPlatformSop(IFpvPlatform* Platform)
 
 	if (bRecordingEnabled)
 	{
-		RecordStepChange(Platform, Prev, ESopStep::PreCheck, TEXT("SopReset"));
+		RecordStepChange(Platform.GetInterface(), Prev, ESopStep::PreCheck, TEXT("SopReset"));
 	}
 }
 

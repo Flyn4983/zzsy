@@ -1,6 +1,6 @@
 // FPV War — 段三可视化：摄像头管理器实现
 #include "FpvCameraManager.h"
-#include "IFpvPlatform.h"
+#include "Platform/IFpvPlatform.h"
 #include "Engine/World.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/Engine.h"
@@ -51,7 +51,7 @@ void UFpvCameraManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void UFpvCameraManager::RegisterCameraFeed(IFpvPlatform* Platform, const FString& CameraId, const FString& Mount,
+void UFpvCameraManager::RegisterCameraFeed(TScriptInterface<IFpvPlatform> Platform, const FString& CameraId, const FString& Mount,
                                           float FovDeg, int32 Width, int32 Height, float Fps)
 {
 	if (!Platform || CameraId.IsEmpty()) return;
@@ -92,7 +92,7 @@ void UFpvCameraManager::RegisterCameraFeed(IFpvPlatform* Platform, const FString
 	OnCameraFeedAdded.Broadcast(Platform, Feed);
 }
 
-void UFpvCameraManager::UnregisterCameraFeed(IFpvPlatform* Platform, const FString& CameraId)
+void UFpvCameraManager::UnregisterCameraFeed(TScriptInterface<IFpvPlatform> Platform, const FString& CameraId)
 {
 	if (!Platform || CameraId.IsEmpty()) return;
 
@@ -111,7 +111,7 @@ void UFpvCameraManager::UnregisterCameraFeed(IFpvPlatform* Platform, const FStri
 	}
 }
 
-TArray<FCameraFeedInfo> UFpvCameraManager::GetCameraFeeds(IFpvPlatform* Platform) const
+TArray<FCameraFeedInfo> UFpvCameraManager::GetCameraFeeds(TScriptInterface<IFpvPlatform> Platform) const
 {
 	TArray<FCameraFeedInfo> Result;
 	if (!Platform) return Result;
@@ -127,7 +127,7 @@ TArray<FCameraFeedInfo> UFpvCameraManager::GetCameraFeeds(IFpvPlatform* Platform
 	return Result;
 }
 
-UTextureRenderTarget2D* UFpvCameraManager::GetRenderTarget(IFpvPlatform* Platform, const FString& CameraId) const
+UTextureRenderTarget2D* UFpvCameraManager::GetRenderTarget(TScriptInterface<IFpvPlatform> Platform, const FString& CameraId) const
 {
 	if (!Platform || CameraId.IsEmpty()) return nullptr;
 
@@ -142,7 +142,7 @@ UTextureRenderTarget2D* UFpvCameraManager::GetRenderTarget(IFpvPlatform* Platfor
 	return nullptr;
 }
 
-void UFpvCameraManager::SetCameraFeedActive(IFpvPlatform* Platform, const FString& CameraId, bool bActive)
+void UFpvCameraManager::SetCameraFeedActive(TScriptInterface<IFpvPlatform> Platform, const FString& CameraId, bool bActive)
 {
 	if (!Platform || CameraId.IsEmpty()) return;
 
@@ -160,14 +160,14 @@ void UFpvCameraManager::SetCameraFeedActive(IFpvPlatform* Platform, const FStrin
 	}
 }
 
-void UFpvCameraManager::SetLinkQuality(IFpvPlatform* Platform, float Quality)
+void UFpvCameraManager::SetLinkQuality(TScriptInterface<IFpvPlatform> Platform, float Quality)
 {
 	if (!Platform) return;
 
 	const FString PlatformId = Platform->GetPlatformId();
 	PlatformLinkQuality.Add(PlatformId, FMath::Clamp(Quality, 0.f, 1.f));
 
-	ApplyLinkQualityDecay(Platform, Quality);
+	ApplyLinkQualityDecay(Platform.GetInterface(), Quality);
 }
 
 UTextureRenderTarget2D* UFpvCameraManager::CreateRenderTarget(int32 Width, int32 Height)
@@ -176,8 +176,8 @@ UTextureRenderTarget2D* UFpvCameraManager::CreateRenderTarget(int32 Width, int32
 	if (RT)
 	{
 		RT->InitCustomFormat(Width, Height, PF_B8G8R8A8, false);
-		RT->bAutoGenerateMipMaps = false;
-		RT->CompressionSettings = TextureCompressionSettings::TC_DEFAULT;
+		RT->bAutoGenerateMips = false;
+		RT->CompressionSettings = TextureCompressionSettings::TC_Default;
 		RT->AddressX = TextureAddress::TA_Clamp;
 		RT->AddressY = TextureAddress::TA_Clamp;
 		RT->UpdateResource();

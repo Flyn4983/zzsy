@@ -67,9 +67,9 @@ void UFpvCommsLink::Tick(float DeltaTime)
 							const FString Key = MakeCacheKey(Ids[i], Ids[j]);
 							LinkCache.Add(Key, Link);
 
-							// 双向广播
-							OnLinkQualityChanged.Broadcast(PlatA, PlatB);
-							OnLinkQualityChanged.Broadcast(PlatB, PlatA);
+							// 双向广播(裸接口指针显式包装为 TScriptInterface 供蓝图侧使用)
+							OnLinkQualityChanged.Broadcast(TScriptInterface<IFpvPlatform>(ObjA), TScriptInterface<IFpvPlatform>(ObjB));
+							OnLinkQualityChanged.Broadcast(TScriptInterface<IFpvPlatform>(ObjB), TScriptInterface<IFpvPlatform>(ObjA));
 						}
 					}
 				}
@@ -90,7 +90,7 @@ void UFpvCommsLink::UnregisterPlatform(IFpvPlatform* Platform)
 	PlatformPtrs.Remove(Platform->GetPlatformId());
 }
 
-FCommsLinkQuality UFpvCommsLink::GetLinkQuality(IFpvPlatform* From, IFpvPlatform* To) const
+FCommsLinkQuality UFpvCommsLink::GetLinkQuality(TScriptInterface<IFpvPlatform> From, TScriptInterface<IFpvPlatform> To) const
 {
 	if (!From || !To) return FCommsLinkQuality();
 	const FString Key = MakeCacheKey(From->GetPlatformId(), To->GetPlatformId());
@@ -101,7 +101,7 @@ FCommsLinkQuality UFpvCommsLink::GetLinkQuality(IFpvPlatform* From, IFpvPlatform
 	return FCommsLinkQuality(); // 默认完美链路(未计算时)
 }
 
-TArray<FCommsLinkQuality> UFpvCommsLink::GetAllLinkQualities(IFpvPlatform* Platform) const
+TArray<FCommsLinkQuality> UFpvCommsLink::GetAllLinkQualities(TScriptInterface<IFpvPlatform> Platform) const
 {
 	TArray<FCommsLinkQuality> Result;
 	if (!Platform) return Result;
@@ -122,11 +122,11 @@ TArray<FCommsLinkQuality> UFpvCommsLink::GetAllLinkQualities(IFpvPlatform* Platf
 	return Result;
 }
 
-void UFpvCommsLink::SetCommsParams(float MaxRangeM, float BaseLatencyMs, float PathLossExponent)
+void UFpvCommsLink::SetCommsParams(float InMaxRangeM, float InBaseLatencyMs, float InPathLossExponent)
 {
-	this->MaxRangeM = MaxRangeM;
-	this->BaseLatencyMs = BaseLatencyMs;
-	this->PathLossExponent = PathLossExponent;
+	MaxRangeM = InMaxRangeM;
+	BaseLatencyMs = InBaseLatencyMs;
+	PathLossExponent = InPathLossExponent;
 }
 
 FString UFpvCommsLink::MakeCacheKey(const FString& A, const FString& B) const
@@ -149,7 +149,7 @@ FCommsLinkQuality UFpvCommsLink::CalculateLinkQuality(IFpvPlatform* From, IFpvPl
 	float PathLossDb = 0.f;
 	if (DistanceM > 0.f)
 	{
-		PathLossDb = 20.f * FMath::Log10(DistanceM) + 20.f * FMath::Log10(2.4f * 1e9f / 3e8f) + 32.44f; // 简化
+		PathLossDb = 20.f * FPlatformMath::LogX(10.f, DistanceM) + 20.f * FPlatformMath::LogX(10.f, 2.4f * 1e9f / 3e8f) + 32.44f; // 简化
 	}
 
 	// 距离衰减系数 0..1

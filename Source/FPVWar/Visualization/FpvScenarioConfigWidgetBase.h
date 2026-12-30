@@ -7,7 +7,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
-#include "FpvPlatformTypes.h"
+#include "Platform/FpvPlatformTypes.h"
 #include "FpvScenarioConfigWidgetBase.generated.h"
 
 USTRUCT(BlueprintType)
@@ -39,7 +39,7 @@ struct FPVWAR_API FConfigParameter
 	FConfigParameter() = default;
 };
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnParamChanged, FString, ParamId, FString, NewValue);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnParamChanged, FString, ParamId, FString, NewValue);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnConfigSaved);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnConfigLoaded, FString, ConfigPath);
 

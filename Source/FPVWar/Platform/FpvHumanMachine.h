@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "UObject/ScriptInterface.h"
 #include "FpvPlatformTypes.h"
 #include "IFpvPlatform.h"
 #include "FpvEnvironment.h"
@@ -56,9 +57,13 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual bool IsTickable() const override;
 
+	// 注册/注销平台(C++ 内部接口，由平台 BeginPlay/EndPlay 调用，不经蓝图)
+	void RegisterPlatform(IFpvPlatform* Platform);
+	void UnregisterPlatform(IFpvPlatform* Platform);
+
 	// 获取指定平台的人机保真指标
 	UFUNCTION(BlueprintCallable, Category = "HMI|Metrics")
-	FHumanMachineMetrics GetMetrics(IFpvPlatform* Platform) const;
+	FHumanMachineMetrics GetMetrics(TScriptInterface<IFpvPlatform> Platform) const;
 
 	// 设置 HUD 信息等级(影响信息完整性)
 	UFUNCTION(BlueprintCallable, Category = "HMI|Metrics")

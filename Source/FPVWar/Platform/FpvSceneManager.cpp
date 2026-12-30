@@ -70,15 +70,15 @@ void UFpvSceneManager::Tick(float DeltaTime)
 	}
 }
 
-void UFpvSceneManager::RegisterPlatform(IFpvPlatform* Platform)
+void UFpvSceneManager::RegisterPlatform(TScriptInterface<IFpvPlatform> Platform)
 {
 	if (!Platform) return;
 	const FString PlatformId = Platform->GetPlatformId();
-	PlatformPtrs.Add(PlatformId, Cast<UObject>(Platform));
+	PlatformPtrs.Add(PlatformId, Platform.GetObject());
 	PlatformMotionStates.Add(PlatformId, Platform->GetMotionState());
 }
 
-void UFpvSceneManager::UnregisterPlatform(IFpvPlatform* Platform)
+void UFpvSceneManager::UnregisterPlatform(TScriptInterface<IFpvPlatform> Platform)
 {
 	if (!Platform) return;
 	const FString PlatformId = Platform->GetPlatformId();
@@ -86,7 +86,7 @@ void UFpvSceneManager::UnregisterPlatform(IFpvPlatform* Platform)
 	PlatformMotionStates.Remove(PlatformId);
 }
 
-TArray<FPlatformRelativeInfo> UFpvSceneManager::GetRelativeInfos(IFpvPlatform* Platform) const
+TArray<FPlatformRelativeInfo> UFpvSceneManager::GetRelativeInfos(TScriptInterface<IFpvPlatform> Platform) const
 {
 	TArray<FPlatformRelativeInfo> Result;
 	if (!Platform) return Result;
@@ -112,7 +112,7 @@ TArray<FPlatformRelativeInfo> UFpvSceneManager::GetRelativeInfos(IFpvPlatform* P
 	return Result;
 }
 
-float UFpvSceneManager::GetDistanceBetween(IFpvPlatform* PlatformA, IFpvPlatform* PlatformB) const
+float UFpvSceneManager::GetDistanceBetween(TScriptInterface<IFpvPlatform> PlatformA, TScriptInterface<IFpvPlatform> PlatformB) const
 {
 	if (!PlatformA || !PlatformB) return -1.f;
 

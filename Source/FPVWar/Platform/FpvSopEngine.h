@@ -6,10 +6,10 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "UObject/ScriptInterface.h"
 #include "FpvPlatformTypes.h"
+#include "IFpvPlatform.h"
 #include "FpvSopEngine.generated.h"
-
-class IFpvPlatform;
 
 // 单条 SOP 步骤定义(来自模板)
 USTRUCT(BlueprintType)
@@ -77,8 +77,8 @@ struct FSopEventRecord
 	FSopEventRecord() = default;
 };
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnSopStepChanged, class IFpvPlatform*, Platform, ESopStep, NewStep);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnSopFinished, class IFpvPlatform*, Platform, bool, bSuccess);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnSopStepChanged, TScriptInterface<IFpvPlatform>, Platform, ESopStep, NewStep);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnSopFinished, TScriptInterface<IFpvPlatform>, Platform, bool, bSuccess);
 
 UCLASS()
 class FPVWAR_API UFpvSopEngine : public UTickableWorldSubsystem
@@ -94,23 +94,23 @@ public:
 
 	// 注册平台到 SOP 引擎(由平台 BeginPlay 时调用)
 	UFUNCTION(BlueprintCallable, Category = "SOP")
-	void RegisterPlatform(IFpvPlatform* Platform);
+	void RegisterPlatform(TScriptInterface<IFpvPlatform> Platform);
 
 	// 注销平台
 	UFUNCTION(BlueprintCallable, Category = "SOP")
-	void UnregisterPlatform(IFpvPlatform* Platform);
+	void UnregisterPlatform(TScriptInterface<IFpvPlatform> Platform);
 
 	// 为平台加载 SOP 模板(由平台类型决定)
 	UFUNCTION(BlueprintCallable, Category = "SOP")
-	void LoadSopTemplate(IFpvPlatform* Platform, const FSopTemplate& Template);
+	void LoadSopTemplate(TScriptInterface<IFpvPlatform> Platform, const FSopTemplate& Template);
 
 	// 手动推进指定平台的 SOP(通常由 Tick 自动驱动，亦可外部触发)
 	UFUNCTION(BlueprintCallable, Category = "SOP")
-	void AdvancePlatformSop(IFpvPlatform* Platform, float DeltaTime);
+	void AdvancePlatformSop(TScriptInterface<IFpvPlatform> Platform, float DeltaTime);
 
 	// 重置指定平台 SOP 到预检
 	UFUNCTION(BlueprintCallable, Category = "SOP")
-	void ResetPlatformSop(IFpvPlatform* Platform);
+	void ResetPlatformSop(TScriptInterface<IFpvPlatform> Platform);
 
 	// 录制/回放开关(用于复刻真实操作过程)
 	UFUNCTION(BlueprintCallable, Category = "SOP|Record")

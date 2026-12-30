@@ -6,9 +6,11 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
-#include "Engine/SceneCaptureComponent2D.h"
+#include "Components/SceneCaptureComponent2D.h"
 #include "Engine/TextureRenderTarget2D.h"
-#include "FpvPlatformTypes.h"
+#include "UObject/ScriptInterface.h"
+#include "Platform/FpvPlatformTypes.h"
+#include "Platform/IFpvPlatform.h"
 #include "FpvCameraManager.generated.h"
 
 USTRUCT(BlueprintType)
@@ -49,8 +51,8 @@ struct FPVWAR_API FCameraFeedInfo
 	FCameraFeedInfo() = default;
 };
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnCameraFeedAdded, class IFpvPlatform*, Platform, const FCameraFeedInfo&, FeedInfo);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnCameraFeedRemoved, class IFpvPlatform*, Platform, FString, CameraId);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCameraFeedAdded, TScriptInterface<IFpvPlatform>, Platform, const FCameraFeedInfo&, FeedInfo);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCameraFeedRemoved, TScriptInterface<IFpvPlatform>, Platform, FString, CameraId);
 
 UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
 class FPVWAR_API UFpvCameraManager : public UActorComponent
@@ -68,28 +70,28 @@ public:
 	// ---------- 摄像头注册（由段三界面或平台 BeginPlay 调用） ----------
 	/** 为平台注册一个摄像头喂流 */
 	UFUNCTION(BlueprintCallable, Category = "Camera|Manager")
-	void RegisterCameraFeed(IFpvPlatform* Platform, const FString& CameraId, const FString& Mount,
+	void RegisterCameraFeed(TScriptInterface<IFpvPlatform> Platform, const FString& CameraId, const FString& Mount,
 	                        float FovDeg, int32 Width, int32 Height, float Fps);
 
 	/** 注销摄像头喂流 */
 	UFUNCTION(BlueprintCallable, Category = "Camera|Manager")
-	void UnregisterCameraFeed(IFpvPlatform* Platform, const FString& CameraId);
+	void UnregisterCameraFeed(TScriptInterface<IFpvPlatform> Platform, const FString& CameraId);
 
 	/** 获取平台的所有摄像头喂流 */
 	UFUNCTION(BlueprintCallable, Category = "Camera|Manager")
-	TArray<FCameraFeedInfo> GetCameraFeeds(IFpvPlatform* Platform) const;
+	TArray<FCameraFeedInfo> GetCameraFeeds(TScriptInterface<IFpvPlatform> Platform) const;
 
 	/** 获取指定摄像头的 RenderTarget（供 UMG 分屏 Widget 绑定） */
 	UFUNCTION(BlueprintCallable, Category = "Camera|Manager")
-	UTextureRenderTarget2D* GetRenderTarget(IFpvPlatform* Platform, const FString& CameraId) const;
+	UTextureRenderTarget2D* GetRenderTarget(TScriptInterface<IFpvPlatform> Platform, const FString& CameraId) const;
 
 	/** 设置摄像头激活状态（链路断开时设为 false） */
 	UFUNCTION(BlueprintCallable, Category = "Camera|Manager")
-	void SetCameraFeedActive(IFpvPlatform* Platform, const FString& CameraId, bool bActive);
+	void SetCameraFeedActive(TScriptInterface<IFpvPlatform> Platform, const FString& CameraId, bool bActive);
 
 	/** 设置链路质量（0..1），用于后处理材质衰减（由 FpvCommsLink 驱动） */
 	UFUNCTION(BlueprintCallable, Category = "Camera|Manager")
-	void SetLinkQuality(IFpvPlatform* Platform, float Quality);
+	void SetLinkQuality(TScriptInterface<IFpvPlatform> Platform, float Quality);
 
 	// ---------- 事件 ----------
 	UPROPERTY(BlueprintAssignable, Category = "Camera|Manager")

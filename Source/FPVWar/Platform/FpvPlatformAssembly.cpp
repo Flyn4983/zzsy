@@ -64,7 +64,7 @@ bool FPlatformAssembly::IsPlatformDestroyed() const
 	if (RootComponentId.IsEmpty()) return false;
 
 	const FPlatformComponent* RootComp = Components.Find(RootComponentId);
-	if (RootComp && RootComp->IsDestroyed())
+	if (RootComp && RootComp->IsFullyDestroyed())
 	{
 		return true;
 	}
@@ -73,7 +73,7 @@ bool FPlatformAssembly::IsPlatformDestroyed() const
 	for (const auto& Pair : Components)
 	{
 		const FPlatformComponent& Comp = Pair.Value;
-		if (Comp.bIsCritical && Comp.IsDestroyed())
+		if (Comp.bIsCritical && Comp.IsFullyDestroyed())
 		{
 			return true;
 		}
@@ -110,7 +110,7 @@ TArray<FString> FPlatformAssembly::GetDestroyedComponentIds() const
 	TArray<FString> Result;
 	for (const auto& Pair : Components)
 	{
-		if (Pair.Value.IsDestroyed())
+		if (Pair.Value.IsFullyDestroyed())
 		{
 			Result.Add(Pair.Key);
 		}

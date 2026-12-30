@@ -5,7 +5,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
-#include "FpvPlatformTypes.h"
+#include "Platform/FpvPlatformTypes.h"
 #include "FpvGodViewHUD.generated.h"
 
 USTRUCT(BlueprintType)
@@ -44,6 +44,10 @@ class FPVWAR_API AFpvGodViewHUD : public AHUD
 
 public:
 	AFpvGodViewHUD();
+
+	/** 是否显示调试叠加信息（判据/缺陷面板等） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "GodView")
+	bool bShowDebug = false;
 
 	// ---------- AHUD 接口 ----------
 	virtual void DrawHUD() override;

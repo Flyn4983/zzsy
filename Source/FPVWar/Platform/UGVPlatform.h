@@ -9,14 +9,7 @@
 #include "FpvPlatformTypes.h"
 #include "UGVPlatform.generated.h"
 
-/** 转向模式 */
-UENUM(BlueprintType)
-enum class ESteerMode : uint8
-{
-	Ackermann = 0 UMETA(DisplayName = "阿克曼转向"),
-	Differential = 1 UMETA(DisplayName = "差速转向"),
-	SkidSteer = 2 UMETA(DisplayName = "滑移转向(履带)")
-};
+// 注：ESteerMode 定义已下沉至 FpvPlatformTypes.h（FPlatformConfig 底盘参数引用，避免 UHT 循环依赖）
 
 /** 底盘运动状态 */
 USTRUCT(BlueprintType)

@@ -1,6 +1,6 @@
 // FPV War — 段三可视化：分屏 Widget 基类实现
 #include "FpvSplitScreenWidgetBase.h"
-#include "IFpvPlatform.h"
+#include "Platform/IFpvPlatform.h"
 
 int32 UFpvSplitScreenWidgetBase::GetSlotCountFromLayout(const FString& Layout) const
 {
@@ -12,7 +12,7 @@ int32 UFpvSplitScreenWidgetBase::GetSlotCountFromLayout(const FString& Layout) c
 	return 4; // 默认 2x2
 }
 
-void UFpvSplitScreenWidgetBase::BindSlot(int32 SlotIndex, IFpvPlatform* Platform, const FString& CameraId)
+void UFpvSplitScreenWidgetBase::BindSlot(int32 SlotIndex, TScriptInterface<IFpvPlatform> Platform, const FString& CameraId)
 {
 	if (!Platform || CameraId.IsEmpty()) return;
 

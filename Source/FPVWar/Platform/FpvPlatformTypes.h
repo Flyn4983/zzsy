@@ -30,6 +30,46 @@ enum class EPlatformFidelity : uint8
 	L3 = 3 UMETA(DisplayName = "L3-全保真+风干扰/全频段链路(主控平台)")
 };
 
+// 平台能力标志位，供仿真层判定是否启用某维度保真
+// (原定义于 IFpvPlatform.h，因 FPlatformConfig 引用本枚举、UHT 禁止类型层与接口层循环依赖而下沉至此)
+UENUM(BlueprintType)
+enum class EPlatformCapability : uint8
+{
+	None         = 0,
+	CanFly       = 1 << 0,
+	CanDrive     = 1 << 1,
+	CanWalk      = 1 << 2,
+	CanSwim      = 1 << 3,
+	HasWeapon    = 1 << 4,
+	HasSensor    = 1 << 5,
+	HasComms     = 1 << 6,
+	CanReturnHome= 1 << 7
+};
+
+ENUM_CLASS_FLAGS(EPlatformCapability);
+
+/** 转向模式 (原定义于 UGVPlatform.h，因 FPlatformConfig 底盘参数引用而下沉至此，避免 UHT 循环依赖) */
+UENUM(BlueprintType)
+enum class ESteerMode : uint8
+{
+	Ackermann = 0 UMETA(DisplayName = "阿克曼转向"),
+	Differential = 1 UMETA(DisplayName = "差速转向"),
+	SkidSteer = 2 UMETA(DisplayName = "滑移转向(履带)")
+};
+
+/** 四足步态模式 (原定义于 QuadrupedPlatform.h，因 FPlatformConfig 步态参数引用而下沉至此，避免 UHT 循环依赖) */
+UENUM(BlueprintType)
+enum class EGaitMode : uint8
+{
+	Stand = 0  UMETA(DisplayName = "站立/静止"),
+	Walk = 1   UMETA(DisplayName = "慢行"),
+	Trot = 2   UMETA(DisplayName = "对角步/小跑"),
+	Bound = 3  UMETA(DisplayName = "纵跳/奔跑"),
+	Crawl = 4  UMETA(DisplayName = "爬行/低姿态"),
+	LieDown = 5 UMETA(DisplayName = "趴下/休眠"),
+	Climb = 6  UMETA(DisplayName = "攀爬/越障")
+};
+
 UENUM(BlueprintType)
 enum class EPlatformState : uint8
 {

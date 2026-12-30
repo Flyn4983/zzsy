@@ -7,12 +7,6 @@ void IFpvPlatform::LoadFromConfig(const FPlatformConfig& Config)
 	// 此处不做任何操作，确保不重写该方法的平台类型不会编译错误。
 }
 
-void IFpvPlatform::LoadFromConfig(const FPlatformConfig& Config)
-{
-	// 默认实现为空，子类可重写以读取特定参数。
-	// 此处不做任何操作，确保不重写该方法的平台类型不会编译错误。
-}
-
 FPlatformAssembly IFpvPlatform::GetPlatformAssembly() const
 {
 	// 默认返回空装配体

@@ -9,18 +9,7 @@
 #include "FpvPlatformTypes.h"
 #include "QuadrupedPlatform.generated.h"
 
-/** 四足步态模式 */
-UENUM(BlueprintType)
-enum class EGaitMode : uint8
-{
-	Stand = 0  UMETA(DisplayName = "站立/静止"),
-	Walk = 1   UMETA(DisplayName = "慢行"),
-	Trot = 2   UMETA(DisplayName = "对角步/小跑"),
-	Bound = 3  UMETA(DisplayName = "纵跳/奔跑"),
-	Crawl = 4  UMETA(DisplayName = "爬行/低姿态"),
-	LieDown = 5 UMETA(DisplayName = "趴下/休眠"),
-	Climb = 6  UMETA(DisplayName = "攀爬/越障")
-};
+// 注：EGaitMode 定义已下沉至 FpvPlatformTypes.h（FPlatformConfig 步态参数引用，避免 UHT 循环依赖）
 
 /** 足端状态 */
 USTRUCT(BlueprintType)

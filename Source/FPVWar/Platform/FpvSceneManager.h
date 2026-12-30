@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "UObject/ScriptInterface.h"
 #include "FpvPlatformTypes.h"
 #include "IFpvPlatform.h"
 #include "FpvSceneManager.generated.h"
@@ -64,19 +65,19 @@ public:
 
 	// 注册平台到场景(由平台 BeginPlay 时调用)
 	UFUNCTION(BlueprintCallable, Category = "Scene")
-	void RegisterPlatform(IFpvPlatform* Platform);
+	void RegisterPlatform(TScriptInterface<IFpvPlatform> Platform);
 
 	// 注销平台
 	UFUNCTION(BlueprintCallable, Category = "Scene")
-	void UnregisterPlatform(IFpvPlatform* Platform);
+	void UnregisterPlatform(TScriptInterface<IFpvPlatform> Platform);
 
 	// 获取指定平台相对于其他所有平台的相对信息
 	UFUNCTION(BlueprintCallable, Category = "Scene")
-	TArray<FPlatformRelativeInfo> GetRelativeInfos(IFpvPlatform* Platform) const;
+	TArray<FPlatformRelativeInfo> GetRelativeInfos(TScriptInterface<IFpvPlatform> Platform) const;
 
 	// 获取两平台间距离(米)，找不到返回 -1
 	UFUNCTION(BlueprintCallable, Category = "Scene")
-	float GetDistanceBetween(IFpvPlatform* PlatformA, IFpvPlatform* PlatformB) const;
+	float GetDistanceBetween(TScriptInterface<IFpvPlatform> PlatformA, TScriptInterface<IFpvPlatform> PlatformB) const;
 
 	// 获取当前场景快照(供作战试验真值回溯)
 	UFUNCTION(BlueprintCallable, Category = "Scene")

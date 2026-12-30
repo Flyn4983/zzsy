@@ -1,7 +1,7 @@
 // FPV War — 平台资产元数据与注册表实现
 #include "FpvPlatformAsset.h"
 
-void UFPlatformAssetRegistry::RegisterPlatformConfig(const FPlatformAssetConfig& Config)
+void UPlatformAssetRegistry::RegisterPlatformConfig(const FPlatformAssetConfig& Config)
 {
 	if (Config.PlatformId.IsEmpty())
 	{
@@ -10,13 +10,18 @@ void UFPlatformAssetRegistry::RegisterPlatformConfig(const FPlatformAssetConfig&
 	PlatformConfigs.Add(Config.PlatformId, Config);
 }
 
-const FPlatformAssetConfig* UFPlatformAssetRegistry::GetPlatformConfig(const FString& PlatformId) const
+bool UPlatformAssetRegistry::GetPlatformConfig(const FString& PlatformId, FPlatformAssetConfig& OutConfig) const
 {
 	const FPlatformAssetConfig* Config = PlatformConfigs.Find(PlatformId);
-	return Config;
+	if (!Config)
+	{
+		return false;
+	}
+	OutConfig = *Config;
+	return true;
 }
 
-TArray<FString> UFPlatformAssetRegistry::GetAllPlatformIds() const
+TArray<FString> UPlatformAssetRegistry::GetAllPlatformIds() const
 {
 	TArray<FString> Result;
 	for (const auto& Pair : PlatformConfigs)
@@ -26,7 +31,7 @@ TArray<FString> UFPlatformAssetRegistry::GetAllPlatformIds() const
 	return Result;
 }
 
-bool UFPlatformAssetRegistry::HasPlatform(const FString& PlatformId) const
+bool UPlatformAssetRegistry::HasPlatform(const FString& PlatformId) const
 {
 	return PlatformConfigs.Contains(PlatformId);
 }

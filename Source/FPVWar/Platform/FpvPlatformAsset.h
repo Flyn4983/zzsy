@@ -45,7 +45,7 @@ struct FPVWAR_API FPlatformPartConfig
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Damage")
 	bool bIsCritical = false;
 
-	FPlatformComponent() = default;
+	FPlatformPartConfig() = default;
 };
 
 // 平台资产配置：描述一个完整平台的所有部件及其关系
@@ -67,7 +67,7 @@ struct FPVWAR_API FPlatformAssetConfig
 	FString RootPartId;               // 根部件ID
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Asset")
-	TArray<FPlatformComponent> Parts; // 所有部件配置
+	TArray<FPlatformPartConfig> Parts; // 所有部件配置
 
 	FPlatformAssetConfig() = default;
 };
@@ -83,9 +83,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Platform|Asset")
 	void RegisterPlatformConfig(const FPlatformAssetConfig& Config);
 
-	// 获取平台配置
+	// 获取平台配置（蓝图不支持返回结构体指针，采用 bool+出参形式）
 	UFUNCTION(BlueprintCallable, Category = "Platform|Asset")
-	const FPlatformAssetConfig* GetPlatformConfig(const FString& PlatformId) const;
+	bool GetPlatformConfig(const FString& PlatformId, FPlatformAssetConfig& OutConfig) const;
 
 	// 获取所有已注册平台ID
 	UFUNCTION(BlueprintCallable, Category = "Platform|Asset")

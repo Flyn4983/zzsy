@@ -422,6 +422,6 @@ void AQuadrupedPlatform::LoadFromConfig(const FPlatformConfig& Config)
 	// 电源参数（底层）
 	BatteryCapacityWh = Config.BatteryCapacityWh;
 	PowerDrawIdleWatts = Config.PowerDrawIdleWatts;
-	PowerDrawMoveWatts = Config.PowerDrawMoveWatts;
+	PowerDrawWalkWatts = Config.PowerDrawMoveWatts;
 	PowerDrawTrotWatts = Config.PowerDrawMoveWatts * 1.5f; // 四足小跑功耗约为移动功耗的 1.5 倍
 }

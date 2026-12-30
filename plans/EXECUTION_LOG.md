@@ -192,3 +192,21 @@
 ### 验证
 - 全量回归：`python3 -m pytest tests/` → **877 passed, 0 failed**（原 837 + 多平台 19 + CLI 13 + 成熟度机检 8）
 - CLI 终态 smoke：validate/run 三产物落盘，hash 与编译器直编一致
+
+### 4. UE C++ 命令行编译全绿（Source/FPVWar 29 文件）
+`Build.sh FPVWarEditor Linux Development` 从 BUILD_EXIT=6 → **0**：
+- `IFpvPlatform` 重写为 UE 标准三件套（`UINTERFACE UFpvPlatform` 元类 + 裸接口 `IFpvPlatform`），接口方法暂为原生虚函数（UHT 要求 UInterface 上 UFUNCTION 必须 BlueprintNativeEvent；待 UMG 落地按需升级）
+- 所有 BlueprintCallable/BlueprintAssignable 的 `IFpvPlatform*` 参数/返回值/动态委托 → `TScriptInterface<IFpvPlatform>`（27 处，零删宏）；内部裸接口调用统一 `.GetInterface()/.GetObject()`
+- `EPlatformCapability`/`ESteerMode`/`EGaitMode` 下沉至 `FpvPlatformTypes.h`（FPlatformConfig 引用导致 UHT 循环依赖；枚举值与 UMETA 不变，蓝图无感知）
+- 附带修复 ~20 处存量编译错（类名笔误、不存在的引擎 API、缺闭括号、GodViewHUD 未声明成员补 UPROPERTY、损伤可视化改动态材质实例写 DamageColor 等），均最小改动保语义
+- 复核：改动全部限于 Source/；枚举下沉等价性、损伤可视化改写逐项目检通过；独立重跑编译 BUILD_EXIT=0（fix_build_5 + build_verify 双证据）
+
+### 5. 想定包扩充 + Phase 5.3.3 场景数据化（Python 侧）
+- 新想定 3 份：沙漠风暴（sandstorm/dusk+双故障注入）、海岛夜雾（fog/night+空海协同）、山地暴雨（heavy_rain/dawn+四足 climb+L3/L2/L0 混合保真）；`tests/test_scenario_pack_coverage.py`（10 条：整包编译、逐份建 S1 内核步进、哈希互异、多样性下限守护）
+- **场景资产注册表**（`tools/build_scene_pack_registry.py` → `plans/scenarios/scene_pack_registry.json`）：2 真实 DEM（阿尔卑斯山地/丹佛城市，含 UE 16bit 高度图）+ 7 OSM 街区（丹佛 556 建筑、北京王府井 163 建筑）+ HDRI 天空 + 8 CC0 biome PBR；逐条许可/成熟度/升级说明；desert、island 无本地资产 → **显式缺口登记**（回补路径注明），`testbed/s0/scene_registry.py` 缺口无说明即拒载
+- **环境效应数据表**（`plans/scenarios/environment_effects.json` + `testbed/s0/env_effects.py`）：7 天气×6 昼夜 → p_los/雷达/光电/通信/功耗/电池因子，GUI 可编辑；机检词表与编译器严格一致、p_los 与 s1 同源、物理方向性约束
+- 测试：`tests/test_scene_pack_registry.py`（14 条，含注册表新鲜度）
+
+### 验证（本节）
+- UE：`Build.sh FPVWarEditor` BUILD_EXIT=0（两次独立）
+- Python：全量 `python3 -m pytest tests/` → **901 passed, 0 failed**（877 + 想定覆盖 10 + 场景注册表 14）

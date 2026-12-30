@@ -34,13 +34,14 @@ void UFpvPlatformManager::Tick(float DeltaTime)
 	UpdateFidelityScheduling(DeltaTime);
 
 	// 基于主控平台距离，动态调整非主控平台保真等级(计算量可控)
-	if (IFpvPlatform* Primary = GetPrimaryPlatform())
+	const TScriptInterface<IFpvPlatform> Primary = GetPrimaryPlatform();
+	if (Primary)
 	{
-		UpdateDistanceBasedFidelity(Primary);
+		UpdateDistanceBasedFidelity(Primary.GetInterface());
 	}
 }
 
-void UFpvPlatformManager::RegisterPlatform(IFpvPlatform* Platform, EUnmannedPlatformType Type, bool bPrimary)
+void UFpvPlatformManager::RegisterPlatform(TScriptInterface<IFpvPlatform> Platform, EUnmannedPlatformType Type, bool bPrimary)
 {
 	if (!Platform) return;
 
@@ -53,8 +54,8 @@ void UFpvPlatformManager::RegisterPlatform(IFpvPlatform* Platform, EUnmannedPlat
 		{
 			Entry.PlatformType = Type;
 			Entry.bIsPrimary = bPrimary;
-			Entry.PlatformObject = Cast<UObject>(Platform);
-			if (bPrimary) PrimaryPlatformObj = Cast<UObject>(Platform);
+			Entry.PlatformObject = Platform.GetObject();
+			if (bPrimary) PrimaryPlatformObj = Platform.GetObject();
 			OnPlatformRegistered.Broadcast(Platform);
 			return;
 		}
@@ -62,19 +63,19 @@ void UFpvPlatformManager::RegisterPlatform(IFpvPlatform* Platform, EUnmannedPlat
 
 	FRegisteredPlatform Entry;
 	Entry.PlatformId = PlatformId;
-	Entry.PlatformObject = Cast<UObject>(Platform);
+	Entry.PlatformObject = Platform.GetObject();
 	Entry.PlatformType = Type;
 	Entry.bIsPrimary = bPrimary;
 	// 主控平台默认 L3，其余 L2；背景装备可后续手动降至 L0-L1
 	Entry.Fidelity = bPrimary ? EPlatformFidelity::L3 : EPlatformFidelity::L2;
 
 	RegisteredPlatforms.Add(Entry);
-	if (bPrimary) PrimaryPlatformObj = Cast<UObject>(Platform);
+	if (bPrimary) PrimaryPlatformObj = Platform.GetObject();
 
 	// 自动应用已加载的平台配置参数（段一前处理器 → 段二求解器）
 	if (const FPlatformConfig* Config = PlatformConfigs.Find(PlatformId))
 	{
-		if (IFpvPlatform* PlatformInterface = Cast<IFpvPlatform>(Platform))
+		if (IFpvPlatform* PlatformInterface = Platform.GetInterface())
 		{
 			PlatformInterface->LoadFromConfig(*Config);
 		}
@@ -129,7 +130,7 @@ void UFpvPlatformManager::LoadPlatformConfigs(const TArray<FPlatformConfig>& Con
 	}
 }
 
-void UFpvPlatformManager::UnregisterPlatform(IFpvPlatform* Platform)
+void UFpvPlatformManager::UnregisterPlatform(TScriptInterface<IFpvPlatform> Platform)
 {
 	if (!Platform) return;
 	const FString PlatformId = Platform->GetPlatformId();
@@ -143,7 +144,7 @@ void UFpvPlatformManager::UnregisterPlatform(IFpvPlatform* Platform)
 		}
 	}
 
-	if (PrimaryPlatformObj.Get() == Cast<UObject>(Platform))
+	if (PrimaryPlatformObj.Get() == Platform.GetObject())
 	{
 		PrimaryPlatformObj.Reset();
 	}
@@ -151,7 +152,7 @@ void UFpvPlatformManager::UnregisterPlatform(IFpvPlatform* Platform)
 	OnPlatformUnregistered.Broadcast(Platform);
 }
 
-void UFpvPlatformManager::SetPlatformFidelity(IFpvPlatform* Platform, EPlatformFidelity NewFidelity)
+void UFpvPlatformManager::SetPlatformFidelity(TScriptInterface<IFpvPlatform> Platform, EPlatformFidelity NewFidelity)
 {
 	if (!Platform) return;
 	const FString PlatformId = Platform->GetPlatformId();
@@ -165,7 +166,7 @@ void UFpvPlatformManager::SetPlatformFidelity(IFpvPlatform* Platform, EPlatformF
 	}
 }
 
-void UFpvPlatformManager::SetPrimaryPlatform(IFpvPlatform* Platform)
+void UFpvPlatformManager::SetPrimaryPlatform(TScriptInterface<IFpvPlatform> Platform)
 {
 	// 先取消旧主控
 	if (PrimaryPlatformObj.IsValid())
@@ -183,7 +184,7 @@ void UFpvPlatformManager::SetPrimaryPlatform(IFpvPlatform* Platform)
 		}
 	}
 
-	PrimaryPlatformObj = Platform ? Cast<UObject>(Platform) : nullptr;
+	PrimaryPlatformObj = Platform ? Platform.GetObject() : nullptr;
 
 	// 设置新主控
 	if (Platform)
@@ -201,25 +202,27 @@ void UFpvPlatformManager::SetPrimaryPlatform(IFpvPlatform* Platform)
 	}
 }
 
-IFpvPlatform* UFpvPlatformManager::GetPrimaryPlatform() const
+TScriptInterface<IFpvPlatform> UFpvPlatformManager::GetPrimaryPlatform() const
 {
 	if (PrimaryPlatformObj.IsValid())
 	{
-		return Cast<IFpvPlatform>(PrimaryPlatformObj.Get());
+		// 从 UObject 包装：构造时自动校验类是否实现 IFpvPlatform
+		return TScriptInterface<IFpvPlatform>(PrimaryPlatformObj.Get());
 	}
 	return nullptr;
 }
 
-TArray<IFpvPlatform*> UFpvPlatformManager::FindPlatformsByType(EUnmannedPlatformType Type) const
+TArray<TScriptInterface<IFpvPlatform>> UFpvPlatformManager::FindPlatformsByType(EUnmannedPlatformType Type) const
 {
-	TArray<IFpvPlatform*> Result;
+	TArray<TScriptInterface<IFpvPlatform>> Result;
 	for (const auto& Entry : RegisteredPlatforms)
 	{
 		if (Entry.PlatformType == Type && Entry.PlatformObject.IsValid())
 		{
-			if (IFpvPlatform* Plat = Cast<IFpvPlatform>(Entry.PlatformObject.Get()))
+			UObject* Obj = Entry.PlatformObject.Get();
+			if (Cast<IFpvPlatform>(Obj))
 			{
-				Result.Add(Plat);
+				Result.Add(TScriptInterface<IFpvPlatform>(Obj));
 			}
 		}
 	}

@@ -26,7 +26,7 @@ struct FPVWAR_API FPlatformComponentInstance
 	FString ParentComponentId;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Component")
-	USCENECOMPONENT_CLASS SceneComponent; // UE 场景组件，用于变换和渲染
+	TObjectPtr<USceneComponent> SceneComponent = nullptr; // UE 场景组件，用于变换和渲染
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Damage")
 	float CurrentDamage = 0.f;

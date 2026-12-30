@@ -109,21 +109,21 @@ void UFpvScenarioConfigWidgetBase::LoadFromScenarioPackage(const FString& JsonPa
 	{
 		SetParameter(TEXT("simulation.tick_rate_hz"), TEXT("物理步长频率"), TEXT("int"),
 		             FString::Printf(TEXT("%d"), SimObj->GetIntegerField(TEXT("tick_rate_hz"))),
-		             {}, TEXT("Hz"), TEXT("(自)");
+		             TArray<FString>(), TEXT("Hz"), TEXT("(自)"));
 		SetParameter(TEXT("simulation.max_duration_sec"), TEXT("最大仿真时长"), TEXT("float"),
 		             FString::Printf(TEXT("%f"), SimObj->GetNumberField(TEXT("max_duration_sec"))),
-		             {}, TEXT("s"), TEXT("(自)");
+		             TArray<FString>(), TEXT("s"), TEXT("(自)"));
 	}
 
 	// gui
 	if (const TSharedPtr<FJsonObject> GuiObj = JsonObject->GetObjectField(TEXT("gui")))
 	{
 		SetParameter(TEXT("gui.theme"), TEXT("界面主题"), TEXT("enum"),
-		             SimObj.IsValid() ? GuiObj->GetStringField(TEXT("theme")) : TEXT("military"),
-		             {TEXT("military"), TEXT("dark"), TEXT("light")}, TEXT(""), TEXT("(自)");
+		             GuiObj->GetStringField(TEXT("theme")),
+		             {TEXT("military"), TEXT("dark"), TEXT("light")}, TEXT(""), TEXT("(自)"));
 		SetParameter(TEXT("gui.split_screen_layout"), TEXT("分屏布局"), TEXT("enum"),
 		             GuiObj->GetStringField(TEXT("split_screen_layout")),
-		             {TEXT("1x1"), TEXT("2x2"), TEXT("1x3"), TEXT("2x3"), TEXT("3x3")}, TEXT(""), TEXT("(自)");
+		             {TEXT("1x1"), TEXT("2x2"), TEXT("1x3"), TEXT("2x3"), TEXT("3x3")}, TEXT(""), TEXT("(自)"));
 	}
 
 	OnConfigLoaded.Broadcast(JsonPath);

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "UObject/ScriptInterface.h"
 #include "FpvPlatformTypes.h"
 #include "IFpvPlatform.h"
 #include "FpvEnvironment.h"
@@ -51,20 +52,24 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual bool IsTickable() const override;
 
+	// 注册/注销平台(C++ 内部接口，由平台 BeginPlay/EndPlay 调用，不经蓝图)
+	void RegisterPlatform(IFpvPlatform* Platform);
+	void UnregisterPlatform(IFpvPlatform* Platform);
+
 	// 获取两平台间链路质量
 	UFUNCTION(BlueprintCallable, Category = "Comms|Link")
-	FCommsLinkQuality GetLinkQuality(IFpvPlatform* From, IFpvPlatform* To) const;
+	FCommsLinkQuality GetLinkQuality(TScriptInterface<IFpvPlatform> From, TScriptInterface<IFpvPlatform> To) const;
 
 	// 获取指定平台与所有其他平台的链路质量
 	UFUNCTION(BlueprintCallable, Category = "Comms|Link")
-	TArray<FCommsLinkQuality> GetAllLinkQualities(IFpvPlatform* Platform) const;
+	TArray<FCommsLinkQuality> GetAllLinkQualities(TScriptInterface<IFpvPlatform> Platform) const;
 
 	// 设置基础通信参数
 	UFUNCTION(BlueprintCallable, Category = "Comms|Link")
-	void SetCommsParams(float MaxRangeM, float BaseLatencyMs, float PathLossExponent);
+	void SetCommsParams(float InMaxRangeM, float InBaseLatencyMs, float InPathLossExponent);
 
 	// 事件：链路质量变更(供 SOP 引擎/作战逻辑订阅)
-	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLinkQualityChanged, IFpvPlatform*, From, IFpvPlatform*, To);
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnLinkQualityChanged, TScriptInterface<IFpvPlatform>, From, TScriptInterface<IFpvPlatform>, To);
 	UPROPERTY(BlueprintAssignable, Category = "Comms|Link")
 	FOnLinkQualityChanged OnLinkQualityChanged;
 

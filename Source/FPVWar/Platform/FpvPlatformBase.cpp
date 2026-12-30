@@ -1,11 +1,12 @@
 // FPV War — 多平台无人装备基类实现
 // 所有平台（无人机/无人车/无人狗）均继承此类，
 // 实现分体式运动、损伤传递、SOP 状态机、保真度分级。
-#pragma once
 
 #include "FpvPlatformBase.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/MeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
 #include "Math/UnrealMathUtility.h"
@@ -57,7 +58,7 @@ AFpvPlatformBase::AFpvPlatformBase()
 	SopContext.bSopFinished = false;
 
 	// 装配体
-	PlatformAssembly.PlatformId = PlatformId;
+	PlatformAssembly.AssemblyId = PlatformId;
 }
 
 void AFpvPlatformBase::BeginPlay()
@@ -94,7 +95,7 @@ void AFpvPlatformBase::BeginPlay()
 	SopContext.bSopFinished = false;
 
 	// 初始化损伤装配体
-	PlatformAssembly.PlatformId = PlatformId;
+	PlatformAssembly.AssemblyId = PlatformId;
 	for (auto& Pair : ComponentInstances)
 	{
 		FPlatformComponent Comp;
@@ -111,7 +112,7 @@ void AFpvPlatformBase::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	PlatformTick(DeltaTime);
+	PlatformTick(DeltaSeconds);
 
 	// 同步运动状态到 Actor 变换
 	MotionState.Location = GetActorLocation();
@@ -301,7 +302,7 @@ void AFpvPlatformBase::BuildFromAssetConfig()
 	for (const auto& Part : PlatformAssetConfig.Parts)
 	{
 		// 在 UE 中创建场景组件
-		USceneComponent* SceneComp = NewObject<USceneComponent>(this, FName(*Part.ComponentId));
+		USceneComponent* SceneComp = NewObject<USceneComponent>(this, FName(*Part.PartId));
 		if (SceneComp)
 		{
 			SceneComp->SetRelativeLocation(Part.RelativeLocation);
@@ -309,19 +310,12 @@ void AFpvPlatformBase::BuildFromAssetConfig()
 			SceneComp->SetRelativeScale3D(Part.RelativeScale);
 			SceneComp->SetupAttachment(RootComponent);
 
-			FPlatformComponentInstance Inst;
-			Inst.ComponentId = Part.ComponentId;
-			Inst.ComponentType = Part.ComponentType;
-			Inst.ParentComponentId = Part.ParentPartId;
-			Inst.SceneComponent = SceneComp;
-			Inst.MaxDamage = Part.MaxDamage;
-			Inst.CurrentDamage = 0.f;
-
-			ComponentInstances.Add(Part.ComponentId, Inst);
+			// 登记组件实例(供损伤视觉更新遍历)
+			ComponentInstances.Add(Part.PartId, SceneComp);
 
 			// 添加到装配体
 			FPlatformComponent Comp;
-			Comp.ComponentId = Part.ComponentId;
+			Comp.ComponentId = Part.PartId;
 			Comp.ComponentType = Part.ComponentType;
 			Comp.MaxDamage = Part.MaxDamage;
 			Comp.CurrentDamage = 0.f;
@@ -362,12 +356,12 @@ void AFpvPlatformBase::UpdatePowerImpl(float DeltaTime)
 	// 默认实现：不消耗电量，子类可重写
 }
 
-void AFpvPlatformBase::ApplyDamageToComponentImpl(const FString& ComponentId, float DamageAmount)
+float AFpvPlatformBase::ApplyDamageToComponentImpl(const FString& ComponentId, float DamageAmount)
 {
-	if (DamageAmount <= 0.f) return;
+	if (DamageAmount <= 0.f) return 0.f;
 
 	FPlatformComponent* Comp = PlatformAssembly.GetMutableComponent(ComponentId);
-	if (!Comp) return;
+	if (!Comp) return 0.f;
 
 	float OldDamage = Comp->CurrentDamage;
 	Comp->CurrentDamage = FMath::Clamp(Comp->CurrentDamage + DamageAmount, 0.f, Comp->MaxDamage);
@@ -385,6 +379,9 @@ void AFpvPlatformBase::ApplyDamageToComponentImpl(const FString& ComponentId, fl
 		float TransferredDamage = DamageAmount * Node->DamageTransferRatio;
 		ApplyDamageToComponentImpl(Node->ParentNodeId, TransferredDamage);
 	}
+
+	// 返回实际施加到本部件的伤害量(已扣除超出上限被吸收的部分)
+	return Comp->CurrentDamage - OldDamage;
 }
 
 void AFpvPlatformBase::UpdateVisualDamageState()
@@ -394,12 +391,24 @@ void AFpvPlatformBase::UpdateVisualDamageState()
 	{
 		if (Pair.Value && Pair.Value->IsValidLowLevel())
 		{
-			FPlatformComponent* Comp = PlatformAssembly.GetComponent(Pair.Key);
+			const FPlatformComponent* Comp = PlatformAssembly.GetComponent(Pair.Key);
 			if (Comp)
 			{
-				float DmgRatio = Comp->GetDamageRatio();
-				FLinearColor DamageColor = FLinearColor::Lerp(FLinearColor::White, FLinearColor::Red, DmgRatio);
-				Pair.Value->SetVectorParameterValueOnMaterials("DamageColor", DamageColor);
+				const float DmgRatio = Comp->GetDamageRatio();
+				const FLinearColor DamageColor = FMath::Lerp(FLinearColor::White, FLinearColor::Red, DmgRatio);
+				// USceneComponent 无材质参数接口：对网格组件按需创建动态材质实例后写入损伤颜色
+				if (UMeshComponent* MeshComp = Cast<UMeshComponent>(Pair.Value))
+				{
+					UMaterialInstanceDynamic* Mid = Cast<UMaterialInstanceDynamic>(MeshComp->GetMaterial(0));
+					if (!Mid && MeshComp->GetMaterial(0))
+					{
+						Mid = MeshComp->CreateAndSetMaterialInstanceDynamic(0);
+					}
+					if (Mid)
+					{
+						Mid->SetVectorParameterValue(FName("DamageColor"), DamageColor);
+					}
+				}
 			}
 		}
 	}

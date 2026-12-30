@@ -89,8 +89,8 @@ void AFpvGodViewHUD::DrawPlatformMarker(const FGodViewPlatformMarker& Marker)
 	{
 	case EPlatformState::Fault:      MarkerColor = FLinearColor::Red; break;
 	case EPlatformState::Maintenance:MarkerColor = FLinearColor::Yellow; break;
-	case EPlatformState::Engaging:   MarkerColor = FLinearColor::Orange; break;
-	case EPlatformState::Missioning: MarkerColor = FLinearColor::Cyan; break;
+	case EPlatformState::Engaging:   MarkerColor = FLinearColor(1.f, 0.6f, 0.f); break; // 橙色
+	case EPlatformState::Missioning: MarkerColor = FLinearColor(0.f, 1.f, 1.f); break;  // 青色
 	default:                         MarkerColor = FLinearColor::Green; break;
 	}
 
@@ -104,12 +104,13 @@ void AFpvGodViewHUD::DrawPlatformMarker(const FGodViewPlatformMarker& Marker)
 	float X = Marker.ScreenPosition.X * Canvas->ClipX;
 	float Y = Marker.ScreenPosition.Y * Canvas->ClipY;
 
-	// 绘制标记点（简化：画一个彩色点）
-	Canvas->DrawMarker(MarkerColor, X, Y, 16.f, 16.f);
+	// 绘制标记点（UCanvas 无 DrawMarker，用十字线标记代替）
+	Canvas->K2_DrawLine(FVector2D(X - 8.f, Y), FVector2D(X + 8.f, Y), 2.f, MarkerColor);
+	Canvas->K2_DrawLine(FVector2D(X, Y - 8.f), FVector2D(X, Y + 8.f), 2.f, MarkerColor);
 
 	// 绘制平台 ID 文本（简化：使用默认字体）
 	FString Label = FString::Printf(TEXT("%s [%s]"), *Marker.PlatformId, *Marker.PlatformTypeName);
-	Canvas->DrawText(GEngine->GetSmallFont(), MarkerColor, X + 20.f, Y - 10.f, Label);
+	Canvas->K2_DrawText(GEngine->GetSmallFont(), Label, FVector2D(X + 20.f, Y - 10.f), FVector2D(1.f, 1.f), MarkerColor);
 }
 
 void AFpvGodViewHUD::DrawJudgmentOverlay()
@@ -118,7 +119,7 @@ void AFpvGodViewHUD::DrawJudgmentOverlay()
 
 	FLinearColor TextColor = FLinearColor::White;
 	float Y = 40.f;
-	Canvas->DrawText(GEngine->GetSmallFont(), TextColor, 20.f, Y, JudgmentText);
+	Canvas->K2_DrawText(GEngine->GetSmallFont(), JudgmentText, FVector2D(20.f, Y), FVector2D(1.f, 1.f), TextColor);
 }
 
 void AFpvGodViewHUD::DrawDefectPanel()
@@ -131,14 +132,14 @@ void AFpvGodViewHUD::DrawDefectPanel()
 	float PanelW = 280.f;
 
 	// 绘制面板背景（简化：只绘制标题）
-	Canvas->DrawText(GEngine->GetSmallFont(), FLinearColor::Yellow, PanelX, PanelY, TEXT("缺陷登记"));
+	Canvas->K2_DrawText(GEngine->GetSmallFont(), TEXT("缺陷登记"), FVector2D(PanelX, PanelY), FVector2D(1.f, 1.f), FLinearColor::Yellow);
 
 	float OffsetY = 60.f;
 	for (const auto& Pair : DefectEntries)
 	{
 		FLinearColor EntryColor = ResolvedDefectIds.Contains(Pair.Key) ? FLinearColor::Green : FLinearColor::Red;
 		FString EntryText = FString::Printf(TEXT("[%s] %s"), *Pair.Key, *Pair.Value);
-		Canvas->DrawText(GEngine->GetSmallFont(), EntryColor, PanelX + 10.f, PanelY + OffsetY, EntryText);
+		Canvas->K2_DrawText(GEngine->GetSmallFont(), EntryText, FVector2D(PanelX + 10.f, PanelY + OffsetY), FVector2D(1.f, 1.f), EntryColor);
 		OffsetY += 20.f;
 		if (OffsetY > Canvas->ClipY - 40.f) break;
 	}

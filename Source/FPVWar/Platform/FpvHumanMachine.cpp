@@ -71,7 +71,7 @@ void UFpvHumanMachine::UnregisterPlatform(IFpvPlatform* Platform)
 	MetricsCache.Remove(Platform->GetPlatformId());
 }
 
-FHumanMachineMetrics UFpvHumanMachine::GetMetrics(IFpvPlatform* Platform) const
+FHumanMachineMetrics UFpvHumanMachine::GetMetrics(TScriptInterface<IFpvPlatform> Platform) const
 {
 	if (!Platform) return FHumanMachineMetrics();
 	const FString Id = Platform->GetPlatformId();

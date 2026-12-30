@@ -5,7 +5,9 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
-#include "FpvPlatformTypes.h"
+#include "UObject/ScriptInterface.h"
+#include "Platform/FpvPlatformTypes.h"
+#include "Platform/IFpvPlatform.h"
 #include "FpvSplitScreenWidgetBase.generated.h"
 
 USTRUCT(BlueprintType)
@@ -28,7 +30,7 @@ struct FPVWAR_API FSplitScreenSlotInfo
 	FSplitScreenSlotInfo() = default;
 };
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnSlotBound, int32, SlotIndex, class IFpvPlatform*, Platform);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnSlotBound, int32, SlotIndex, TScriptInterface<IFpvPlatform>, Platform);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSlotUnbound, int32, SlotIndex);
 
 UCLASS()
@@ -40,7 +42,7 @@ public:
 	// ---------- 分屏槽位绑定 ----------
 	/** 将分屏槽位绑定到指定装备的摄像头 */
 	UFUNCTION(BlueprintCallable, Category = "SplitScreen")
-	void BindSlot(int32 SlotIndex, IFpvPlatform* Platform, const FString& CameraId);
+	void BindSlot(int32 SlotIndex, TScriptInterface<IFpvPlatform> Platform, const FString& CameraId);
 
 	/** 解绑分屏槽位 */
 	UFUNCTION(BlueprintCallable, Category = "SplitScreen")
