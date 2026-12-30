@@ -258,3 +258,18 @@
 - 机检 `tests/test_map_resolver.py`（6 条）：生成关卡与注册表 terrain 词表
   一一对应、兜底/优先级/未解析三态、CLI 端到端携带 map_resolution
 - 验证：全量回归 **920 passed, 0 failed**
+
+### 9. OSM 建筑体灌入 city/urban 关卡（场景落地·实体化第一步）
+- `gen_levels_from_scene_pack.py` 新增 `_load_city_blocks/_spawn_city_blocks`：
+  取 registry 词条 `osm_denver_parsed_blocks`（556 栋，米制多边形环）→ **AABB 近似**
+  （外接盒：中心+宽高+高度，OSM east/north → UE -x/y 左手系换算，缺高默认 6m、
+  上限 80m、边长<1m 噪声剔除、每关上限 400 栋）→ Cube 缩放 StaticMeshActor 灌入
+- 生成结果：`L_Gen_city`/`L_Gen_urban` 各 **400 栋**（关卡 596KB，actors=405 证据），
+  其余 3 关维持 5 actor；两轮重跑全 reused，建筑证据沿 reused 链正确继承
+- 排障两则：① reused 分支 `buildings_spawned` 未初始化/清零——改为继承上次
+  完整词条（`_load_prev_evidence` 返回词条 dict 而非仅 actors）；坏清单会污染
+  继承链，需删关卡+清单全新重建一次；② 引导轮（无前置清单）diag.ok_terrains 为空
+  属正常，收敛断言只在全体 reused 时生效
+- 机检新增 `test_city_urban_levels_carry_osm_buildings`；证据/体积阈值随建筑数联动
+- 成熟度仍 generated_placeholder，upgrade_notes 补"外接盒→真实多边形拉伸/立面材质"待办
+- 验证：全量回归 **921 passed, 0 failed**

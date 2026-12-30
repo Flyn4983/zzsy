@@ -60,9 +60,22 @@ class TestGenerationManifest:
             assert path.exists(), f"关卡未落盘: {rel}"
             if e["action"] in ("created", "adopted"):
                 # 空壳关卡历史上出现过（6.3KB vs 满配 16.7KB），证据+体积双检
-                assert (e.get("actors_spawned") or 0) >= 5, e
-                assert path.stat().st_size > 8192, \
+                min_actors = 5 + (e.get("buildings_spawned") or 0)
+                assert (e.get("actors_spawned") or 0) >= min_actors, e
+                size_floor = 8192 + 1024 * (e.get("buildings_spawned") or 0)
+                assert path.stat().st_size > size_floor, \
                     f"{rel} 体积异常，疑似空壳: {path.stat().st_size}B"
+
+    def test_city_urban_levels_carry_osm_buildings(self, manifest):
+        """city/urban 必须灌入 OSM 建筑体（AABB 近似），其余地形不应有"""
+        entries = {e["terrain"]: e for e in manifest["result"]["entries"]}
+        for t in ("city", "urban"):
+            e = entries[t]
+            assert (e.get("buildings_spawned") or 0) >= 300, \
+                f"{t} 建筑体不足（registry 556 栋，上限 400）"
+            assert e.get("city_blocks_asset"), f"{t} 缺 OSM 词条溯源"
+        for t in ("desert", "island", "mountain"):
+            assert entries[t].get("buildings_spawned", 0) == 0
 
     def test_evidence_set_is_monotonic(self, manifest):
         """证据必须全量累积：曾实测/采纳的词条永远携带 actors 证据。
@@ -75,8 +88,10 @@ class TestGenerationManifest:
         for e in r["entries"]:
             assert (e.get("actors_spawned") or 0) > 0, \
                 f"{e['terrain']} 证据丢失（action={e['action']}），检查 _load_prev_evidence"
-        assert set(r["diag"]["ok_terrains"]) == {e["terrain"] for e in r["entries"]}, \
-            "证据集合未覆盖全部 terrain，未收敛"
+        if all(e["action"] == "reused" for e in r["entries"]):
+            # 收敛态（非首轮引导）：继承证据必须覆盖全部 terrain
+            assert set(r["diag"]["ok_terrains"]) == {e["terrain"] for e in r["entries"]}, \
+                "证据集合未覆盖全部 terrain，未收敛"
 
     def test_generator_script_compiles(self):
         py_compile.compile(
