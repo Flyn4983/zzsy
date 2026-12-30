@@ -247,3 +247,14 @@
   成熟度+回补指引非空、.umap 落盘+体积防空壳、**证据单调收敛**、UE 脚本 py_compile
 - 验证：UE 无头连跑 2 轮稳定（GEN=0，全 reused+actors=5）；全量回归 **913 passed, 0 failed**
 - 下一步：想定编译时 terrain→L_Gen_* 兜底 map 解析；OSM parsed.json 建筑体灌入 urban/city
+
+### 8. 关卡解析器（想定 → 可加载关卡，terrain 兜底）
+- `testbed/s0/map_resolver.py`：`LevelMapResolver.resolve(scene)` 三级解析——
+  ① 显式 `scene.map` 且 `.umap` 落盘 → `explicit`；② 缺失/资产不在 → 按 terrain
+  兜底到无头生成占位关卡 `/Game/Maps/Gen/L_Gen_*` → `generated_fallback`
+  （带成熟度+说明）；③ terrain 无生成关卡 → `unresolved`（显式报告，禁静默）
+- `testbed run` 接入：控制台打印解析说明，`run_manifest.json` 新增
+  `map_resolution` 溯源字段；真实关卡回补落盘后自动恢复 explicit 优先级
+- 机检 `tests/test_map_resolver.py`（6 条）：生成关卡与注册表 terrain 词表
+  一一对应、兜底/优先级/未解析三态、CLI 端到端携带 map_resolution
+- 验证：全量回归 **920 passed, 0 failed**

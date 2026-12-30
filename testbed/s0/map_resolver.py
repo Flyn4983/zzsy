@@ -1,0 +1,91 @@
+"""FPV War — 想定关卡解析（terrain → 可加载关卡路径，含生成关卡兜底）。
+
+想定 `scene.map` 若缺失或资产不存在（真实地图资产仍在按 scene_pack_registry
+回补），运行时按 `scene.terrain` 兜底到无头生成的占位关卡
+`/Game/Maps/Gen/L_Gen_<terrain>`（level_generation_manifest 登记、带成熟度），
+保证"任何合法想定都有可加载关卡"——链路先通，真实关卡按清单 upgrade_notes
+回补后自动优先（显式 map 资产存在即不走兜底）。
+
+纯宿主侧读清单，不依赖 UE；解析结果携带 source 与成熟度供运行元数据溯源。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import json
+from pathlib import Path
+from typing import Dict, List, Optional
+
+REPO = Path(__file__).resolve().parents[2]
+DEFAULT_MANIFEST = REPO / "plans" / "scenarios" / "level_generation_manifest.json"
+
+SOURCE_EXPLICIT = "explicit"          # 想定显式 map 且资产落盘
+SOURCE_GENERATED = "generated_fallback"  # terrain → L_Gen_* 兜底
+SOURCE_UNRESOLVED = "unresolved"      # 无 map 且 terrain 无生成关卡
+
+
+@dataclass
+class MapResolution:
+    map_path: str            # UE 资产路径；无法解析为 ""
+    source: str              # SOURCE_* 之一
+    asset_maturity: str      # generated_placeholder / vendor_real_model / "" (unresolved)
+    terrain: str
+    notes: List[str] = field(default_factory=list)
+
+    def as_dict(self) -> Dict:
+        return {
+            "map_path": self.map_path,
+            "source": self.source,
+            "asset_maturity": self.asset_maturity,
+            "terrain": self.terrain,
+            "notes": list(self.notes),
+        }
+
+
+class LevelMapResolver:
+    """读取关卡生成清单，提供想定场景 → 关卡路径解析。"""
+
+    def __init__(self, manifest_path: Optional[Path] = None):
+        self._manifest_path = manifest_path or DEFAULT_MANIFEST
+        self._generated: Dict[str, Dict] = {}
+        self._manifest_ok = False
+        if self._manifest_path.exists():
+            doc = json.loads(self._manifest_path.read_text(encoding="utf-8"))
+            self._manifest_ok = bool(doc.get("result", {}).get("ok"))
+            for e in doc.get("result", {}).get("entries", []):
+                if e.get("action") in ("created", "adopted", "reused"):
+                    self._generated[e["terrain"]] = e
+
+    @property
+    def manifest_ok(self) -> bool:
+        return self._manifest_ok
+
+    @property
+    def generated_terrains(self) -> List[str]:
+        return sorted(self._generated)
+
+    @staticmethod
+    def _asset_on_disk(map_path: str) -> bool:
+        """/Game/A/B → Content/A/B.umap（本仓库约定关卡均在 /Game 下）"""
+        if not map_path.startswith("/Game/"):
+            return False
+        rel = REPO / "Content" / map_path.removeprefix("/Game/")
+        return (rel.with_suffix(".umap")).exists()
+
+    def resolve(self, scene: Dict) -> MapResolution:
+        """scene 取 compiler 的 scene_dict（含 map/terrain 键）。"""
+        explicit = str(scene.get("map", "")).strip()
+        terrain = str(scene.get("terrain", "")).strip()
+        if explicit:
+            if self._asset_on_disk(explicit):
+                return MapResolution(explicit, SOURCE_EXPLICIT, "", terrain)
+            notes = [f"显式 map 资产不存在: {explicit}"]
+        else:
+            notes = ["想定未提供 scene.map"]
+        entry = self._generated.get(terrain)
+        if entry is not None and self._manifest_ok:
+            notes.append("已兜底到无头生成占位关卡（真实关卡按清单 upgrade_notes 回补）")
+            return MapResolution(entry["level_path"], SOURCE_GENERATED,
+                                 entry.get("asset_maturity", ""), terrain, notes)
+        notes.append(f"terrain={terrain!r} 无可用生成关卡，关卡未解析")
+        return MapResolution("", SOURCE_UNRESOLVED, "", terrain, notes)

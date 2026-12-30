@@ -94,6 +94,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         _err(f"想定编译拒绝: {exc}")
         return EXIT_BAD_INPUT
 
+    # 1.5) 关卡解析：显式 map 缺失/资产不在 → terrain 兜底占位关卡（溯源进清单）
+    from testbed.s0.map_resolver import LevelMapResolver
+    map_res = LevelMapResolver().resolve(pkg.scene)
+    for note in map_res.notes:
+        print(f"{_TAG} map: {note}")
+
     # 2) 建核（s1 适配器；参数闸拒 ⇒ 想定语义非法，归 2）
     try:
         kernel, scenario = build_s1_from_package(pkg)
@@ -142,6 +148,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             "tick_rate_hz": scenario.params.tick_rate_hz,
             "n_events": len(events_out),
             "sim_time_us": kernel.sim_time_us,
+            "map_resolution": map_res.as_dict(),
         }
         (out_dir / "run_manifest.json").write_text(
             json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
