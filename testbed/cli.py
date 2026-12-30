@@ -265,6 +265,59 @@ def _load_run_events(events_path: Path) -> Optional[List[Dict[str, Any]]]:
     return records
 
 
+def _link_stats(records: List[Dict[str, Any]], horizon_us: Optional[int]) -> Dict[str, Any]:
+    """链路事件流 → 逐平台逐链可用度统计（m1 状态迁移事件配对，纯逻辑量）。
+
+    outage = LinkDegraded→LinkRecovered 区间累计（冗余同态事件不重置起点）；
+    run 结束仍降级 ⇒ 截止 horizon（事件流最后时刻）并标 open_at_end。
+    可用度 = 1 − outage/horizon。horizon 缺失时退回事件流最后时刻并如实出证
+    （horizon_us 字段），零静默。
+    """
+    if horizon_us is None:
+        ts_all = [r["timestamp_us"] for r in records
+                  if isinstance(r.get("timestamp_us"), int)]
+        horizon_us = max(ts_all) if ts_all else None
+    per: Dict[str, Dict[str, Dict[str, Any]]] = {}
+    for r in records:
+        pid = str(r.get("platform_id", "UNKNOWN"))
+        link = str(r.get("link", ""))
+        ts = r.get("timestamp_us")
+        if not isinstance(ts, int):
+            continue
+        st = per.setdefault(pid, {}).setdefault(
+            link, {"n_degraded": 0, "n_recovered": 0, "outage_us": 0,
+                   "open_degraded_us": None})
+        kind = r.get("event_kind")
+        if kind == "LinkDegraded":
+            st["n_degraded"] += 1
+            if st["open_degraded_us"] is None:
+                st["open_degraded_us"] = ts
+        elif kind == "LinkRecovered":
+            st["n_recovered"] += 1
+            if st["open_degraded_us"] is not None:
+                st["outage_us"] += ts - st["open_degraded_us"]
+                st["open_degraded_us"] = None
+    out: Dict[str, Any] = {"n_link_events": len(records),
+                           "horizon_us": horizon_us, "per_platform": {}}
+    for pid in sorted(per):
+        pd: Dict[str, Any] = {}
+        for link in sorted(per[pid]):
+            st = per[pid][link]
+            open_now = st["open_degraded_us"] is not None
+            if open_now and horizon_us is not None and horizon_us > st["open_degraded_us"]:
+                st["outage_us"] += horizon_us - st["open_degraded_us"]
+            avail = (1.0 - st["outage_us"] / horizon_us) if horizon_us else None
+            pd[link] = {"n_degraded": st["n_degraded"], "n_recovered": st["n_recovered"],
+                        "outage_us": st["outage_us"], "open_at_end": open_now,
+                        "availability": round(avail, 6) if avail is not None else None}
+        out["per_platform"][pid] = pd
+    out["asset_maturity"] = "generated_placeholder"
+    out["upgrade_notes"] = [
+        "链路统计基于 (自) 占位信道基线（environment_effects.json "
+        "comms_m1_baseline），Phase 5.4 虚拟试验回填后重标定"]
+    return out
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     """读 run_dir/events.jsonl 出报告：有 trial+pin-spec 走 m7_ote 全链路。"""
     run_dir = Path(args.run_dir)
@@ -283,7 +336,7 @@ def cmd_report(args: argparse.Namespace) -> int:
 
     out_dir = Path(args.out)
 
-    # ---- 分支 A：无 trial/pin-spec ⇒ 只出仿真事件统计摘要 ----
+    # ---- 分支 A：无 trial/pin-spec ⇒ 仿真事件统计 + 链路可用度（若有 link 产物） ----
     if not args.trial:
         kind_counts = Counter(str(r.get("event_kind", "")) for r in records)
         timestamps = [int(r["timestamp_us"]) for r in records
@@ -295,6 +348,27 @@ def cmd_report(args: argparse.Namespace) -> int:
             "first_timestamp_us": min(timestamps) if timestamps else None,
             "last_timestamp_us": max(timestamps) if timestamps else None,
         }
+        # 链路层闭环：link_events.jsonl 存在则配对状态迁移出逐平台可用度。
+        # horizon 优先 manifest.sim_time_us（权威时基），缺失退回事件流最后时刻。
+        link_path = run_dir / "link_events.jsonl"
+        horizon = summary["last_timestamp_us"]
+        manifest_path = run_dir / "run_manifest.json"
+        if manifest_path.exists():
+            try:
+                st = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if isinstance(st.get("sim_time_us"), int):
+                    horizon = st["sim_time_us"]
+            except (json.JSONDecodeError, OSError) as exc:
+                _err(f"输入非法: {manifest_path} 解析失败: {exc}")
+                return EXIT_BAD_INPUT
+        if link_path.exists():
+            link_records = _load_run_events(link_path)
+            if link_records is None:
+                return EXIT_BAD_INPUT
+            summary["link"] = _link_stats(link_records, horizon)
+        else:
+            summary["link"] = {"present": False,
+                               "note": "link_events.jsonl 不存在（该 run 未接链路层）"}
         try:
             out_dir.mkdir(parents=True, exist_ok=True)
             summary_path = out_dir / "sim_summary.json"
@@ -307,6 +381,14 @@ def cmd_report(args: argparse.Namespace) -> int:
         print(f"  n_events: {summary['n_events']}")
         for kind in sorted(kind_counts):
             print(f"  {kind}: {kind_counts[kind]}")
+        link = summary["link"]
+        if link.get("present", True) and link.get("per_platform"):
+            print(f"  link_events: {link['n_link_events']}")
+            for pid in sorted(link["per_platform"]):
+                for lk in sorted(link["per_platform"][pid]):
+                    stt = link["per_platform"][pid][lk]
+                    print(f"  {pid}/{lk}: degraded={stt['n_degraded']} "
+                          f"availability={stt['availability']}")
         print(f"  -> {summary_path}")
         return EXIT_OK
 

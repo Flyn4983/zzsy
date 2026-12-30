@@ -214,6 +214,51 @@ class TestReport:
         assert summary["n_events"] == 0  # 示例想定零初速 ⇒ 无事件
         assert "n_events" in proc.stdout
 
+    def test_report_link_availability(self, tmp_path):
+        """report 消费 link_events.jsonl：逐平台逐链可用度配对自洽。"""
+        run_out = tmp_path / "run"
+        proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(run_out), "--ticks", "100")
+        assert proc.returncode == 0, proc.stderr
+        rep_out = tmp_path / "rep"
+        proc = run_cli("report", str(run_out), "--out", str(rep_out))
+        assert proc.returncode == 0, proc.stderr
+
+        summary = json.loads((rep_out / "sim_summary.json").read_text(encoding="utf-8"))
+        link = summary["link"]
+        assert link["n_link_events"] > 0
+        assert link["asset_maturity"] == "generated_placeholder"
+        assert link["upgrade_notes"]
+        horizon = link["horizon_us"]  # 权威=manifest.sim_time_us；退回=链路事件最后时刻
+        assert horizon and horizon > 0
+        manifest = json.loads((run_out / "run_manifest.json").read_text(encoding="utf-8"))
+        assert horizon == manifest["sim_time_us"]  # 权威时基钉
+        n_open = 0
+        for pid, pmap in link["per_platform"].items():
+            for lk, stt in pmap.items():
+                assert 0 <= stt["outage_us"] <= horizon, (pid, lk)
+                assert 0.0 <= stt["availability"] <= 1.0, (pid, lk)
+                # 配对不变式：recovered ≤ degraded；未闭合数=open_at_end
+                assert stt["n_recovered"] <= stt["n_degraded"]
+                assert (stt["n_degraded"] - stt["n_recovered"]) == (1 if stt["open_at_end"] else 0)
+                n_open += 1
+        assert n_open, "100 拍降级应可见"
+        assert "availability" in proc.stdout
+
+    def test_report_link_absent_noted(self, tmp_path):
+        """无 link 产物（手造 events.jsonl）：显式 present=False，不静默。"""
+        run_out = tmp_path / "run"
+        run_out.mkdir()
+        (run_out / "events.jsonl").write_text(
+            json.dumps({"timestamp_us": 0, "event_kind": "X", "payload": {}},
+                       ensure_ascii=False) + "\n", encoding="utf-8")
+        rep_out = tmp_path / "rep"
+        proc = run_cli("report", str(run_out), "--out", str(rep_out))
+        assert proc.returncode == 0, proc.stderr
+        summary = json.loads((rep_out / "sim_summary.json").read_text(encoding="utf-8"))
+        assert summary["link"] == {
+            "present": False,
+            "note": "link_events.jsonl 不存在（该 run 未接链路层）"}
+
     def test_report_full_m7_pipeline(self, tmp_path):
         run_out = tmp_path / "run"
         proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(run_out), "--ticks", "5")

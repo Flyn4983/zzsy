@@ -484,7 +484,10 @@
   CLI 1：link 产物与 manifest.summary 自洽；m6 集成 5：comms=None 旧路径零变化/
   链路产物/重放/缺质量拒/缺基线拒；另既有用例扩展：五件套名单、确定性含 link、
   数据表段名钉 +comms_m1_baseline）
-- 全量回归 **1046 passed, 0 failed**
+- report 消费闭环：`report`（分支 A）读 link_events.jsonl 配对 LinkDegraded/LinkRecovered
+  出逐平台逐链可用度（outage 区间累计、run 末未闭标 open_at_end、horizon 权威=
+  manifest.sim_time_us 退回事件流末刻并出证 horizon_us）；无链路产物显式 present=False
+- 机检 +2（可用度配对不变式/权威时基钉 + 无产物不静默）；全量回归 **1051 passed, 0 failed**
 
 ### 23. 审查 S3 落地：平台 Z 语义定死「相对地面 (AGL)」
 - 根因：mountain 平台 z(55/120/220) 是拍脑袋"谷地海拔"——按规划 real_alps DEM
