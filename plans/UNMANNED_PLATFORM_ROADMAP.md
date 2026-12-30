@@ -130,7 +130,10 @@
 - [x] 多平台同场景仿真时，帧率与内存不超过基线阈值（计算量可控）
 - [x] 试验真值可标定回 SPEC §7/§9 钉子与 pytest 阈值（`test_m7_ote_*.py` 54 条全绿）
 - [x] 段一前处理器 YAML→JSON 编译，哈希稳定，fail-fast 校验（`test_s0_scenario_compiler.py` 13 条全绿）
-- [x] 全量回归测试 791 条全部通过（无回归）
+- [x] 段一→段二适配器（`testbed/s1/scenario_adapter.py`）：想定包→S1 参数转换，13 条 pytest 全通过
+- [x] 段一→段二集成（`testbed/modules/m6_harness/s1_integration.py`）：m6 调度器 + S1 求解器，9 条 pytest 全通过
+- [x] 段二→段三集成（`testbed/modules/m7_ote/m6_pipeline.py`）：m6 排产 + S1 仿真 + m7_ote 评估，4 条 pytest 全通过
+- [x] 全量回归测试 830 条全部通过（无回归）
 - [x] 所有装备参数参数化，无硬编码；装备数量和类型完全动态，支持任意加入
 
 ## 6. 下一步立即动作
@@ -138,7 +141,7 @@
 1. UE5 编辑器中创建 UMG 蓝图：继承 UFpvSplitScreenWidgetBase 和 UFpvScenarioConfigWidgetBase，搭建分屏布局与参数输入界面。
 2. 将 AFpvGodViewHUD 绑定到游戏模式，实现大屏上帝视角。
 3. 将 UFpvCameraManager 注册到各平台 BeginPlay，建立摄像头喂流与分屏槽位的绑定。
-4. 将段一想定包 JSON 接入 S1 求解器，实现前处理包 → 求解器初始化的端到端流程。
-5. 如需继续，可进入参数 GUI 蓝图搭建、UE5 编译验证、真实作战试验数据接入。
+4. 段一→段二→段三端到端流程已完成（YAML 想定包 → S1 求解器 → m7_ote 评估），可基于此开展真实作战试验数据接入。
+5. 如需继续，可进入参数 GUI 蓝图搭建、UE5 编译验证、真实作战试验数据接入（Phase 5.3/5.4）。
 
 文件位置：`/home/shy/桌面/llm_project/zzsy/plans/UNMANNED_PLATFORM_ROADMAP.md`

@@ -43,7 +43,13 @@
 - [x] 数据格式：plans/scenarios/（2 个文件）
   * scenario.schema.yaml：场景配置 schema（10 大章节，字段来源标注 (自)/(锚)/(待核)）
   * example_scenario.yaml：城市边缘察打出击示例场景（3 平台 / 2 编成 / 2 目标）
-- [x] 全量回归：804 条测试全部通过（无回归）
+- [x] 段一→段二→段三集成（testbed/modules/m6_harness/s1_integration.py + testbed/modules/m7_ote/m6_pipeline.py）
+  * S1Integration 类：m6 调度器 + S1 求解器集成，对每个 run 构造 S1Kernel，spawn 实体，step，写 events JSONL
+  * M6M7Pipeline 类：m6 排产结果 + S1 仿真结果 → m7_ote 评估，合并多 run 的 sim_events，走 import→map→calibrate→diff_report 四段流程
+  * 支持任意数量、任意类型装备动态加入（scenario_builder 回调）
+  * 测试：tests/test_m6_s1_integration.py（9 条 pytest 全通过）
+  * 测试：tests/test_m6_m7_pipeline.py（4 条 pytest 全通过）
+- [x] 全量回归：830 条测试全部通过（无回归）
 - [x] 代码提交并推送至 GitHub 远程 main
 
 ## 已完成 (Phase 4: 作战试验闭环与标准化)
