@@ -532,13 +532,43 @@ class ScenarioCompiler:
 
         # simulation
         sim = raw.get("simulation", {})
+        sim_tick_rate_hz = sim.get("tick_rate_hz", 120)
+        if not isinstance(sim_tick_rate_hz, int) or isinstance(sim_tick_rate_hz, bool) or sim_tick_rate_hz <= 0:
+            raise ScenarioCompileError(
+                f"simulation.tick_rate_hz 须为正整数，实得 {sim_tick_rate_hz!r}"
+            )
+        sim_trace_sample_hz = sim.get("trace_sample_hz", 10)
+        if not isinstance(sim_trace_sample_hz, int) or isinstance(sim_trace_sample_hz, bool) or sim_trace_sample_hz <= 0:
+            raise ScenarioCompileError(
+                f"simulation.trace_sample_hz 须为正整数，实得 {sim_trace_sample_hz!r}"
+            )
+        sim_max_duration_sec = sim.get("max_duration_sec", 600.0)
+        if not isinstance(sim_max_duration_sec, (int, float)) or isinstance(sim_max_duration_sec, bool) or sim_max_duration_sec <= 0:
+            raise ScenarioCompileError(
+                f"simulation.max_duration_sec 须为正数，实得 {sim_max_duration_sec!r}"
+            )
+        sim_headless = sim.get("headless", True)
+        if not isinstance(sim_headless, bool):
+            raise ScenarioCompileError(
+                f"simulation.headless 须为布尔值，实得 {sim_headless!r}"
+            )
+        sim_save_trace = sim.get("save_trace", True)
+        if not isinstance(sim_save_trace, bool):
+            raise ScenarioCompileError(
+                f"simulation.save_trace 须为布尔值，实得 {sim_save_trace!r}"
+            )
+        sim_save_events = sim.get("save_events", True)
+        if not isinstance(sim_save_events, bool):
+            raise ScenarioCompileError(
+                f"simulation.save_events 须为布尔值，实得 {sim_save_events!r}"
+            )
         simulation = SimulationControl(
-            tick_rate_hz=sim.get("tick_rate_hz", 120),
-            trace_sample_hz=sim.get("trace_sample_hz", 10),
-            max_duration_sec=sim.get("max_duration_sec", 600.0),
-            headless=sim.get("headless", True),
-            save_trace=sim.get("save_trace", True),
-            save_events=sim.get("save_events", True),
+            tick_rate_hz=sim_tick_rate_hz,
+            trace_sample_hz=sim_trace_sample_hz,
+            max_duration_sec=float(sim_max_duration_sec),
+            headless=sim_headless,
+            save_trace=sim_save_trace,
+            save_events=sim_save_events,
         )
 
         # gui
