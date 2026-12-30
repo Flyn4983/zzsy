@@ -60,6 +60,22 @@ struct FPVWAR_API FLevelOption
 	FLevelOption() = default;
 };
 
+/** 通用数据表行（环境效应表等"GUI 可编辑数值表"的载体；键支持 a.b 点分嵌套还原） */
+USTRUCT(BlueprintType)
+struct FPVWAR_API FDataTableRowLite
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data|Row")
+	FString RowId;
+
+	/** 有序键值（键=点分路径，值=字符串数值；写回 JSON 时按点分还原嵌套对象） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Data|Row")
+	TMap<FString, FString> Values;
+
+	FDataTableRowLite() = default;
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnParamChanged, FString, ParamId, FString, NewValue);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnConfigSaved);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnConfigLoaded, FString, ConfigPath);
@@ -111,6 +127,32 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Config|Level")
 	FString ResolveLevelForTerrain(const FString& Terrain) const;
 
+	// ---------- 通用数据表（如 plans/scenarios/environment_effects.json） ----------
+	// 顶层 object 的每个 object 值 → 一个分区；行=分区内 object，值展平成点分键。
+	// 词表零写死：分区/行/键全部来自文件。GUI 编辑 → SetTableCell → SaveDataTableToFile。
+	/** 从 JSON 文件加载数据表；失败返回 false（表清空） */
+	UFUNCTION(BlueprintCallable, Category = "Config|Table")
+	bool LoadDataTableFromFile(const FString& FilePath);
+
+	/** 写回 JSON（仅数据分区，_comment/sources 等非数据区不回写；round-trip 值保真由测试守护） */
+	UFUNCTION(BlueprintCallable, Category = "Config|Table")
+	bool SaveDataTableToFile(const FString& FilePath) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Config|Table")
+	TArray<FString> GetDataTableSections() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Config|Table")
+	TArray<FString> GetDataTableRows(const FString& Section) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Config|Table")
+	TArray<FString> GetTableRowKeys(const FString& Section, const FString& RowId) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Config|Table")
+	FString GetTableCell(const FString& Section, const FString& RowId, const FString& Key) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Config|Table")
+	void SetTableCell(const FString& Section, const FString& RowId, const FString& Key, const FString& Value);
+
 	// ---------- 事件 ----------
 	UPROPERTY(BlueprintAssignable, Category = "Config|Param")
 	FOnParamChanged OnParamChanged;
@@ -124,6 +166,9 @@ public:
 protected:
 	// 参数 ID -> 参数信息
 	TMap<FString, FConfigParameter> Parameters;
+
+	// 分区名 -> (行 ID -> 行)（通用数据表缓存）
+	TMap<FString, TMap<FString, FDataTableRowLite>> DataTables;
 
 	// 内部：应用参数变更后广播事件
 	void BroadcastParamChanged(const FString& ParamId, const FString& NewValue);

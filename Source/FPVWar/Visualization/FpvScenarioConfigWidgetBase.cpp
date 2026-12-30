@@ -199,3 +199,234 @@ FString UFpvScenarioConfigWidgetBase::ResolveLevelForTerrain(const FString& Terr
 	}
 	return FString();
 }
+
+// ---------- 通用数据表 ----------
+/** double → 高精度字符串（17 位有效数字保证 IEEE754 双向无损） */
+static FString FpvDoubleToString(double V)
+{
+	return FString::Printf(TEXT("%.17g"), V);
+}
+
+
+// 语义与宿主侧 testbed/s0/env_effects.py 对齐：数据区（天气/昼夜等）全部来自
+// 文件，代码零词表；GUI 编辑数值 → SetTableCell → SaveDataTableToFile 回写，
+// 完成"配置文件 ↔ GUI"闭环的第二类载荷（数值表，前一类是想定标量参数）。
+
+static void FlattenJsonObjectToRow(const TSharedRef<FJsonObject>& Obj, const FString& Prefix,
+                                   TMap<FString, FString>& OutValues)
+{
+	for (const auto& Field : Obj->Values)
+	{
+		const FString FieldName(Field.Key);
+		const FString Key = Prefix.IsEmpty() ? FieldName : Prefix + TEXT(".") + FieldName;
+		const TSharedPtr<FJsonValue> Val = Field.Value;
+		if (Val->Type == EJson::Object)
+		{
+			const TSharedPtr<FJsonObject>& Child = Val->AsObject();
+			if (Child.IsValid())
+			{
+				FlattenJsonObjectToRow(Child.ToSharedRef(), Key, OutValues);
+			}
+		}
+		else if (Val->Type == EJson::Number)
+		{
+			OutValues.Add(Key, FpvDoubleToString(Val->AsNumber()));
+		}
+		else
+		{
+			OutValues.Add(Key, Val->AsString());
+		}
+	}
+}
+
+/** 严格数值判定（+- 仅首位，其余数字/小数点/e），避免把 "fog" 误写成 Number */
+static bool FpvParseStrictNumber(const FString& Text, double& Out)
+{
+	if (Text.IsEmpty())
+	{
+		return false;
+	}
+	for (int32 i = 0; i < Text.Len(); ++i)
+	{
+		const TCHAR C = Text[i];
+		const bool bValid = FChar::IsDigit(C) || C == TEXT('.') || C == TEXT('e') || C == TEXT('E')
+		                    || ((C == TEXT('+') || C == TEXT('-')) && (i == 0 || Text[i - 1] == TEXT('e') || Text[i - 1] == TEXT('E')));
+		if (!bValid)
+		{
+			return false;
+		}
+	}
+	Out = FCString::Atod(*Text); // Atof 返回 float，会提前收窄精度（0.9→0.9f）
+	return true;
+}
+
+bool UFpvScenarioConfigWidgetBase::LoadDataTableFromFile(const FString& FilePath)
+{
+	DataTables.Reset();
+	FString JsonText;
+	if (!FFileHelper::LoadFileToString(JsonText, *FilePath))
+	{
+		return false;
+	}
+	TSharedPtr<FJsonObject> Root;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonText);
+	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+	{
+		return false;
+	}
+	for (const auto& Field : Root->Values)
+	{
+		const FString SectionName(Field.Key);
+		if (SectionName.StartsWith(TEXT("_")) || SectionName == TEXT("schema_version")
+		    || SectionName == TEXT("sources"))
+		{
+			continue; // 注释与元数据区不入表
+		}
+		if (Field.Value->Type != EJson::Object)
+		{
+			continue;
+		}
+		const TSharedPtr<FJsonObject> SectionObj = Field.Value->AsObject();
+		if (!SectionObj.IsValid())
+		{
+			continue;
+		}
+		TMap<FString, FDataTableRowLite>& Section = DataTables.Add(SectionName);
+		for (const auto& RowField : SectionObj->Values)
+		{
+			const FString RowName(RowField.Key);
+			FDataTableRowLite Row;
+			Row.RowId = RowName;
+			if (RowField.Value->Type == EJson::Object)
+			{
+				const TSharedPtr<FJsonObject> RowJson = RowField.Value->AsObject();
+				if (RowJson.IsValid())
+				{
+					FlattenJsonObjectToRow(RowJson.ToSharedRef(), TEXT(""), Row.Values);
+				}
+			}
+			else if (RowField.Value->Type == EJson::Number)
+			{
+				Row.Values.Add(TEXT("_value"), FString::SanitizeFloat(RowField.Value->AsNumber(), 8));
+			}
+			else
+			{
+				Row.Values.Add(TEXT("_value"), RowField.Value->AsString());
+			}
+			Section.Add(RowName, MoveTemp(Row));
+		}
+	}
+	return true;
+}
+
+bool UFpvScenarioConfigWidgetBase::SaveDataTableToFile(const FString& FilePath) const
+{
+	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
+	for (const TPair<FString, TMap<FString, FDataTableRowLite>>& SectionPair : DataTables)
+	{
+		TSharedPtr<FJsonObject> SectionObj = MakeShared<FJsonObject>();
+		for (const TPair<FString, FDataTableRowLite>& RowPair : SectionPair.Value)
+		{
+			TSharedPtr<FJsonObject> RowObj = MakeShared<FJsonObject>();
+			for (const TPair<FString, FString>& ValPair : RowPair.Value.Values)
+			{
+				// 点分键还原嵌套对象；全数值则写 Number（保 round-trip 类型）
+				TArray<FString> Parts;
+				ValPair.Key.ParseIntoArray(Parts, TEXT("."), true);
+				TSharedPtr<FJsonObject> Cursor = RowObj;
+				for (int32 i = 0; i < Parts.Num() - 1; ++i)
+				{
+					TSharedPtr<FJsonValue> Existing = Cursor->TryGetField(Parts[i]);
+					if (!Existing.IsValid() || Existing->Type != EJson::Object)
+					{
+						Cursor->SetObjectField(Parts[i], MakeShared<FJsonObject>());
+					}
+					Cursor = Cursor->GetObjectField(Parts[i]);
+				}
+				const FString& Leaf = Parts.Last();
+				double Num = 0.0;
+				if (FpvParseStrictNumber(ValPair.Value, Num))
+				{
+					// UE5.9 实测 FJsonValueNumber(double) 序列化会被收窄成 float
+					// （0.9→0.899999976），用引擎的精度保真数值型（内部存字符串、
+					// 序列化为不带引号的 JSON number）写回，round-trip 无损
+					Cursor->SetField(Leaf,
+					                 MakeShared<TJsonValueNumberString<TCHAR>>(FpvDoubleToString(Num)));
+				}
+				else
+				{
+					Cursor->SetStringField(Leaf, ValPair.Value);
+				}
+			}
+			SectionObj->SetObjectField(RowPair.Key, RowObj);
+		}
+		Root->SetObjectField(SectionPair.Key, SectionObj);
+	}
+	FString Out;
+	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Out);
+	if (!FJsonSerializer::Serialize(Root.ToSharedRef(), Writer))
+	{
+		return false;
+	}
+	return FFileHelper::SaveStringToFile(Out, *FilePath,
+	                                     FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+}
+
+TArray<FString> UFpvScenarioConfigWidgetBase::GetDataTableSections() const
+{
+	TArray<FString> Out;
+	DataTables.GetKeys(Out);
+	Out.Sort();
+	return Out;
+}
+
+TArray<FString> UFpvScenarioConfigWidgetBase::GetDataTableRows(const FString& Section) const
+{
+	TArray<FString> Out;
+	if (const TMap<FString, FDataTableRowLite>* S = DataTables.Find(Section))
+	{
+		S->GetKeys(Out);
+		Out.Sort();
+	}
+	return Out;
+}
+
+TArray<FString> UFpvScenarioConfigWidgetBase::GetTableRowKeys(const FString& Section,
+                                                              const FString& RowId) const
+{
+	TArray<FString> Out;
+	if (const TMap<FString, FDataTableRowLite>* S = DataTables.Find(Section))
+	{
+		if (const FDataTableRowLite* R = S->Find(RowId))
+		{
+			R->Values.GetKeys(Out);
+			Out.Sort();
+		}
+	}
+	return Out;
+}
+
+FString UFpvScenarioConfigWidgetBase::GetTableCell(const FString& Section, const FString& RowId,
+                                                   const FString& Key) const
+{
+	if (const TMap<FString, FDataTableRowLite>* S = DataTables.Find(Section))
+	{
+		if (const FDataTableRowLite* R = S->Find(RowId))
+		{
+			if (const FString* V = R->Values.Find(Key))
+			{
+				return *V;
+			}
+		}
+	}
+	return FString();
+}
+
+void UFpvScenarioConfigWidgetBase::SetTableCell(const FString& Section, const FString& RowId,
+                                                const FString& Key, const FString& Value)
+{
+	TMap<FString, FDataTableRowLite>& Section2 = DataTables.FindOrAdd(Section);
+	FDataTableRowLite& Row = Section2.FindOrAdd(RowId);
+	Row.RowId = RowId;
+	Row.Values.Add(Key, Value);
+}

@@ -289,3 +289,20 @@
   UHT gen.cpp 有符号≠签名可用，先 dir() 确认绑定名
 - 机检 +2（头文件声明+UFUNCTION 守护、实现扫目录守护）；编译 BUILD_EXIT=0；
   全量回归 **923 passed, 0 failed**
+
+### 11. C++ 通用数据表通路（GUI↔配置文件第二类载荷：数值表）
+- `UFpvScenarioConfigWidgetBase` 新增 `FDataTableRowLite` + `Load/SaveDataTableFromFile`
+  + `GetDataTableSections/Rows/RowKeys` + `Get/SetTableCell`（全 BlueprintCallable）：
+  顶层 object→分区、行展平成点分键、写回时还原嵌套；**词表零写死**（分区/行/键全
+  来自文件），`_comment/schema_version/sources` 元数据区不入表不回写
+- 目标载荷 `plans/scenarios/environment_effects.json`（天气×昼夜→感知/通信/功耗系数），
+  GUI 编辑 → SetTableCell → SaveDataTableToFile 即完成"配置即界面"数值表闭环
+- 运行时冒烟（UE commandlet）：load 2 分区/7 天气行 → 编辑 fog.p_los 0.2→0.999 →
+  回写 → 重载读回 0.999；宿主侧 diff 校验 **42+ 键 round-trip 值保真**，唯一差异=编辑格
+- 排障三则（UE5.9 JSON）：① `FJsonObject::Values` 键类型改 `UE::TSharedString`，
+  循环变量必须 `const auto&`（`const TPair<FString,…>&` 绑定临时对象 -Werror）；
+  ② **`FCString::Atof` 返回 float**，0.9 存进 double 已收窄成 0.899999976——数值
+  字符串一律 `FCString::Atod`；③ 引擎输出侧 `WriteDouble` 本就是 `%.17g` 无损，
+  数值写回用 `TJsonValueNumberString`（内部存字符串、序列化为不带引号 number）双保险
+- 机检 +3（接口 UFUNCTION 守护、Atod/TJsonValueNumberString 精度守护、
+  点分展平↔还原 Python 契约镜像）；编译 BUILD_EXIT=0；全量回归 **926 passed, 0 failed**

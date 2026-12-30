@@ -298,6 +298,66 @@ class TestGuiConfigRoundtrip:
         assert pkg2.simulation.tick_rate_hz == 180
 
 
+class TestDataTableChannel:
+    """C++ 通用数据表通路（环境效应表 GUI 可编辑）静态守护 + 契约镜像。
+
+    运行时冒烟（UE commandlet 加载/编辑/回写 environment_effects.json，
+    round-trip 42+ 键值保真）见 EXECUTION_LOG；这里守护接口与精度约定。
+    """
+
+    HDR = REPO / "Source" / "FPVWar" / "Visualization" / "FpvScenarioConfigWidgetBase.h"
+    CPP = REPO / "Source" / "FPVWar" / "Visualization" / "FpvScenarioConfigWidgetBase.cpp"
+    ENV = REPO / "plans" / "scenarios" / "environment_effects.json"
+
+    def test_header_declares_data_table_api(self):
+        h = self.HDR.read_text(encoding="utf-8")
+        assert "struct FPVWAR_API FDataTableRowLite" in h
+        for fn in ("LoadDataTableFromFile", "SaveDataTableToFile",
+                   "GetDataTableSections", "GetDataTableRows",
+                   "GetTableRowKeys", "GetTableCell", "SetTableCell"):
+            i = h.index(fn + "(")
+            # BlueprintCallable 前提：UMG 面板可见可调
+            assert "UFUNCTION" in h[max(0, i - 200):i], fn
+
+    def test_impl_keeps_double_precision(self):
+        c = self.CPP.read_text(encoding="utf-8")
+        # 历史 bug：FCString::Atof 返回 float，0.9→0.9f 收窄，必须用 Atod
+        assert "FCString::Atod" in c
+        assert "FCString::Atof" not in c
+        # UE5.9 数值序列化精度保真通道（number string 落盘不带引号）
+        assert "TJsonValueNumberString" in c
+
+    def test_dot_key_roundtrip_contract(self):
+        """点分展平→还原必须与原文件逐键相等（C++ load/save 同构契约）。"""
+        def flatten(obj, prefix=""):
+            out = {}
+            for k, v in obj.items():
+                key = f"{prefix}.{k}" if prefix else k
+                if isinstance(v, dict):
+                    out.update(flatten(v, key))
+                else:
+                    out[key] = v
+            return out
+
+        def unflatten(flat):
+            root = {}
+            for key, val in flat.items():
+                parts = key.split(".")
+                cur = root
+                for p in parts[:-1]:
+                    cur = cur.setdefault(p, {})
+                cur[parts[-1]] = val
+            return root
+
+        data = json.loads(self.ENV.read_text(encoding="utf-8"))
+        data_secs = {k for k, v in data.items()
+                     if isinstance(v, dict) and not k.startswith("_")
+                     and k not in ("schema_version", "sources")}
+        assert data_secs == {"weather", "time_of_day"}
+        for sec in sorted(data_secs):
+            assert unflatten(flatten(data[sec])) == data[sec], sec
+
+
 class TestM7Integration:
     """m7_ote 与 S1 仿真结果集成测试。"""
 
