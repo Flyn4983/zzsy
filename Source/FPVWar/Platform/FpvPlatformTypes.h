@@ -278,3 +278,225 @@ struct FPVWAR_API FPlatformConfig
 	FPlatformConfig() = default;
 };
 
+// ---------------------------------------------------------------
+// 分体式平台：部件、毁伤树、装配体
+// 所有装备（无人机/无人车/无人狗）均由多个部件按约束组装而成，
+// 每个部件独立承载损伤，损伤可沿树状结构向上传递，实现：
+//   1) 各部件独立运动自由度（桨叶转动、履带滚动、关节摆动等）
+//   2) 毒伤树评估（击中某部件后，损伤可沿父链向上累积，导致整体失效）
+// ---------------------------------------------------------------
+
+// 部件类型：定义该部件在装备中的功能角色
+UENUM(BlueprintType)
+enum class EPlatformComponentType : uint8
+{
+	Unknown       = 0  UMETA(DisplayName = "未知"),
+	// 飞行平台
+	MainBody      = 1  UMETA(DisplayName = "机身/主体"),
+	Rotor         = 2  UMETA(DisplayName = "桨叶/旋翼"),
+	Motor         = 3  UMETA(DisplayName = "电机"),
+	Propeller     = 4  UMETA(DisplayName = "螺旋桨"),
+	LandingGear   = 5  UMETA(DisplayName = "起落架"),
+	// 轮式/履带无人车
+	Chassis       = 6  UMETA(DisplayName = "底盘"),
+	Wheel         = 7  UMETA(DisplayName = "车轮"),
+	Track         = 8  UMETA(DisplayName = "履带"),
+	TrackLink     = 9  UMETA(DisplayName = "履带节"),
+	Suspension    = 10 UMETA(DisplayName = "悬挂"),
+	// 四足无人狗
+	Body          = 11 UMETA(DisplayName = "躯干"),
+	Leg           = 12 UMETA(DisplayName = "腿部"),
+	Joint         = 13 UMETA(DisplayName = "关节"),
+	Foot          = 14 UMETA(DisplayName = "足端"),
+	// 通用载荷与动力
+	Weapon        = 15 UMETA(DisplayName = "武器/载荷"),
+	AmmoBay       = 16 UMETA(DisplayName = "弹药仓"),
+	Battery       = 17 UMETA(DisplayName = "电池"),
+	FuelTank      = 18 UMETA(DisplayName = "油箱"),
+	// 感知与通信
+	Sensor        = 19 UMETA(DisplayName = "传感器"),
+	Antenna       = 20 UMETA(DisplayName = "天线/通信模块"),
+	Camera        = 21 UMETA(DisplayName = "摄像头/光电吊舱"),
+	Radar         = 22 UMETA(DisplayName = "雷达天线"),
+	// 其他
+	Other         = 99 UMETA(DisplayName = "其他")
+};
+
+// 单个平台部件：独立承载损伤、独立运动自由度、可挂载子部件
+USTRUCT(BlueprintType)
+struct FPVWAR_API FPlatformComponent
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Component")
+	FString ComponentId;            // 部件唯一标识（如 "Rotor_FL_01"）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Component")
+	FString ComponentName;          // 部件显示名称
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Component")
+	EPlatformComponentType ComponentType = EPlatformComponentType::Unknown;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Component")
+	FString ParentComponentId;      // 父部件ID（空则为根部件）
+
+	// 相对于父部件的位姿（若无父部件则为世界坐标）
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Component")
+	FVector RelativeLocation = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Component")
+	FRotator RelativeRotation = FRotator::ZeroRotator;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Component")
+	FVector RelativeScale = FVector(1.f, 1.f, 1.f);
+
+	// ---------- 损伤体系 ----------
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Damage")
+	float MaxDamage = 100.f;        // 该部件能承受的最大累积伤害
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Damage")
+	float CurrentDamage = 0.f;      // 当前累积伤害
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Damage")
+	float DamageTransferRatio = 0.3f; // 向父部件传递的损伤比例（0~1）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Damage")
+	bool bIsCritical = false;       // 是否关键部件（损坏后整体失效）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Damage")
+	bool bIsDestroyed = false;      // 是否已被摧毁
+
+	// 动画/状态标志（供蓝图/渲染读取）
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Component")
+	bool bIsOperational = true;     // 是否正常工作（未损坏且未被禁用）
+
+	FPlatformComponent() = default;
+
+	// 计算当前损伤比例（0~1，1表示完全损坏）
+	float GetDamageRatio() const
+	{
+		if (MaxDamage <= 0.f) return 1.f;
+		return FMath::Clamp(CurrentDamage / MaxDamage, 0.f, 1.f);
+	}
+
+	// 是否已损坏（超过阈值视为损坏）
+	bool IsDamaged() const { return GetDamageRatio() > 0.01f; }
+
+	// 是否已彻底摧毁（超过阈值视为摧毁）
+	bool IsFullyDestroyed() const { return GetDamageRatio() >= 1.f; }
+};
+
+// 毒伤树节点：描述部件之间的损伤传递关系
+USTRUCT(BlueprintType)
+struct FPVWAR_API FDamageTreeNode
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|DamageTree")
+	FString NodeId;                 // 节点ID（通常等于对应的ComponentId）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|DamageTree")
+	FString ComponentId;            // 对应的部件ID
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|DamageTree")
+	FString ParentNodeId;           // 父节点ID（空则为根节点）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|DamageTree")
+	TArray<FString> ChildNodeIds;   // 子节点ID列表
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|DamageTree")
+	float DamageTransferRatio = 0.3f; // 向父节点传递的损伤比例
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|DamageTree")
+	bool bIsCritical = false;       // 是否关键节点（损坏后整体失效）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|DamageTree")
+	float CurrentDamage = 0.f;      // 当前累积损伤
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|DamageTree")
+	float MaxDamage = 100.f;        // 最大承受损伤
+
+	FDamageTreeNode() = default;
+
+	float GetDamageRatio() const
+	{
+		if (MaxDamage <= 0.f) return 1.f;
+		return FMath::Clamp(CurrentDamage / MaxDamage, 0.f, 1.f);
+	}
+
+	bool IsDestroyed() const { return GetDamageRatio() >= 1.f; }
+};
+
+// 平台装配体：管理所有部件及其损伤传递关系
+USTRUCT(BlueprintType)
+struct FPVWAR_API FPlatformAssembly
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Assembly")
+	FString AssemblyId;             // 装配体唯一标识（通常等于平台ID）
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Assembly")
+	FString RootComponentId;        // 根部件ID
+
+	// 所有部件
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Assembly")
+	TMap<FString, FPlatformComponent> Components;
+
+	// 所有损伤树节点
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Assembly")
+	TMap<FString, FDamageTreeNode> DamageTreeNodes;
+
+	FPlatformAssembly() = default;
+
+	// 添加一个部件到装配体
+	void AddComponent(const FPlatformComponent& Component)
+	{
+		Components.Add(Component.ComponentId, Component);
+	}
+
+	// 添加一个损伤树节点
+	void AddDamageTreeNode(const FDamageTreeNode& Node)
+	{
+		DamageTreeNodes.Add(Node.NodeId, Node);
+	}
+
+	// 获取部件
+	const FPlatformComponent* GetComponent(const FString& ComponentId) const
+	{
+		return Components.Find(ComponentId);
+	}
+
+	FPlatformComponent* GetMutableComponent(const FString& ComponentId)
+	{
+		return Components.Find(ComponentId);
+	}
+
+	// 获取损伤树节点
+	const FDamageTreeNode* GetDamageTreeNode(const FString& NodeId) const
+	{
+		return DamageTreeNodes.Find(NodeId);
+	}
+
+	FDamageTreeNode* GetMutableDamageTreeNode(const FString& NodeId)
+	{
+		return DamageTreeNodes.Find(NodeId);
+	}
+
+	// 对指定部件施加伤害（会沿损伤树向上传递）
+	// 返回：实际施加的伤害量（可能被部分吸收）
+	float ApplyDamage(const FString& ComponentId, float DamageAmount);
+
+	// 获取整体损伤比例（0~1，1表示整体摧毁）
+	float GetOverallDamageRatio() const;
+
+	// 整体是否已摧毁（根部件损坏或任何关键部件损坏）
+	bool IsPlatformDestroyed() const;
+
+	// 获取所有已损坏的部件ID
+	TArray<FString> GetDamagedComponentIds() const;
+
+	// 获取所有已摧毁的部件ID
+	TArray<FString> GetDestroyedComponentIds() const;
+};
+

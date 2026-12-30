@@ -133,4 +133,42 @@ public:
 	 * 默认实现为空，子类可重写以读取特定参数。 */
 	UFUNCTION(BlueprintCallable, Category = "Platform|Config")
 	virtual void LoadFromConfig(const FPlatformConfig& Config);
+
+	// ---------- 分体式装备与毒伤树（作战试验核心） ----------
+	/** 获取平台装配体（包含所有部件及其损伤状态） */
+	UFUNCTION(BlueprintCallable, Category = "Platform|Damage")
+	virtual FPlatformAssembly GetPlatformAssembly() const = 0;
+
+	/** 设置平台装配体（由段一前处理器或UE编辑器注入） */
+	UFUNCTION(BlueprintCallable, Category = "Platform|Config")
+	virtual void SetPlatformAssembly(const FPlatformAssembly& Assembly) = 0;
+
+	/** 对指定部件施加伤害（自动沿损伤树向上传递）
+	 * @param ComponentId 目标部件ID
+	 * @param DamageAmount 伤害量
+	 * @param DamageType 伤害类型（弹道/爆炸/电磁/碰撞等）
+	 * @param HitLocation 击中位置（世界坐标，用于可视化特效）
+	 * @return 实际施加的伤害量（已扣除吸收） */
+	UFUNCTION(BlueprintCallable, Category = "Platform|Damage")
+	virtual float ApplyDamageToComponent(const FString& ComponentId, float DamageAmount, const FString& DamageType, const FVector& HitLocation) = 0;
+
+	/** 获取指定部件的损伤状态 */
+	UFUNCTION(BlueprintCallable, Category = "Platform|Damage")
+	virtual FPlatformComponent GetComponentDamageState(const FString& ComponentId) const = 0;
+
+	/** 获取整体损伤比例（0~1，1表示整体摧毁） */
+	UFUNCTION(BlueprintCallable, Category = "Platform|Damage")
+	virtual float GetOverallDamageRatio() const = 0;
+
+	/** 整体是否已摧毁（根部件损坏或任意关键部件损坏） */
+	UFUNCTION(BlueprintCallable, Category = "Platform|Damage")
+	virtual bool IsPlatformDestroyed() const = 0;
+
+	/** 获取所有已损坏的部件ID */
+	UFUNCTION(BlueprintCallable, Category = "Platform|Damage")
+	virtual TArray<FString> GetDamagedComponentIds() const = 0;
+
+	/** 获取所有已摧毁的部件ID */
+	UFUNCTION(BlueprintCallable, Category = "Platform|Damage")
+	virtual TArray<FString> GetDestroyedComponentIds() const = 0;
 };
