@@ -554,3 +554,9 @@
 - 挂账（网络解除后）：天气 HDRI/云/降水视觉变体下载（registry 词条已标）；
   sun_* 以真实天文历/实拍标定回填（Phase 5.4）；UE 运行时实拍验证雾/太阳应用
   （需有头/截图轮窗口）
+- 运行时实证（提交后补验，nullrhi 无头 L_Gen_mountain -game 双跑）：
+  设 FPV_RENDER_PROFILE 时 `[RENDER] 雾密度 1.118e-04/cm … 应用于 1 雾 actor` +
+  `太阳 elev=-20.0 azim=300.0 intensity=0.30 应用于 1 太阳`（父类 [SKY] 硬编码先跑、
+  子级覆盖在后，时序正确）；不设 env 的对照跑 `[RENDER]`=0 行/`[SKY]`=3 行
+  ⇒ **env 未设零行为变化**实锤。四出厂想定 run+report 全链冒烟同步过
+  （example clear/5000m 雾 7.8e-6 与父类晴天硬编码 7e-6 量级吻合=基线连续）

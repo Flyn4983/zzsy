@@ -15,8 +15,8 @@
 #   * 太阳三参数（高度/方位/强度）走表（time_of_day.sun_*，(自) 占位待标定）；
 #     缺值 fail-fast，不编造（optics 先例：加载宽容、消费方拒绝）。
 #
-# 消费方（现状）：宿主 run 产物 + report；UE 侧 env-var 通道
-# （FPV_RENDER_PROFILE → GameMode 应用）挂账 upgrade_notes。
+# 消费方（现状）：宿主 run 产物 + report；UE 侧 env-var 通道已接线
+# （FPV_RENDER_PROFILE → FpvWarGameMode::ApplyRenderProfile，nullrhi 无头实证）。
 from __future__ import annotations
 
 import math
@@ -92,8 +92,8 @@ def build_render_profile(env: EnvEffects, weather: str, time_of_day: str,
         "upgrade_notes": [
             "sun_* 为 (自) 占位（方向纪律已钉：noon 最大/night 月光档），"
             "待真实天文历/实拍标定回填（Phase 5.4）",
-            "UE 消费通道（FPV_RENDER_PROFILE env-var → GameMode 应用雾/太阳）挂账，"
-            "接入前本产物为宿主侧契约",
+            "UE 消费通道已接线（FpvWarGameMode::ApplyRenderProfile，nullrhi 无头实证："
+            "雾/太阳覆盖生效 + env 未设零行为变化）；实拍视觉验收挂账",
             "天气 HDRI/云/降水视觉变体仍缺（网络阻塞期挂账，见 scene_pack_registry）",
         ],
     }
