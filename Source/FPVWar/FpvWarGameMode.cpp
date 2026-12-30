@@ -21,6 +21,15 @@
 #include "TimerManager.h"
 #include "UObject/SoftObjectPath.h"
 #include "HAL/IConsoleManager.h"
+// S6 渲染剖面 (FPV_RENDER_PROFILE → render_profile.json): JSON 解析 + 雾/太阳
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/DirectionalLight.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Dom/JsonObject.h"
+#include "Misc/FileHelper.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 namespace
 {
@@ -38,6 +47,7 @@ AFpvWarGameMode::AFpvWarGameMode()
 void AFpvWarGameMode::BeginPlay()
 {
 	Super::BeginPlay();   // 天象/训练场/DefaultPawn/ "[FPV] GameMode ready"
+	ApplyRenderProfile(); // S6: 宿主渲染剖面覆盖父类晴天硬编码 (env 未设=零行为变化)
 
 	// P5-b: sim_env 竞技场带来一块 15km 见方的 WorldGridMaterial 顶板 (label UEB_Denver_000, z≈1.6km),
 	// 遮天空/污染 SkyLight。运行时拿不到 label (fname=StaticMeshActor_NNN) → 按几何特征拍除:
@@ -89,6 +99,75 @@ void AFpvWarGameMode::BeginPlay()
 	{
 		UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: 测试钩子 on (suicide=%d kill_all=%d)"), bSuicideHook ? 1 : 0, bKillAllHook ? 1 : 0);
 		GetWorldTimerManager().SetTimer(TestTimer, this, &AFpvWarGameMode::TestTick, 0.2f, true);
+	}
+}
+
+void AFpvWarGameMode::ApplyRenderProfile()
+{
+	// S6 表驱动渲染: 宿主 `python3 -m testbed run` 产出的 render_profile.json
+	// (雾密度=Koschmieder 单源推导, 太阳=环境效应表 sun_* 字段)。
+	// env FPV_RENDER_PROFILE=<路径>; 未设⇒父类默认天空原样 (零行为变化)。
+	const FString Path = FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_RENDER_PROFILE"));
+	if (Path.IsEmpty()) return;
+
+	FString Raw;
+	if (!FFileHelper::LoadFileToString(Raw, *Path))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[RENDER] FPV_RENDER_PROFILE 指向的文件读不到: %s — 保留默认天空"), *Path);
+		return;
+	}
+	TSharedPtr<FJsonObject> Root;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Raw);
+	FString Schema;
+	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid()
+		|| !Root->TryGetStringField(TEXT("schema"), Schema)
+		|| Schema != TEXT("render_profile/1"))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[RENDER] %s 不是 render_profile/1 — 保留默认天空"), *Path);
+		return;
+	}
+	UWorld* W = GetWorld();
+
+	// 雾: density_per_cm=null (想定未给 visibility) ⇒ 显式跳过, 不编造
+	const TSharedPtr<FJsonObject>* Fog = nullptr;
+	double Dens = 0.0;
+	if (Root->TryGetObjectField(TEXT("fog"), Fog) && Fog && (*Fog).IsValid()
+		&& (*Fog)->TryGetNumberField(TEXT("density_per_cm"), Dens) && Dens > 0.0)
+	{
+		int32 N = 0;
+		for (TActorIterator<AExponentialHeightFog> It(W); It; ++It)
+		{
+			if (UExponentialHeightFogComponent* F = It->GetComponent())
+			{
+				F->SetFogDensity((float)Dens);
+				++N;
+			}
+		}
+		UE_LOG(LogTemp, Warning, TEXT("[RENDER] 雾密度 %.3e/cm (Koschmieder 单源) 应用于 %d 雾 actor%s"),
+			Dens, N, N ? TEXT("") : TEXT(" — 图内无雾 actor, 未生效"));
+	}
+
+	// 太阳: 姿态 = (pitch:-elevation, yaw:azimuth) 与父类黄昏硬编码同一口径; 强度走表
+	const TSharedPtr<FJsonObject>* Sun = nullptr;
+	double Elev = 0.0, Azi = 0.0, Inten = 0.0;
+	if (Root->TryGetObjectField(TEXT("sun"), Sun) && Sun && (*Sun).IsValid()
+		&& (*Sun)->TryGetNumberField(TEXT("elevation_deg"), Elev)
+		&& (*Sun)->TryGetNumberField(TEXT("azimuth_deg"), Azi)
+		&& (*Sun)->TryGetNumberField(TEXT("intensity"), Inten))
+	{
+		int32 N = 0;
+		for (TActorIterator<ADirectionalLight> It(W); It; ++It)
+		{
+			It->SetActorRotation(FRotator((float)-Elev, (float)Azi, 0.f));
+			if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
+			{
+				L->SetMobility(EComponentMobility::Movable);
+				L->SetIntensity((float)Inten);
+			}
+			++N;
+		}
+		UE_LOG(LogTemp, Warning, TEXT("[RENDER] 太阳 elev=%.1f azim=%.1f intensity=%.2f 应用于 %d 太阳%s"),
+			Elev, Azi, Inten, N, N ? TEXT("") : TEXT(" — 图内无方向光, 未生效"));
 	}
 }
 

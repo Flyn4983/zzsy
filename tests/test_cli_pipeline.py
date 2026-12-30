@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import subprocess
 import sys
@@ -76,13 +77,14 @@ class TestValidate:
 
 
 class TestRun:
-    def test_run_produces_six_files(self, tmp_path):
+    def test_run_produces_seven_files(self, tmp_path):
         out = tmp_path / "run"
         proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(out), "--ticks", "5")
         assert proc.returncode == 0, proc.stderr
         for name in ("events.jsonl", "world_state.json",
-                     "perception_snapshot.json", "link_events.jsonl",
-                     "trajectory.jsonl", "run_manifest.json"):
+                     "perception_snapshot.json", "render_profile.json",
+                     "link_events.jsonl", "trajectory.jsonl",
+                     "run_manifest.json"):
             assert (out / name).exists(), name
 
         # manifest：hash 与直接编译一致，ticks/dt/事件数自洽
@@ -190,8 +192,26 @@ class TestRun:
             proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(out), "--ticks", "20")
             assert proc.returncode == 0, proc.stderr
         for name in ("events.jsonl", "link_events.jsonl",
-                     "trajectory.jsonl", "run_manifest.json"):
+                     "trajectory.jsonl", "render_profile.json",
+                     "run_manifest.json"):
             assert (out_a / name).read_bytes() == (out_b / name).read_bytes(), name
+
+    def test_run_render_profile_contract(self, tmp_path):
+        """S6：render_profile.json 落盘且 manifest.render 摘要与产物一致（契约钉）。"""
+        out = tmp_path / "run"
+        proc = run_cli("run", str(EXAMPLE_YAML), "--out", str(out), "--ticks", "5")
+        assert proc.returncode == 0, proc.stderr
+        prof = json.loads((out / "render_profile.json").read_text(encoding="utf-8"))
+        assert prof["schema"] == "render_profile/1"
+        assert prof["weather"] == "clear" and prof["time_of_day"] == "noon"
+        # example 想定 visibility_m=5000 ⇒ 雾密度=ln(1/0.02)/5000/100（单源手算钉）
+        assert math.isclose(prof["fog"]["density_per_cm"],
+                            math.log(50.0) / 5000.0 / 100.0, rel_tol=1e-12)
+        manifest = json.loads((out / "run_manifest.json").read_text(encoding="utf-8"))
+        assert manifest["render"]["fog_density_per_cm"] == prof["fog"]["density_per_cm"]
+        assert manifest["render"]["sun_elevation_deg"] == prof["sun"]["elevation_deg"]
+        assert manifest["render"]["file"] == "render_profile.json"
+        assert "render: fog_density_per_cm=" in proc.stdout
 
     def test_run_trajectory_sampling_and_manifest(self, tmp_path):
         """M6：trajectory.jsonl 采样间隔=trace_sample_hz（含 t=0/末帧）；

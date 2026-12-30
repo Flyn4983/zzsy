@@ -37,11 +37,16 @@ class WeatherEffect:
 
 @dataclass(frozen=True)
 class TimeOfDayEffect:
-    """昼夜 → 光照/红外加成/电池容量因子"""
+    """昼夜 → 光照/红外加成/电池容量因子（sun_* 为 S6 渲染层可选字段）"""
     name: str
     ambient_light: float
     eo_ir_bonus: float
     battery_capacity_factor: float
+    # S6 渲染太阳参数（老表可无 ⇒ None，加载宽容同 optics 先例；渲染消费方
+    # testbed/s0/render_profile.py 缺值 fail-fast，不编造）
+    sun_elevation_deg: "float | None" = None
+    sun_azimuth_deg: "float | None" = None
+    sun_intensity: "float | None" = None
 
 
 @dataclass(frozen=True)
@@ -115,11 +120,19 @@ class EnvEffects:
 
         tod: Dict[str, TimeOfDayEffect] = {}
         for name, e in (data.get("time_of_day") or {}).items():
+            if name.startswith("_"):  # 表内注释键（_comment）不当事词条
+                continue
             te = TimeOfDayEffect(
                 name=name,
                 ambient_light=float(e["ambient_light"]),
                 eo_ir_bonus=float(e["eo_ir_bonus"]),
                 battery_capacity_factor=float(e["battery_capacity_factor"]),
+                sun_elevation_deg=(None if e.get("sun_elevation_deg") is None
+                                   else float(e["sun_elevation_deg"])),
+                sun_azimuth_deg=(None if e.get("sun_azimuth_deg") is None
+                                 else float(e["sun_azimuth_deg"])),
+                sun_intensity=(None if e.get("sun_intensity") is None
+                               else float(e["sun_intensity"])),
             )
             if not 0.0 <= te.ambient_light <= 1.0:
                 raise EnvEffectsError(f"昼夜 {name} ambient_light 越界")
@@ -127,6 +140,13 @@ class EnvEffects:
                 raise EnvEffectsError(f"昼夜 {name} eo_ir_bonus 越界")
             if not 0.5 <= te.battery_capacity_factor <= 1.0:
                 raise EnvEffectsError(f"昼夜 {name} battery_capacity_factor 越界")
+            # S6 渲染字段值域闸（存在才闸，语义标定是 5.4 的事）
+            if te.sun_elevation_deg is not None and not -90.0 <= te.sun_elevation_deg <= 90.0:
+                raise EnvEffectsError(f"昼夜 {name} sun_elevation_deg 须在 [-90,90]: {te.sun_elevation_deg}")
+            if te.sun_azimuth_deg is not None and not 0.0 <= te.sun_azimuth_deg < 360.0:
+                raise EnvEffectsError(f"昼夜 {name} sun_azimuth_deg 须在 [0,360): {te.sun_azimuth_deg}")
+            if te.sun_intensity is not None and not 0.0 <= te.sun_intensity <= 20.0:
+                raise EnvEffectsError(f"昼夜 {name} sun_intensity 须在 [0,20]: {te.sun_intensity}")
             tod[name] = te
 
         if not weather or not tod:

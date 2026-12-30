@@ -90,6 +90,7 @@ private:
 	// ---- 测试钩子
 	void TestDetonate();       // P3: FPV_TEST_DETONATE 对目标1结算 200 伤害
 	void TestTick();           // P4: FPV_TEST_AAA_SUICIDE / FPV_TEST_KILL_ALL 节拍钩子
+	void ApplyRenderProfile(); // S6: env FPV_RENDER_PROFILE → render_profile.json 覆盖雾/太阳 (表驱动)
 
 	// ---- 数字试验场·实弹火控 A/B 靶场 (-FCTest): 空地只留"一门炮 + 一架脚本航路靶机", 用最近接近距离分级 Mode0(裸真值提前) vs Mode1(Kalman+PIP)
 	void SetupFcTestRig();

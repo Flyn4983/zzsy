@@ -11,7 +11,8 @@
 - validate：``testbed.s0.scenario_compiler.ScenarioCompiler().compile()``；
 - run：``testbed.s1.scenario_adapter.build_s1_from_package`` 建核，
   ``kernel.step(dt)`` 推进 N tick，导出 events.jsonl / world_state.json /
-  perception_snapshot.json / link_events.jsonl / trajectory.jsonl /
+  perception_snapshot.json / render_profile.json / link_events.jsonl /
+  trajectory.jsonl /
   run_manifest.json；事件行
   payload 直接落 dict（不双重序列化，m7 importer 对 dict 直接消费）；payload
   未点名实体时 platform_id 记 "UNKNOWN"
@@ -126,6 +127,18 @@ def cmd_run(args: argparse.Namespace) -> int:
         _err(f"感知快照被数据闸拒绝: {exc}")
         return EXIT_BAD_INPUT
 
+    # 1.7) 渲染剖面（S6 表驱动）：雾密度与 s2 Koschmieder 单源推导、太阳三参数
+    #      走表；产物随 run 落盘（UE 消费通道挂账，产物先行=契约先行）
+    from testbed.s0.render_profile import RenderProfileError, build_render_profile
+    scene_env = pkg.scene.get("environment") or {}
+    try:
+        render_profile = build_render_profile(
+            env, str(scene_env.get("weather")), str(scene_env.get("time_of_day")),
+            scene_env.get("visibility_m"))
+    except RenderProfileError as exc:
+        _err(f"渲染剖面被数据闸拒绝: {exc}")
+        return EXIT_BAD_INPUT
+
     # 2) 建核（s1 适配器；参数闸拒 ⇒ 想定语义非法，归 2）
     try:
         kernel, scenario = build_s1_from_package(pkg)
@@ -224,6 +237,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         with (out_dir / "trajectory.jsonl").open("w", encoding="utf-8") as f:
             for rec in samples_out:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        (out_dir / "render_profile.json").write_text(
+            json.dumps(render_profile, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8")
         (out_dir / "world_state.json").write_text(
             json.dumps(world_state, ensure_ascii=False, indent=2), encoding="utf-8")
         (out_dir / "perception_snapshot.json").write_text(
@@ -243,6 +259,15 @@ def cmd_run(args: argparse.Namespace) -> int:
                 "n_platforms": snap["n_platforms"],
                 "n_pairs": len(snap["pairwise"]),
                 "snapshot": "perception_snapshot.json",
+            },
+            # S6 渲染剖面（表驱动）：摘要入 manifest，全量在 render_profile.json
+            "render": {
+                "schema": render_profile["schema"],
+                "weather": render_profile["weather"],
+                "time_of_day": render_profile["time_of_day"],
+                "fog_density_per_cm": render_profile["fog"]["density_per_cm"],
+                "sun_elevation_deg": render_profile["sun"]["elevation_deg"],
+                "file": "render_profile.json",
             },
             "link": {
                 "n_link_events": len(link_events_out),
@@ -270,11 +295,15 @@ def cmd_run(args: argparse.Namespace) -> int:
     print(f"  ticks: {args.ticks}  dt_s: {dt}  events: {len(events_out)}")
     print(f"  perception: {snap['weather']}/{snap['time_of_day']} "
           f"{snap['n_platforms']} 平台 {len(snap['pairwise'])} 对")
+    fd = render_profile["fog"]["density_per_cm"]
+    print(f"  render: fog_density_per_cm={fd} "
+          f"sun_elev_deg={render_profile['sun']['elevation_deg']}")
     print(f"  link: m1_channel × {len(layer.entity_ids)} 实体 "
           f"link_events: {len(link_events_out)}")
     print(f"  -> {out_dir / 'events.jsonl'}")
     print(f"  -> {out_dir / 'world_state.json'}")
     print(f"  -> {out_dir / 'perception_snapshot.json'}")
+    print(f"  -> {out_dir / 'render_profile.json'}")
     print(f"  -> {out_dir / 'link_events.jsonl'}")
     print(f"  -> {out_dir / 'trajectory.jsonl'}")
     print(f"  -> {out_dir / 'run_manifest.json'}")

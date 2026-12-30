@@ -530,3 +530,27 @@
   六件套+采样间隔+mission 形状/无轨迹显式出证）；全量回归 **1067 passed, 0 failed**
 - 残留（登记在案）：判据几何坐标为 (自) 占位，真实地形/航线回补后按实地标定；
   毁伤/失联/电池类判据待 UE 交战链/电源模型接入后由 pending_model 改绑
+
+### 25. 审查 S6 离线子集：表驱动渲染剖面（雾单源 + 太阳入表 + UE 消费通道）
+- 侦察结论（explorer 只读）：UE 天象全在父类 GameMode **晴天黄昏硬编码**（雾 7e-6/
+  太阳 -38°35'/9.0，不读任何表）；`FpvEnvironment` 数值天气子系统 `SetEnvironmentState`
+  零调用者；host→UE 通道不存在；生成关卡四件套纯默认属性；无任何测试钉渲染
+- 无网络期可落地口径：**渲染参数全部从表/想定派生**，产物先行=契约先行：
+  ① 环境表 time_of_day 六词条 +`sun_elevation_deg/sun_azimuth_deg/sun_intensity`
+     （(自) 占位；方向纪律钉：noon 高度角/强度全局最大、night 高度角<0 月光档
+     强度最小——S8 同手法）；加载器可选字段+值域闸+`_comment` 键跳过
+  ② 新建 `testbed/s0/render_profile.py`：纯函数派生——**雾密度零新增表数值**，
+     由 optics.contrast_epsilon × 想定 visibility_m 经 Koschmieder 推导
+     σ=ln(1/ε)/V→UE per cm，**与 s2 感知闸门单源**（画面雾与探测概率永不分叉，
+     锚点 R=V 处 T≡ε 机检钉）；visibility 未给⇒density 显式 null 不编造
+  ③ CLI run 第 7 产物 `render_profile.json` + manifest.render 摘要 + stdout 行
+     （maritime 夜雾 350m → 1.12e-4/cm ≈ 父类晴天硬编码 16 倍，方向合理）
+  ④ UE 消费通道：`AFpvWarGameMode::ApplyRenderProfile()`——env `FPV_RENDER_PROFILE`
+     指向产物则覆盖图内雾密度/太阳姿态强度（schema 串与 Python 逐字同源），
+     **env 未设=零行为变化**；Build.sh BUILD_EXIT=0
+- 机检 +16（表方向纪律/值域反例 4；派生锚点/显式缺口/防御拒 7；CLI 契约+七件套/
+  逐字节确定 2；UE 镜像——header 声明/schema 串/API/契约键/BeginPlay 挂钩 4——
+  其中 1 项并入既有文件计数口径后全量 1083 passed, 0 failed）
+- 挂账（网络解除后）：天气 HDRI/云/降水视觉变体下载（registry 词条已标）；
+  sun_* 以真实天文历/实拍标定回填（Phase 5.4）；UE 运行时实拍验证雾/太阳应用
+  （需有头/截图轮窗口）
