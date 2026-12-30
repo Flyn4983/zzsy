@@ -9,6 +9,7 @@
 - 系数语义与 s0 一致（乘法因子，1.0=无影响），数值待虚拟试验回填（Phase 5.4）；
 - 重放主张：同 master_seed + 同 run_index 两跑逐位一致（numpy 后端）。
 """
+from testbed.s2.comms_preview import COMMS_RULE, derive_m1_comms_eff
 from testbed.s2.perception import (
     PERCEPTION_STREAM_NAMES,
     DetectionResult,
@@ -20,6 +21,7 @@ from testbed.s2.perception import (
 from testbed.s2.snapshot import SNAPSHOT_SCHEMA, build_snapshot
 
 __all__ = [
+    "COMMS_RULE",
     "PERCEPTION_STREAM_NAMES",
     "SNAPSHOT_SCHEMA",
     "DetectionResult",
@@ -28,4 +30,5 @@ __all__ = [
     "PerceptionRng",
     "SensorSpec",
     "build_snapshot",
+    "derive_m1_comms_eff",
 ]

@@ -374,3 +374,17 @@
   detect 出参复算、快照 pairwise 逐值复算（含 T）；roundtrip 契约
   data_secs 加 optics
 - 全量回归 **990 passed, 0 failed**
+
+### 16. comms_quality 列的消费方：一阶派生 m1 信道参数（零 m1 契约变更）
+- 新 `testbed/s2/comms_preview.py::derive_m1_comms_eff(env×本征×(1−em干扰))`：
+  产出可直接注入 m1 `eff` 的 {video_loss_rate, ctrl_loss_rate, insertion_db}；
+  **值域真源 import `m1_channel.params.FLOAT_PARAMS`**（词表零复制，m1 漂移即红），
+  派生值越域双保险断言；延迟类参数不派生（无登记规则，编造即失职）
+- 一阶线性规则文本（COMMS_RULE）随出参携带，Phase 5.4 回填标定曲线后替换；
+  m6 harness 实例化 m1 消费该参数并 step 的接线继续挂账（upgrade_notes 改写）
+- 快照增 `comms_preview` 块：em 水平 + 表 env 系数 + 逐平台派生三元组
+- 冒烟（example）：drone q_eff=1.0×0.9×(1−0.1)=0.81 → insertion_db=4.75=0.19×25
+  逐值人工复算正确
+- 机检 +8：值域镜像 m1 契约、干净链路零退化、干扰/质量双向单调、全域组合
+  落域断言、全压饱和=值域上界、[0,1] 域 fail-fast、快照逐平台复算
+- 全量回归 **1001 passed, 0 failed**

@@ -14,6 +14,7 @@ import math
 from typing import Any, Dict, List
 
 from testbed.s0.env_effects import EnvEffects
+from testbed.s2.comms_preview import COMMS_RULE, derive_m1_comms_eff
 from testbed.s2.perception import PerceptionError, PerceptionModel
 
 SNAPSHOT_SCHEMA = "s2_perception_snapshot/2"  # /2: EO/IR 吃场景能见度闸门（审查 S4）
@@ -21,8 +22,8 @@ SNAPSHOT_SCHEMA = "s2_perception_snapshot/2"  # /2: EO/IR 吃场景能见度闸�
 UPGRADE_NOTES = [
     "range_ref_m 现为场景对角线推导；待想定包出现装备级传感器距离参数后改读词条",
     "一阶平方反比 + 乘法质量合成；回填通道衰减曲线（虚拟试验 Phase 5.4）后升级",
-    "comms_quality 尚未接 m1 信道（需装配层把 em_interference/表系数注入 "
-    "insertion_db 与 p_ok 合成，属 m1 契约变更，单独一轮做）",
+    "comms 一阶派生已由 comms_preview 产出（表×本征×电磁干扰 → m1 eff 建议，"
+    "值域真源 m1 契约 import）；m6 harness 实例化 m1 消费该参数并 step 的接线待办",
     "EO/IR 同时受 eo_ir_quality（天气级表系数）与 visibility_m（场景级 "
     "Koschmieder）双重衰减——一阶叠乘，Phase 5.4 回填后统一为单一大气模型",
     "雷达一阶不受能见度影响；雨衰/雾衰通道待回填后并入 optics 模型",
@@ -63,6 +64,12 @@ def build_snapshot(pkg: Any, env: EnvEffects) -> Dict[str, Any]:
         if not math.isfinite(visibility_m) or visibility_m <= 0.0:
             raise PerceptionError(
                 f"scene.environment.visibility_m 须为正有限数，实得 {visibility_m!r}")
+
+    # comms 一阶派生入参：电磁干扰水平（编译器缺省注入 0.0，与想定缺键同语义）
+    em_level = float(environment.get("em_interference_level", 0.0))
+    if not math.isfinite(em_level) or not 0.0 <= em_level <= 1.0:
+        raise PerceptionError(
+            f"scene.environment.em_interference_level 须为 [0,1] 有限数，实得 {em_level!r}")
 
     model = PerceptionModel(env, rng=None)  # 概率预览不取随机数
 
@@ -136,6 +143,23 @@ def build_snapshot(pkg: Any, env: EnvEffects) -> Dict[str, Any]:
             "wind_typical_mps": env.weather[weather].wind_typical_mps,
             # 场景给了实际风速则以场景为准（表值只是该天气的典型缺省）
             "wind_speed_mps_scenario": environment.get("wind_speed_mps"),
+        },
+        "comms_preview": {
+            # 审查挂账：comms_quality 列的派生消费方（m1 eff 建议，一阶规则）
+            "em_interference_level": em_level,
+            "env_comms_quality": env.weather[weather].comms_quality,
+            "rule": COMMS_RULE,
+            "consumer": "m1_channel eff（harness 接线待办见 upgrade_notes）",
+            "per_platform": [
+                {
+                    "platform_id": p.id,
+                    "platform_comms_quality": _platform_quality(p, "comms_quality"),
+                    "derived": derive_m1_comms_eff(
+                        env.weather[weather].comms_quality,
+                        _platform_quality(p, "comms_quality"), em_level),
+                }
+                for p in pkg.platforms
+            ],
         },
         "upgrade_notes": list(UPGRADE_NOTES),
     }

@@ -315,6 +315,59 @@ class TestVisibilityGate:
         assert res_off.visibility_m is None and res_off.transmittance == 1.0
 
 
+class TestCommsPreview:
+    """comms_quality 列的一阶派生（→ m1 eff 建议）：值域真源、单调、fail-fast。"""
+
+    def test_param_ids_mirror_m1_contract(self):
+        from testbed.modules.m1_channel.params import FLOAT_PARAMS as M1F
+        from testbed.s2.comms_preview import derive_m1_comms_eff
+        d = derive_m1_comms_eff(1.0, 1.0, 0.0)
+        keys = {k for k in d if k not in ("q_eff", "rule")}
+        assert keys == {"video_loss_rate", "ctrl_loss_rate", "insertion_db"}
+        assert keys <= set(M1F)  # 值域词表必须是 m1 契约的子集
+
+    def test_clean_link_zero_degradation(self):
+        from testbed.s2.comms_preview import derive_m1_comms_eff
+        d = derive_m1_comms_eff(1.0, 1.0, 0.0)
+        assert d["q_eff"] == 1.0
+        assert d["video_loss_rate"] == 0.0
+        assert d["ctrl_loss_rate"] == 0.0
+        assert d["insertion_db"] == 0.0
+
+    def test_monotone_in_interference_and_quality(self):
+        from testbed.s2.comms_preview import derive_m1_comms_eff
+        db = [derive_m1_comms_eff(1.0, 1.0, em)["insertion_db"] for em in (0.0, 0.3, 0.9)]
+        assert db[0] < db[1] < db[2]
+        loss = [derive_m1_comms_eff(q, 1.0, 0.0)["video_loss_rate"] for q in (1.0, 0.6, 0.2)]
+        assert loss[0] < loss[1] < loss[2]
+
+    def test_derived_values_inside_m1_domains(self):
+        from testbed.modules.m1_channel.params import FLOAT_PARAMS as M1F
+        from testbed.s2.comms_preview import derive_m1_comms_eff
+        for env_q in (0.0, 0.35, 1.0):
+            for plat_q in (0.0, 0.5, 1.0):
+                for em in (0.0, 0.5, 1.0):
+                    d = derive_m1_comms_eff(env_q, plat_q, em)
+                    for k in ("video_loss_rate", "ctrl_loss_rate", "insertion_db"):
+                        lo, hi = M1F[k]["range"]
+                        assert lo <= d[k] <= hi, (env_q, plat_q, em, k)
+
+    def test_total_jam_saturates_at_domain_max(self):
+        from testbed.s2.comms_preview import derive_m1_comms_eff
+        d = derive_m1_comms_eff(1.0, 1.0, 1.0)
+        assert d["q_eff"] == 0.0
+        assert d["insertion_db"] == 25.0  # m1 值域上界（域 import 规则的边界值）
+
+    @pytest.mark.parametrize("bad", [-0.1, 1.5, float("nan"), float("inf"), "x"])
+    def test_domain_fail_fast(self, bad):
+        from testbed.s2.comms_preview import derive_m1_comms_eff
+        with pytest.raises(ValueError):
+            derive_m1_comms_eff(bad, 1.0, 0.0)
+        with pytest.raises(ValueError):
+            derive_m1_comms_eff(1.0, bad, 0.0)
+        with pytest.raises(ValueError):
+            derive_m1_comms_eff(1.0, 1.0, bad)
+
 class TestPerceptionSnapshot:
     """想定初始态势快照（CLI run 第 4 产物）：结构、溯源、物理方向性。"""
 
@@ -391,6 +444,24 @@ class TestPerceptionSnapshot:
                 qeo[row["observer"]]["radar_quality_eff"],
                 qeo[row["target"]]["radar_quality_eff"]) * geo))
 
+    def test_snapshot_carries_comms_preview(self, snap, pkg):
+        from testbed.modules.m1_channel.params import FLOAT_PARAMS as M1F
+        env = EnvEffects.load(ENV_PATH)
+        cp = snap["comms_preview"]
+        assert cp["env_comms_quality"] == env.weather[snap["weather"]].comms_quality
+        assert cp["em_interference_level"] == \
+            pkg.scene["environment"].get("em_interference_level", 0.0)
+        assert len(cp["per_platform"]) == snap["n_platforms"]
+        for entry, p in zip(cp["per_platform"], pkg.platforms):
+            assert entry["platform_id"] == p.id
+            d = entry["derived"]
+            q_eff = (cp["env_comms_quality"] * p.sensor.comms_quality
+                     * (1.0 - cp["em_interference_level"]))
+            assert d["q_eff"] == pytest.approx(q_eff)
+            assert d["insertion_db"] == pytest.approx((1.0 - q_eff) * M1F["insertion_db"]["range"][1])
+        assert "m1_channel" in cp["consumer"]
+
+
     def test_power_preview_passthrough(self, snap, pkg):
         """功耗/电池因子逐列透传表值；组合=乘法；场景实际风速优先呈现。"""
         env = EnvEffects.load(ENV_PATH)
@@ -403,5 +474,5 @@ class TestPerceptionSnapshot:
         assert pw["wind_typical_mps"] == env.weather[wx].wind_typical_mps
         assert pw["wind_speed_mps_scenario"] == \
             pkg.scene["environment"].get("wind_speed_mps")
-        assert any("comms_quality" in n for n in snap["upgrade_notes"]), \
+        assert any("comms" in n and "harness" in n for n in snap["upgrade_notes"]), \
             "未接线消费方必须显式登记在快照里，不许静默缺失"
