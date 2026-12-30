@@ -222,6 +222,17 @@ class TestAuditGuards:
         drone["chassis"] = {"max_speed_mps": 12.0}
         self._compile_bad(tmp_path, yaml.safe_dump(data, allow_unicode=True), "语义外")
 
+    def test_camera_fov_over_optical_domain_rejected(self, tmp_path):
+        """审查 M5：相机 fov 360° 是转台覆盖不是光学视场角，(0,180] 域闸拒绝。"""
+        content = EXAMPLE_YAML.read_text(encoding="utf-8")
+        content = content.replace("fov_deg: 90.0", "fov_deg: 360.0", 1)
+        self._compile_bad(tmp_path, content, "fov_deg")
+
+    def test_camera_mount_unknown_rejected(self, tmp_path):
+        content = EXAMPLE_YAML.read_text(encoding="utf-8")
+        content = content.replace('mount: "front"', 'mount: "shoulder"', 1)
+        self._compile_bad(tmp_path, content, "mount")
+
     def test_quadruped_wheel_fields_rejected(self, tmp_path):
         """腿式底盘只许速度语义：wheel_base_m 出现即拒（轴距对腿没有物理意义）。"""
         content = EXAMPLE_YAML.read_text(encoding="utf-8")

@@ -85,6 +85,7 @@
         },
         "path": "ArtSrc/osm/denver_rel.json",
         "upgrade_notes": [
+          "零建筑残件（relations/节点为主）：只作来源留档，禁止当街区生成数据用",
           "原始 Overpass 抓取，待解析为 parsed_metrics 后供程序化生成器使用"
         ]
       },
@@ -102,6 +103,7 @@
         },
         "path": "ArtSrc/osm/denver_rel_1200m.json",
         "upgrade_notes": [
+          "零建筑残件（relations/节点为主）：只作来源留档，禁止当街区生成数据用",
           "原始 Overpass 抓取，待解析为 parsed_metrics 后供程序化生成器使用"
         ]
       },

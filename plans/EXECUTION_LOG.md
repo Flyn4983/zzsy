@@ -434,3 +434,16 @@
   四足 wheel_base 反例（出厂想定全过闸正例自动继承新闸）
 - 审查表 §7 加 S10 行；建议项余 S2/S3/S6（资产层，待网络/引擎能力）
 - 全量回归 **1018 passed, 0 failed**
+
+### 20. 审查 M5/M7/M8 收割：出厂数据卫生 + 相机光学域闸 + 注册表残件标注
+- **M5**：mountain `random_seed`/`trial_id` 非法日期 20261232→20261231；
+  maritime 桅杆转台相机 `fov_deg 360→90`（360° 是转台方位覆盖，不是光学视场角）；
+  编译器新增**相机 fov (0,180] 光学域闸 + mount 词表闸**（VALID_MOUNT 空旋钮激活）
+  + 传感器 fov (0,360] 闸；机检加 trial_id/seed 日历合法性（整包想定扫描）
+- **M7**：注册表生成器对 buildings=0 的 Overpass 残件（denver_rel 系列）注入
+  "只作来源留档，禁止当街区生成数据用"显式标注并重生成注册表（+2 行 JSON）；
+  机检钉"零建筑必有标注"——缺口不许静默
+- **M8**：tools/README CityBattle 出生点符号与 FpvWarGameMode.cpp 归一 (-100,-800)
+- 机检 +4（相机 fov 反例、mount 反例、trial 日期合法性、零建筑标注）
+- 审查备忘项余 M1-M4/M6（判据几何 m7 接线时补、DroneFly/MountainBattle 留档类）
+- 全量回归 **1022 passed, 0 failed**

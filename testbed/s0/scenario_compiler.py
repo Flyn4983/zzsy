@@ -490,11 +490,25 @@ class ScenarioCompiler:
 
         # assets
         assets_raw = raw.get("assets", {})
-        for s in assets_raw.get("sensors", []):  # 审查 S10：传感器 type 词表闸
+        for c in assets_raw.get("cameras", []):  # 审查 M5/S10：光学 FOV 域 + mount 词表闸
+            fov = float(c.get("fov_deg", 90.0))
+            if not (0.0 < fov <= 180.0):
+                self.errors.append(
+                    f"相机 {c.get('id', '?')} fov_deg {fov} 越出光学域 (0,180]——"
+                    "360° 是转台方位覆盖范围，不是光学视场角")
+            mnt = c.get("mount", "front")
+            if mnt not in self.VALID_MOUNT:
+                self.errors.append(
+                    f"相机 {c.get('id', '?')} mount {mnt} 不合法，允许：{self.VALID_MOUNT}")
+        for s in assets_raw.get("sensors", []):  # 审查 S10：传感器 type 词表 + FOV 域闸
             st = s.get("type", "radar")
             if st not in self.VALID_SENSOR_TYPE:
                 self.errors.append(f"传感器 {s.get('id', '?')} type {st} 不合法，"
                                    f"允许：{self.VALID_SENSOR_TYPE}")
+            fov_s = float(s.get("fov_deg", 360.0))
+            if not (0.0 < fov_s <= 360.0):
+                self.errors.append(
+                    f"传感器 {s.get('id', '?')} fov_deg {fov_s} 越出 (0,360]")
         assets: Dict[str, Any] = {
             "cameras": [
                 CameraAsset(

@@ -187,7 +187,7 @@ conditions:
   initial:
     spawn_point: [120.0, 400.0, 55.0]
     home_point: [120.0, 400.0, 55.0]
-    random_seed: 20261232
+    random_seed: 20261231
     stream_map:
       m1_video: 31
       m1_ctrl: 32
@@ -240,7 +240,7 @@ gui:
   split_screen_layout: "2x2"
 
 evaluation:
-  trial_id: "OT_20261232_001"
+  trial_id: "OT_20261231_001"
   trial_name: "山地暴雨四足渗透侦察试验"
   conf_level: 0.95
   min_trials: 4

@@ -87,6 +87,16 @@ class TestRegistryContract:
         assert any(b.meta.get("buildings", 0) > 100 for b in parsed), \
             "parsed 街区应有百级以上建筑"
 
+    def test_zero_building_entries_annotated(self, registry):
+        """审查 M7：零建筑的 Overpass 残件（relations 抓取）必须带显式警示标注，
+        禁止静默挂在 city_blocks 集里被当可用生成数据选中。"""
+        raw = [b for b in registry.assets["city_blocks"]
+               if b.meta.get("format") == "overpass_raw"]
+        zeros = [b for b in raw if b.meta.get("buildings", 0) == 0]
+        for b in zeros:
+            assert any("零建筑" in n for n in b.upgrade_notes), \
+                f"{b.id} 零建筑但无标注（缺口不许静默）"
+
     def test_committed_registry_fresh(self):
         """已提交 JSON 必须与扫描器当前输出一致（防改扫描器忘重生成）"""
         out = Path("/tmp/opencode/scene_pack_fresh.json")

@@ -163,7 +163,10 @@ class ScenePackScanner:
                 path=_rel(f),
                 license=LICENSE_OSM,
                 asset_maturity=MATURITY_VENDOR_REAL,
-                upgrade_notes=["原始 Overpass 抓取，待解析为 parsed_metrics 后供程序化生成器使用"],
+                upgrade_notes=(["原始 Overpass 抓取，待解析为 parsed_metrics 后供程序化生成器使用"]
+                             if n_build else
+                             ["零建筑残件（relations/节点为主）：只作来源留档，禁止当街区生成数据用",
+                              "原始 Overpass 抓取，待解析为 parsed_metrics 后供程序化生成器使用"]),
                 meta={
                     "format": "overpass_raw",
                     "elements": len(elements),

@@ -208,10 +208,10 @@
 | M2 | 备忘 | DroneFly 名称表; PROJECT_STATE L528 | DroneFly 无 PlayerStart；测试场图含 AAA，剧本须 -FPVNoAAA | 留档 |
 | M3 | 备忘 | DroneMinimal/DroneShowcase 名称表 | Grab3dDrone 展示场景，非战斗想定 | 不引入 |
 | M4 | 备忘 | MountainBattle（54.4 km/815 m 出生，GameMode L113-137） | 与想定包无坐标/海拔基准对接，无想定引用 | 对接时先做基准变换 |
-| M5 | 备忘 | mountain L211/L264; maritime L143 | seed/trial_id "20261232" 非法日期；相机 fov 360° 物理超界 | 留档/顺手修 |
+| M5 | ✅ 已修复 | mountain L189/L243; maritime cam_usv_mast | seed/trial_id 20261232→20261231；桅杆相机 360°→90°（360 是转台覆盖非光学 FOV）；编译器新增**相机 fov (0,180] 域闸 + mount 词表闸**（激活 VALID_MOUNT 空旋钮），sensor fov (0,360] 闸 | 机检钉死 |
 | M6 | 备忘 | 4 份想定 objectives；testbed grep 零命中 | success/failure 判据字符串无任何消费者（m7 未接线），走廊/受困点几何未定义 | 判据落地时补几何字段 |
-| M7 | 备忘 | scene_pack_registry.json L76-107 | osm_denver_rel/_1200m 残件词条（buildings=0）挂 city_blocks 集 | 清理或标注 |
-| M8 | 备忘 | FpvWarGameMode.cpp L126 ↔ tools/README.md L43 | CityBattle 出生点文档符号矛盾 (-100,-800 vs -100,800) | 文档归一 |
+| M7 | ✅ 已修复 | tools/build_scene_pack_registry.py | 零建筑 Overpass 残件生成器加**显式"禁止当街区生成数据用"标注**（源文件留档不删），机检钉"零建筑必有标注" | 已入注册表 |
+| M8 | ✅ 已修复 | tools/README.md | 出生点符号与代码/注释归一为 (-100,-800)（城南，代码 -10000,-80000 cm） | 文档归一 |
 
 ## 六、逐关卡通用引入结论
 

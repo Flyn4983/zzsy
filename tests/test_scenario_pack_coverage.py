@@ -65,6 +65,22 @@ class TestPackCompiles:
         hashes = [pkg.scenario_hash for _, pkg in compiled]
         assert len(set(hashes)) == len(hashes), "不同想定哈希必须互异"
 
+    def test_trial_ids_valid_dates(self):
+        """审查 M5：trial_id `OT_YYYYMMDD_NNN` 与 random_seed（8 位日期形态）
+        必须是真实日历日期——20261232 这类手误不允许进出厂想定。"""
+        import re
+        from datetime import datetime
+        import yaml
+        for path in FILES:
+            raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+            tid = str((raw.get("evaluation") or {}).get("trial_id", ""))
+            m = re.fullmatch(r"OT_(\d{8})_\d+", tid)
+            if m:
+                datetime.strptime(m.group(1), "%Y%m%d")  # 非法日期直接抛
+            seed = (raw.get("conditions") or {}).get("initial", {}).get("random_seed")
+            if isinstance(seed, int) and 10_000_000 <= seed <= 99_999_999:
+                datetime.strptime(str(seed), "%Y%m%d")
+
 
 class TestPackCoverage:
     def test_terrain_diversity(self, compiled):
