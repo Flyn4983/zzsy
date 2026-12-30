@@ -8,7 +8,12 @@
   eo_ir_quality * (0.5 + 0.5 * eo_ir_bonus))``；
 - 几何衰减：``geo = min(1, (range_ref_m / target_range_m) ** 2)``
   （ref 距离内按满概率，之外平方反比，雷达/EO 通用的一阶近似）；
-- 探测概率：``p = clip(q * geo, 0, 1)``；判定：``roll < p``（roll 取自
+- **能见度闸门（审查 S4）**：EO/IR 通道乘 Koschmieder 透过率
+  ``T(R) = exp(−ln(1/ε)·R/V)``，ε=表值 ``optics.contrast_epsilon``（能见度
+  经典对比度阈值），V=想定 ``scene.environment.visibility_m``；R=V 处
+  T 恰为 ε。雷达一阶不受能见度影响（雨衰登记 upgrade_notes）；
+- 探测概率：``p = clip(q * geo, 0, 1) [× T, 仅 EO/IR 且给了 visibility]``；
+  判定：``roll < p``（roll 取自
   s2 自有流，逐用途独立，与 m1/s1 流域互不重叠）。
 
 RNG 归属三常量（见 testbed/modules/m1_channel/rng.py 同款注释与对拍测试）：
@@ -152,6 +157,8 @@ class DetectionResult:
     target_range_m: float
     channel_quality: float
     geo_factor: float
+    visibility_m: "float | None"
+    transmittance: float
     p_det: float
     roll: float
 
@@ -205,25 +212,56 @@ class PerceptionModel:
             raise PerceptionError(f"target_range_m 须为正有限数，实得 {target_range_m!r}")
         return min(1.0, (range_ref_m / target_range_m) ** 2)
 
+    def transmittance(self, target_range_m: float, visibility_m: float) -> float:
+        """Koschmieder 大气透过率 T(R) = exp(−σR)，σ = ln(1/ε)/V。
+
+        ε=表值 ``optics.contrast_epsilon``（能见度对比度阈值），V=想定能见度。
+        物理锚点：R=V 处 T 恰等于 ε（能见度定义）。表缺 optics 段 → fail-fast
+        （缺口不静默）。R=0 → T=1。
+        """
+        if self.env.optics is None:
+            raise PerceptionError(
+                "环境效应表缺 optics.contrast_epsilon，无法计算大气透过率（缺口不兜底）")
+        if not math.isfinite(target_range_m) or target_range_m < 0.0:
+            raise PerceptionError(f"target_range_m 须为非负有限数，实得 {target_range_m!r}")
+        if not math.isfinite(visibility_m) or visibility_m <= 0.0:
+            raise PerceptionError(f"visibility_m 须为正有限数，实得 {visibility_m!r}")
+        sigma = math.log(1.0 / self.env.optics.contrast_epsilon) / visibility_m
+        return math.exp(-sigma * target_range_m)
+
     def detection_probability(self, sensor: SensorSpec, target_range_m: float,
                               weather: str, time_of_day: str,
-                              platform_quality: float = 1.0) -> float:
-        """探测概率 p = clip(通道质量(环境×本征) × 几何因子, 0, 1)。"""
+                              platform_quality: float = 1.0,
+                              visibility_m: "float | None" = None) -> float:
+        """探测概率 p = clip(通道质量 × 几何因子, 0, 1)，EO/IR 再乘能见度透过率。
+
+        ``visibility_m`` 仅在 EO/IR 通道生效（Koschmieder）；雷达一阶不受能见度
+        影响。缺省 None = 不施能见度闸门（几何+环境退化仍生效）。
+        """
         q = self.channel_quality(sensor.channel, weather, time_of_day, platform_quality)
         geo = self.geo_factor(sensor.range_ref_m, target_range_m)
-        return max(0.0, min(1.0, q * geo))
+        p = max(0.0, min(1.0, q * geo))
+        if sensor.channel == "eo_ir" and visibility_m is not None:
+            p = max(0.0, min(1.0, p * self.transmittance(target_range_m, visibility_m)))
+        return p
 
     # ---------- 判定 ----------
     def detect(self, sensor: SensorSpec, target_range_m: float,
                weather: str, time_of_day: str,
-               platform_quality: float = 1.0) -> DetectionResult:
+               platform_quality: float = 1.0,
+               visibility_m: "float | None" = None) -> DetectionResult:
         """一次探测判定：同 (seed, run, 调用序) 逐位可复现。"""
         if not isinstance(sensor, SensorSpec):
             raise PerceptionError(f"sensor 须为 SensorSpec，实得 {type(sensor).__name__}")
         if self.rng is None:
             raise PerceptionError("本模型实例未挂随机流（快照模式），不能做判定")
         p = self.detection_probability(sensor, target_range_m, weather, time_of_day,
-                                       platform_quality)
+                                       platform_quality, visibility_m)
+        # 记录**实际施加**的能见度闸门（雷达一阶不施加 ⇒ transmittance 恒 1.0）
+        if visibility_m is not None and sensor.channel == "eo_ir":
+            trans = self.transmittance(target_range_m, visibility_m)
+        else:
+            trans = 1.0
         roll = self.rng.random("detection")
         return DetectionResult(
             sensor_id=sensor.sensor_id,
@@ -234,6 +272,8 @@ class PerceptionModel:
             channel_quality=self.channel_quality(sensor.channel, weather, time_of_day,
                                                  platform_quality),
             geo_factor=self.geo_factor(sensor.range_ref_m, target_range_m),
+            visibility_m=visibility_m,
+            transmittance=trans,
             p_det=p,
             roll=roll,
         )

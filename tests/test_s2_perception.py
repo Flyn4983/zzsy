@@ -251,6 +251,70 @@ class TestModelGuardrails:
             model.detect({"sensor_id": "x"}, 100.0, "clear", "noon")
 
 
+class TestVisibilityGate:
+    """审查 S4：scene.visibility_m 的消费方——EO/IR 通道大气透过率（Koschmieder）。
+
+    模型：消光系数 σ = ln(1/ε)/V（ε=表值对比度阈值），T(R)=exp(−σR)；
+    雷达一阶不受能见度影响（雨衰等登记 upgrade_notes）。
+    """
+
+    V = 500.0  # 测试用能见度
+
+    def test_transmittance_identity_at_visibility(self, model):
+        """物理锚点：R=能见度 V 处透过率恰等于对比度阈值 ε（能见度定义本身）。"""
+        eps = model.env.optics.contrast_epsilon
+        assert model.transmittance(self.V, self.V) == pytest.approx(eps)
+        assert model.transmittance(0.0, self.V) == 1.0
+
+    def test_transmittance_monotone(self, model):
+        rs = [0.0, 100.0, 500.0, 1500.0]
+        ts = [model.transmittance(r, self.V) for r in rs]
+        assert all(a > b for a, b in zip(ts, ts[1:]))
+        # 能见度越好，同距离透过率越高
+        assert model.transmittance(400.0, 5000.0) > model.transmittance(400.0, 500.0)
+
+    @pytest.mark.parametrize("r,v", [(-1.0, 500.0), (float("nan"), 500.0),
+                                     (100.0, 0.0), (100.0, -10.0),
+                                     (100.0, float("nan"))])
+    def test_transmittance_domain(self, model, r, v):
+        with pytest.raises(PerceptionError):
+            model.transmittance(r, v)
+
+    def test_missing_optics_fails_fast(self, tmp_path):
+        """表缺 optics 段：加载宽容、消费方拒绝（缺口不许静默）。"""
+        import json as _json
+        data = _json.loads(ENV_PATH.read_text(encoding="utf-8"))
+        data.pop("optics")
+        p = tmp_path / "no_optics.json"
+        p.write_text(_json.dumps(data), encoding="utf-8")
+        m = PerceptionModel(EnvEffects.load(p), None)
+        with pytest.raises(PerceptionError, match="optics"):
+            m.transmittance(100.0, 500.0)
+
+    def test_eo_gated_radar_not(self, model):
+        """EO/IR 概率吃能见度闸门；雷达不吃（一阶）。不传 visibility=无闸门。"""
+        r = 1200.0
+        p_eo_off = model.detection_probability(EOIR, r, "clear", "noon",
+                                               platform_quality=0.8)
+        p_eo_on = model.detection_probability(EOIR, r, "clear", "noon",
+                                              platform_quality=0.8, visibility_m=300.0)
+        assert p_eo_on < p_eo_off  # T<1 必降
+        assert p_eo_off == model.detection_probability(EOIR, r, "clear", "noon", 0.8)
+        p_r_off = model.detection_probability(RADAR, r, "clear", "noon")
+        p_r_on = model.detection_probability(RADAR, r, "clear", "noon", visibility_m=300.0)
+        assert p_r_on == p_r_off
+
+    def test_detection_result_carries_visibility_trace(self, model):
+        res = model.detect(EOIR, 800.0, "fog", "night", visibility_m=350.0)
+        eps = model.env.optics.contrast_epsilon
+        assert res.visibility_m == 350.0
+        assert res.transmittance == pytest.approx(math.exp(-math.log(1.0 / eps) * 800.0 / 350.0))
+        assert res.p_det == pytest.approx(
+            min(1.0, res.channel_quality * res.geo_factor) * res.transmittance)
+        res_off = model.detect(EOIR, 800.0, "fog", "night")
+        assert res_off.visibility_m is None and res_off.transmittance == 1.0
+
+
 class TestPerceptionSnapshot:
     """想定初始态势快照（CLI run 第 4 产物）：结构、溯源、物理方向性。"""
 
@@ -266,7 +330,7 @@ class TestPerceptionSnapshot:
         return build_snapshot(pkg, EnvEffects.load(ENV_PATH))
 
     def test_snapshot_provenance(self, snap, pkg):
-        assert snap["schema"] == "s2_perception_snapshot/1"
+        assert snap["schema"] == "s2_perception_snapshot/2"
         assert snap["scenario_hash"] == pkg.scenario_hash
         env = pkg.scene["environment"]
         assert snap["weather"] == env["weather"]
@@ -309,6 +373,23 @@ class TestPerceptionSnapshot:
         broken.scene = {"id": "x", "terrain": "urban", "size_m": [100, 100]}
         with pytest.raises(PerceptionError, match="weather"):
             build_snapshot(broken, EnvEffects.load(ENV_PATH))
+
+    def test_snapshot_eo_gated_by_scene_visibility(self, snap, pkg):
+        """S4 闭环：pairwise p_eo_ir 复算=质量×几何×Koschmieder(场景能见度)；雷达不吃。"""
+        env = EnvEffects.load(ENV_PATH)
+        vis = pkg.scene["environment"]["visibility_m"]
+        assert snap["visibility_m"] == vis
+        eps = env.optics.contrast_epsilon
+        qeo = {p["platform_id"]: p for p in snap["platform_quality"]}
+        for row in snap["pairwise"]:
+            qa = qeo[row["observer"]]["eo_ir_quality_eff"]
+            qb = qeo[row["target"]]["eo_ir_quality_eff"]
+            geo = min(1.0, (snap["range_ref_m"] / row["range_m"]) ** 2)
+            t = math.exp(-math.log(1.0 / eps) * row["range_m"] / vis)
+            assert row["p_eo_ir"] == pytest.approx(min(1.0, min(qa, qb) * geo) * t)
+            assert row["p_radar"] == pytest.approx(min(1.0, min(
+                qeo[row["observer"]]["radar_quality_eff"],
+                qeo[row["target"]]["radar_quality_eff"]) * geo))
 
     def test_power_preview_passthrough(self, snap, pkg):
         """功耗/电池因子逐列透传表值；组合=乘法；场景实际风速优先呈现。"""

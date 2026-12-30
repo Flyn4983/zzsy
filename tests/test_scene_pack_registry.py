@@ -165,3 +165,24 @@ class TestEnvEffectsTable:
         p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         with pytest.raises(EnvEffectsError):
             EnvEffects.load(p)
+
+    def test_optics_section_parsed(self, effects):
+        """审查 S4：Koschmieder 对比度阈值 ε 是**表值**（代码零数值口径不破）。"""
+        assert effects.optics is not None
+        assert 0.0 < effects.optics.contrast_epsilon < 1.0
+
+    def test_optics_rejects_bad_epsilon(self, tmp_path):
+        data = json.loads(EFFECTS_JSON.read_text(encoding="utf-8"))
+        data["optics"]["contrast_epsilon"] = 1.5  # 对比度阈值必须在 (0,1)
+        p = tmp_path / "bad_optics.json"
+        p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        with pytest.raises(EnvEffectsError):
+            EnvEffects.load(p)
+
+    def test_optics_optional_backward_compatible(self, tmp_path):
+        """老表（无 optics 段）仍可加载——缺失登记在**消费方** fail-fast，不在加载方。"""
+        data = json.loads(EFFECTS_JSON.read_text(encoding="utf-8"))
+        data.pop("optics")
+        p = tmp_path / "legacy_effects.json"
+        p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        assert EnvEffects.load(p).optics is None

@@ -16,13 +16,16 @@ from typing import Any, Dict, List
 from testbed.s0.env_effects import EnvEffects
 from testbed.s2.perception import PerceptionError, PerceptionModel
 
-SNAPSHOT_SCHEMA = "s2_perception_snapshot/1"
+SNAPSHOT_SCHEMA = "s2_perception_snapshot/2"  # /2: EO/IR 吃场景能见度闸门（审查 S4）
 
 UPGRADE_NOTES = [
     "range_ref_m 现为场景对角线推导；待想定包出现装备级传感器距离参数后改读词条",
     "一阶平方反比 + 乘法质量合成；回填通道衰减曲线（虚拟试验 Phase 5.4）后升级",
     "comms_quality 尚未接 m1 信道（需装配层把 em_interference/表系数注入 "
     "insertion_db 与 p_ok 合成，属 m1 契约变更，单独一轮做）",
+    "EO/IR 同时受 eo_ir_quality（天气级表系数）与 visibility_m（场景级 "
+    "Koschmieder）双重衰减——一阶叠乘，Phase 5.4 回填后统一为单一大气模型",
+    "雷达一阶不受能见度影响；雨衰/雾衰通道待回填后并入 optics 模型",
 ]
 
 
@@ -53,6 +56,14 @@ def build_snapshot(pkg: Any, env: EnvEffects) -> Dict[str, Any]:
     if not math.isfinite(range_ref) or range_ref <= 0.0:
         raise PerceptionError(f"scene.size_m 非法，推不出参考距离：{size!r}")
 
+    # 审查 S4：能见度是想定数据；缺省时不施闸门（如实记录 null，不编造默认值）
+    visibility_m = environment.get("visibility_m")
+    if visibility_m is not None:
+        visibility_m = float(visibility_m)
+        if not math.isfinite(visibility_m) or visibility_m <= 0.0:
+            raise PerceptionError(
+                f"scene.environment.visibility_m 须为正有限数，实得 {visibility_m!r}")
+
     model = PerceptionModel(env, rng=None)  # 概率预览不取随机数
 
     platforms: List[Dict[str, Any]] = []
@@ -81,17 +92,21 @@ def build_snapshot(pkg: Any, env: EnvEffects) -> Dict[str, Any]:
             qa_e = platforms[i]["eo_ir_quality_eff"]
             qb_e = platforms[j]["eo_ir_quality_eff"]
 
-            def _p(q_a: float, q_b: float) -> float:
+            def _p(q_a: float, q_b: float, gated: bool) -> float:
                 # 双向取较差方为观测量级（无向预览；方向化待装备级指向参数）
                 geo = model.geo_factor(range_ref, dist) if dist > 0 else 1.0
-                return max(0.0, min(1.0, min(q_a, q_b) * geo))
+                p = max(0.0, min(1.0, min(q_a, q_b) * geo))
+                if gated and visibility_m is not None:
+                    # 审查 S4：EO/IR 吃 Koschmieder 能见度闸门；雷达不吃（一阶）
+                    p = max(0.0, min(1.0, p * model.transmittance(dist, visibility_m)))
+                return p
 
             rows.append({
                 "observer": a.id,
                 "target": b.id,
                 "range_m": dist,
-                "p_radar": _p(qa_r, qb_r),
-                "p_eo_ir": _p(qa_e, qb_e),
+                "p_radar": _p(qa_r, qb_r, gated=False),
+                "p_eo_ir": _p(qa_e, qb_e, gated=True),
             })
 
     return {
@@ -99,6 +114,13 @@ def build_snapshot(pkg: Any, env: EnvEffects) -> Dict[str, Any]:
         "scenario_hash": pkg.scenario_hash,
         "weather": weather,
         "time_of_day": time_of_day,
+        "visibility_m": visibility_m,
+        "atmosphere": {
+            "model": "Koschmieder T(R)=exp(-ln(1/eps)*R/V)",
+            "contrast_epsilon": env.optics.contrast_epsilon if env.optics else None,
+            "applies_to": ["eo_ir"],
+            "radar_note": "一阶不受能见度影响（雨衰待回填，见 upgrade_notes）",
+        },
         "range_ref_rule": "hypot(scene.size_m) 场景对角线（装备级参数缺位的显式推导）",
         "range_ref_m": range_ref,
         "n_platforms": len(pkg.platforms),

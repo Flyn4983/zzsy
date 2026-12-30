@@ -355,3 +355,22 @@
   _fails` 反例需**名册同步改名**，否则先撞新悬空闸（考点错位）——已注释
 - 反例先行：4 编译反例 + 1 覆盖告警测试先红后绿；S4（visibility_m 消费）继续挂账
 - 全量回归 **976 passed, 0 failed**
+
+### 15. 审查 S4 落地：visibility_m 消费方（EO/IR Koschmieder 能见度闸门）
+- 环境效应表新增 **optics 段**（`contrast_epsilon=0.02`，能见度经典对比度阈值，
+  表值非代码常量）；加载器宽容解析（老表无 optics → None），**消费方**缺词
+  fail-fast（缺口不静默）；C++ 通用数据表通路自动可见（点分键），GUI 可编辑
+- `PerceptionModel.transmittance(R, V) = exp(−ln(1/ε)·R/V)`：物理锚点 R=V 处
+  T≡ε（能见度定义本身）；`detection_probability/detect` 增可选 `visibility_m`，
+  **仅 EO/IR 通道生效**，雷达一阶不受（雨衰挂 upgrade_notes）
+- `DetectionResult` 增 `visibility_m/transmittance` 出参（trace 可对拍）；
+  快照 schema **/2**：透传场景能见度 + atmosphere 模型溯源块；
+  upgrade_notes 显式登记 **EO 双源衰减叠乘**（天气级 eo_ir_quality × 场景级
+  T）待 Phase 5.4 统一为单一大气模型
+- 冒烟（海岛夜雾 V=350）：R=524 m 处 p_eo 0.7→0.0009（"目视不可见"落进概率），
+  p_radar 0.765 不受影响——审查报告 S4 的"雷达不受能见度影响"疑点转为显式建模口径
+- 机检 +12：加载器 optics 三态（解析/ε 越界拒/老表 None）、T 恒等式
+  T(V)≡ε 与 T(0)=1、双向单调、定义域拒、缺 optics 消费拒、EO 吃闸雷达不吃、
+  detect 出参复算、快照 pairwise 逐值复算（含 T）；roundtrip 契约
+  data_secs 加 optics
+- 全量回归 **990 passed, 0 failed**

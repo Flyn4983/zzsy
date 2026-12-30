@@ -41,11 +41,19 @@ class TimeOfDayEffect:
 
 
 @dataclass(frozen=True)
+class OpticsParams:
+    """光电大气衰减模型参数（Koschmieder：σ=ln(1/ε)/V，消费方 s2）。"""
+    contrast_epsilon: float  # 对比度阈值，能见度经典定义取 0.02
+
+
+@dataclass(frozen=True)
 class EnvEffects:
     """环境效应表（只读视图）"""
     schema_version: str
     weather: Dict[str, WeatherEffect]
     time_of_day: Dict[str, TimeOfDayEffect]
+    # 老表可无 optics 段（加载宽容）；需要它的消费方（s2 能见度闸门）自行 fail-fast
+    optics: "OpticsParams | None" = None
 
     def weather_names(self) -> FrozenSet[str]:
         return frozenset(self.weather)
@@ -99,4 +107,15 @@ class EnvEffects:
 
         if not weather or not tod:
             raise EnvEffectsError("环境效应表 weather/time_of_day 不能为空")
-        return cls(schema_version=data["schema_version"], weather=weather, time_of_day=tod)
+
+        optics: "OpticsParams | None" = None
+        if data.get("optics") is not None:
+            sec = data["optics"]
+            if not isinstance(sec, dict) or "contrast_epsilon" not in sec:
+                raise EnvEffectsError("optics 段须含 contrast_epsilon（Koschmieder 对比度阈值）")
+            eps = float(sec["contrast_epsilon"])
+            if not 0.0 < eps < 1.0:
+                raise EnvEffectsError(f"optics.contrast_epsilon 须在 (0,1)，实得 {eps}")
+            optics = OpticsParams(contrast_epsilon=eps)
+        return cls(schema_version=data["schema_version"], weather=weather,
+                   time_of_day=tod, optics=optics)

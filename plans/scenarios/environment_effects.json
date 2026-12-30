@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "_comment": "环境效应数据表（段一）：天气×昼夜 → 感知/通信/功耗/电池修正。GUI 可编辑，禁止代码写死。p_los 必须与 testbed/s1/scenario_adapter._WEATHER_TO_P_LOS 一致（tests 机检）。系数语义：乘法因子，1.0=无影响。",
+  "_comment": "环境效应数据表（段一）：天气×昼夜 → 感知/通信/功耗/电池修正。GUI 可编辑，禁止代码写死。p_los 必须与 testbed/s1/scenario_adapter._WEATHER_TO_P_LOS 一致（tests 机检）。系数语义：乘法因子，1.0=无影响。optics.contrast_epsilon：Koschmieder 能见度模型的大气对比度阈值 ε（消光系数 σ=ln(1/ε)/V，经典能见度定义取 0.02），s2 EO/IR 通道透过率 T(R)=exp(−σR) 消费。",
   "weather": {
     "clear":      {"p_los": 1.0, "radar_quality": 1.00, "eo_ir_quality": 1.00, "comms_quality": 1.00, "power_draw_factor": 1.00, "wind_typical_mps": 2.0},
     "overcast":   {"p_los": 0.9, "radar_quality": 1.00, "eo_ir_quality": 0.95, "comms_quality": 1.00, "power_draw_factor": 1.00, "wind_typical_mps": 4.0},
@@ -17,6 +17,9 @@
     "afternoon": {"ambient_light": 0.70, "eo_ir_bonus": 0.3, "battery_capacity_factor": 0.96},
     "dusk":      {"ambient_light": 0.30, "eo_ir_bonus": 0.6, "battery_capacity_factor": 0.98},
     "night":     {"ambient_light": 0.05, "eo_ir_bonus": 0.9, "battery_capacity_factor": 0.93}
+  },
+  "optics": {
+    "contrast_epsilon": 0.02
   },
   "sources": [
     "p_los：与 s1 R-S1-06 天气映射同源",
