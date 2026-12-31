@@ -584,3 +584,22 @@
 - 机检 +13（terrarium 解码/瓦片数学锚点 4；npz 契约逐文件 6 含海岛测深如实
   标注；需求侧两轴覆盖钉 1——S2 根因通用化；HDRI 词表覆盖+无漏网 2）；
   全量回归 **1096 passed, 0 failed**（junit 权威计数）
+
+### 27. S6 实拍视觉验收 + 截图取证管线复活（迁移遗留断链清除）
+- **断链根因**：仓库 fpv-development→zzsy 迁移后 ①DefaultEngine.ini 三条
+  StartupScripts 全注释停用（capture_shots.py 从未重登记）②runner PROJ/兜底
+  路径写死旧仓（旧目录已 GONE）——出图管线静默断链，S6 实拍验收 r30 首跑
+  png=0 才暴露（此前"截图在 /tmp 旧轮"证据均已随仓失联）
+- 修复：StartupScripts 登记本仓 capture_shots.py（FPV_SHOTS=1 门控，日常零影响；
+  fix_fir/fix_tree4 系旧仓资产修脚继续停用）；runner PROJ 自反推仓库根可 env 覆盖、
+  嵌套地图路径消毒（日志 `Gen_xxx`、截图按 basename 匹配）；capture 兜底改脚本
+  位置反推；文档注释同步去死路径
+- **验收阶梯（MountainBattle 同机位三轮，r40 基线/r41 夜雾/r42 黄昏沙漠）**：
+  基线晴=亮绿草地蓝天白云 3.4-3.9MB/张；夜雾（sun -20°/0.30 + 雾 1.118e-4/cm）
+  =全黑夜幕 OSD 正常 183KB/张；黄昏（sun 10°/265°/2.0 + 雾 4.89e-5）=地面显著
+  变暗+长影朝西——**通道随表参数单调调制实锤**，画面与 Koschmieder 数值同链。
+  黄昏天空仍亮=10° 高度角 SkyAtmosphere 物理散射（如实；天文黄昏角精化归
+  Phase 5.4 sun_* 标定，(自) 词条性质不变）
+- 机检 +5（StartupScripts 登记+路径存在/无死路径；runner PROJ 不写死/嵌套消毒；
+  capture 无旧仓字面量）——"迁移断链"从静默失败变红测试；全量回归
+  **1101 passed, 0 failed**（junit）

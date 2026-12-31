@@ -13,7 +13,7 @@
 #
 # 用法(先决: 空闲显存 ≥6GB; strata 推理引擎常驻 46.9GB 时 Vulkan transient heap OOM):
 #   FPV_SHOTS=1 timeout 180 /home/shy/UnrealEngine/Engine/Binaries/Linux/UnrealEditor-Cmd \
-#     "/home/shy/桌面/fpv-development/FPVWar.uproject" /Game/Maps/CityBattle \
+#     "$PWD/FPVWar.uproject" /Game/Maps/CityBattle \
 #     -game -RenderOffscreen -unattended -nopause -nosplash -ResX=1280 -ResY=720 -stdout
 # 全自动周期(orchestrator 维护): /tmp/opencode/run_shots.sh
 #   停 qwen38 腾显存 → systemd-inhibit 防休眠 → 三图 → 自动拉起 qwen38
@@ -52,7 +52,10 @@ def _screenshots_root():
     try:
         return unreal.Paths.project_saved_dir() + "Screenshots"
     except Exception:
-        return "/home/shy/桌面/fpv-development/Saved/Screenshots"
+        # 兜底按脚本自身位置反推仓库根（防仓库迁移路径漂移）
+        import os
+        return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "Saved", "Screenshots")
 
 def _png_snapshot(root):
     out = {}

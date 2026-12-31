@@ -6,7 +6,8 @@
 # 状态文件: /tmp/opencode/run_r<ROUND>.status   渲染日志: /tmp/opencode/shot_r<ROUND>_<Map>.log
 # 验收: rc=0 且 png=3 且 pyerr=0 且 ALL_DONE; 截图在 /tmp/opencode/shots/ (旧图自动归档 shots/prev/)
 set -u
-PROJ="/home/shy/桌面/fpv-development"
+# PROJ 默认=本脚本所在仓库根（防仓库迁移路径漂移；可 env 覆盖）
+PROJ="${PROJ:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 UE=/home/shy/UnrealEngine/Engine/Binaries/Linux/UnrealEditor-Cmd
 ROUND="${ROUND:-0}"; TAG="${TAG:-round}"; MAPS="${MAPS:-CityBattle MountainBattle}"
 WORK=/tmp/opencode; SHOTS="$WORK/shots"; STATUS="$WORK/run_r${ROUND}.status"
@@ -33,17 +34,19 @@ if [ "$STOPPED" = "1" ]; then
   sleep 5; log "qwen38_stopped"
 fi
 for MAP in $MAPS; do
+  SAFE="${MAP//\//_}"                 # 嵌套路径(Gen/xxx)→合法日志名
+  BASE="${MAP##*/}"                   # 截图按地图 basename 命名 (capture_shots.py)
   mkdir -p "$SHOTS/prev/r${ROUND}"
-  mv "$SHOTS"/${MAP}_*.png "$SHOTS/prev/r${ROUND}/" 2>/dev/null || true
+  mv "$SHOTS"/${BASE}_*.png "$SHOTS/prev/r${ROUND}/" 2>/dev/null || true
   rm -rf "$PROJ/Saved/SaveGames"
   # EXTRA_ENV: 追加环境变量 (如 "FPV_TEST_DETONATE=1 FPV_TEST_DETONATE_DELAY=34.3" 对齐爆炸特效)
   FPV_SHOTS=1 env ${EXTRA_ENV:-} systemd-inhibit --what=idle timeout 300 "$UE" "$PROJ/FPVWar.uproject" "/Game/Maps/$MAP" \
     -game -RenderOffscreen -unattended -nopause -nosplash -ResX=1280 -ResY=720 -FPVNoAAA -stdout \
-    > "$WORK/shot_r${ROUND}_${MAP}.log" 2>&1
+    > "$WORK/shot_r${ROUND}_${SAFE}.log" 2>&1
   RC=$?
-  PYERR=$(grep -ac "LogPython: Error" "$WORK/shot_r${ROUND}_${MAP}.log" || true)
-  SHDR=$(grep -acE "Failed to compile|Shader compile error" "$WORK/shot_r${ROUND}_${MAP}.log" || true)
-  PNG=$(ls "$SHOTS" 2>/dev/null | grep -c "^${MAP}_" || true)
+  PYERR=$(grep -ac "LogPython: Error" "$WORK/shot_r${ROUND}_${SAFE}.log" || true)
+  SHDR=$(grep -acE "Failed to compile|Shader compile error" "$WORK/shot_r${ROUND}_${SAFE}.log" || true)
+  PNG=$(ls "$SHOTS" 2>/dev/null | grep -c "^${BASE}_" || true)
   log "$MAP rc=$RC png=$PNG pyerr=$PYERR shdrfail=$SHDR"
 done
 rm -rf "$PROJ/Saved/SaveGames"
