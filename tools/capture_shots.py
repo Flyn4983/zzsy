@@ -177,13 +177,21 @@ class ShotPipeline:
         W(f"机位OSM: ({loc.x/100:.0f},{loc.y/100:.0f},{loc.z/100:.0f})m pitch={rot.pitch:.0f} yaw={rot.yaw:.0f}")
 
     def _cam_ovh(self):
-        _w, pawn = self._pawn()
+        w, pawn = self._pawn()
         cam = self._get_fpv_cam(pawn)
         if not cam:
             W("机位2 失败: 无相机分量"); return
         c = next((v for k, v in DEPLOY.items() if k in self.map), DEPLOY["MainLevel"])
         if "ovh" in c:
             loc, rot = c["ovh"]
+        elif self.map.startswith("L_Gen_"):
+            # Gen 图地表 z 从 0(竞技场)到 2243m(alps 坪点)不等，绝对 z 机位必埋山
+            # （r52 mountain overhead 全蓝实录）→ 以烘焙 PlayerStart 为基准
+            # +300m 俯视坪区；alps 坪点 ±600m 内起伏 ~150m，300m 余量够。
+            ps = unreal.GameplayStatics.get_actor_by_class(w, unreal.PlayerStart, 0)
+            g = ps.get_actor_location() if ps else unreal.Vector(0., 0., 0.)
+            loc = unreal.Vector(g.x, g.y, g.z + 30000.)
+            rot = unreal.Rotator(pitch=-35., yaw=45.)
         else:
             loc = unreal.Vector(c["center"].x, c["center"].y, c["center"].z + 4000.)
             rot = unreal.Rotator(pitch=-45., yaw=c["yaw"])

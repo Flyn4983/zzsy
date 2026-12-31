@@ -117,7 +117,9 @@ class ScenePackScanner:
                 meta["friction_mu"] = float(d["friction_mu"])
             if "res_tier" in d.files:
                 meta["res_tier"] = int(d["res_tier"])
-            notes = ["待 UE Landscape 导入（ue_heightmap 或 npz 直读插件），完成前场景地形为程序占位",
+            notes = ["已导入 UE Landscape（S3 终章）：tools/editor_py/gen_levels_from_scene_pack.py "
+                     "无头建 /Game/Maps/Gen/L_Gen_<terrain>，幅面/坪点证据见 "
+                     "level_generation_manifest.json；CityBattle 等手写图仍用程序场地",
                      "想定 z 口径=相对地面 (AGL)：Landscape 落地后宿主 spawn 叠加局部地表海拔；"
                      "z_min/z_max 只作素材层标定不写进想定 z（S3 口径）"]
             if meta["ue_heightmap"] is None:

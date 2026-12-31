@@ -126,7 +126,7 @@
 - 【备忘 M5】`random_seed: 20261232`（L211）、`trial_id: "OT_20261232_001"`（L264）：12 月 32 日不是合法日期。seed 作为整数通过校验（`scenario_adapter.py` L127-132），但四份想定 seed/trial_id 遵循日期约定（20261229-30-31），本条破坏约定且暗示复制后改错（与 2.3 的 fov 条目同记为 M5，见汇总表）。
 - 【备忘 M6】判据 `victim_confirmed`/`quad_fallen` 无消费者；`restricted_areas` (1500..1800)²（L221）在 [0,3000] 解读下界内、在 ±1500 解读下越界——同 S1 口径问题连带。
 
-**结论**: **有条件可引入**——先修 S3（z 基准），否则真实地形回补当日即翻车。
+**结论**: **可引入（改 map_path 即通）**——S3 已终章落地（AGL 口径 + L_Gen_mountain 真实 Landscape，§29）；接入时按 manifest 坪点证据标定出生/航点 z（M4 基准变换一并做）。
 
 ---
 
@@ -223,7 +223,7 @@
 | example_scenario | **修复 B2 后引入** |
 | desert_sandstorm_strike_001 | **修复 B2、S2 后引入** |
 | maritime_night_patrol_001 | **暂缓引入**（B1） |
-| mountain_rainy_rescue_001 | **修复 S3 后引入** |
+| mountain_rainy_rescue_001 | **可引入**（S3 已终章，§29；map_path 指 L_Gen_mountain 并按坪点标定 z） |
 
 **最严重的 3 条**：
 1. **B1** 海岛想定坐标 vs 兜底关卡地外——当前兜底链路上该想定完全不可运行，直接暴露"size_m 基准未定义"(S1)的根因；
@@ -244,7 +244,7 @@
 | S8 | ✅ 语义定死 | 表注释钉死方向（锂电池低温降容：正午=1.0 全局最大、夜间全局最小、夜→午单调回升）；dawn/noon/afternoon/dusk 四值按方向修正；**方向机检**钉住，反方向数据直接红；温度数值仍待 Phase 5.4 回填 |
 | S9 | ✅ 提示性透传 | 快照 `power_preview.wind_ratio_vs_typical`（场景风/该天气典型风比值，**零阈值零魔法数**，导调面板自行标红）；自动改风需气象一致性策略，另行立项 |
 | S10 | ✅ 已修复 | 编译器新增**类型字段交叉闸**（raw 键级，缺省注入前判）：`TYPE_FIELD_POLICY`——旋翼/固定翼/水面船**不写 chassis/gait**（无此语义块；飞行速度/舵推进未立项禁止借用轮式字段）、四足 chassis 仅 `max_speed_mps`+gait 全字段、轮/履底盘全字段不写 gait；`assets.sensors[].type` 词表闸（radar/eo_ir/ladar/acoustic）；**激活两个空旋钮**：`VALID_STEER_MODE/VALID_GAIT_MODE` 原声明未消费，现强制校验。四份出厂想定+schema 模板同步手术（文本级保注释，无下游消费方零风险） |
-| S3 | ✅ 口径定死 / 🟡 标定待回补 | **Z 语义定死为「相对地面 (AGL)」**：schema `location_m` 注释成文（Z 基准=平台正下方局部地表，占位平地=0；真实 Landscape 回补时宿主 spawn 叠加局部地表海拔，DEM z_min/z_max 只作素材层标定**不写进想定 z**）；mountain 想定三处 z(55/120/220) 逐条注记口径与回补后标定要求；registry 生成器对 terrain_dem 词条注入 AGL 口径 note 并重生成；机检 3 钉（schema 成文/mountain 逐条注记/DEM 词条 note）。残留：Landscape 落地后的 spawn 海拔叠加实现与real_alps 实标定（受限于构建未暴露 LandscapeImportHelper）。2026-12-31 补料：四地形真实 DEM 齐（desert/island 回补，§26），全部 16bit 高度图就绪待导入 |
+| S3 | ✅ 已修复 | **Z 语义定死为「相对地面 (AGL)」**：schema `location_m` 注释成文（Z 基准=平台正下方局部地表，占位平地=0；真实 Landscape 回补时宿主 spawn 叠加局部地表海拔，DEM z_min/z_max 只作素材层标定**不写进想定 z**）；mountain 想定三处 z(55/120/220) 逐条注记口径；registry 词条 AGL note。**终章已落地（§29）**：四地形 16bit DEM 经 `LandscapeEditorSubsystem` 无头导入 L_Gen_*（成熟度 `generated_placeholder`→`vendor_real_model`，`ground_source=real_dem_landscape`+幅面/起伏/坪点证据链）；**spawn 海拔叠加引擎侧实现**=GameMode L_Gen 分支读烘焙 PlayerStart+`GroundZAt` 射线贴地（环形兜底补 Landscape 合并单列碰撞空洞），五图冒烟坪点 z 与 manifest 证据逐图吻合（desert 152.75m↔152.4m）；**关键实证**：合并高度进组件必须 `-AllowCommandletRendering -RenderOffscreen`（纯 nullrhi 静默出平面碰撞），`get_heightmap_data` 合并后返回世界 cm 直读。机检 +6；实拍 r52/r53 五图地形起伏入画。残留挂账：real_alps 想定 z 按坪点重标定（mountain 想定接入时）、biome 材质权重层、island GEBCO 测深 |
 | S5 | ✅ 已修复 | m1 LOS 抽签改**两态连续时间 Markov 精确核**：`P(→NLOS)=(1−p_los)(1−e^{−dt/T_c})`、`P(→LOS)=p_los(1−e^{−dt/T_c})`，p_los 语义定死为 **LOS 时间占比**（平稳分布）；T_c=一次图传周期（注册参数导出，天气相干时间待 5.4 回填）；平稳性任意 dt 严格、半群性 ⇒ 跨 tick_rate 统计可比；旧"逐 tick Bernoulli+最小驻留"删除（`_last_flip_s` 退场），退化端钉死恒态；纯函数 `los_markov_flip_prob` 解析可单测 |
 | M6 | ✅ 已修复 | **判据不进内核、离线判定**三段闭环（详见 EXECUTION_LOG §24）：① s0 `criteria_binding` 字段+结构闸（kind 词表 `zone_reach`/`waypoint_sequence`/`pending_model`，几何∈框/平台引用/pending 必给 reason）；② run 新产物 `trajectory.jsonl`（trace_sample_hz 消费方落地）+ manifest 内嵌 objectives 快照（证据闭包自包含）；③ `testbed/mission.py` 只读判据引擎（进区驻留/走廊顺序强制/水平口径/三态/纯函数确定），report 出 `sim_summary["mission"]`。四出厂想定每条判据全部绑定（零 unbound 机检钉），几何为 (自) 占位、毁伤/电池类 pending_model 显式挂账 |
 | S6 | 🟡 离线子集已修复 | **表驱动渲染剖面链打通**（详见 EXECUTION_LOG §25）：环境表 time_of_day 入 `sun_*` 三参数（(自) 占位+方向纪律钉）；`testbed/s0/render_profile.py` 纯函数派生——雾密度由 optics ε×visibility Koschmieder **单源**推导（与 s2 感知闸门同参永不分叉，R=V⇒T≡ε 锚点钉），visibility 缺⇒显式 null；run 第 7 产物 `render_profile.json`+manifest.render；UE `ApplyRenderProfile()`（env `FPV_RENDER_PROFILE`，schema 串逐字同源，**env 未设零行为变化**）BUILD_EXIT=0；nullrhi 无头双跑实证（覆盖生效时序正确 + env 未设 `[RENDER]`=0 行）。**2026-12-31 联网解锁首批**（EXECUTION_LOG §26）：HDRI 天候变体 1→7（PolyHaven CC0 1K，扫描器天候标签机检）；desert/island 真实 DEM 回补（gold_butte/koh_tao，缺口集清空反向钉）+ 抓取管线 `tools/ingest_real_terrain.py` 入库补可复现性；denver 16bit 高度图补齐。残留挂账：雨/雪/沙暴画面粒子替代与雪夜 HDRI、sun_* UE yaw 换算（地图北向标定，同 S3）。**sun_* 天文历标定已回填**（§28：Cooper+Kasten-Young 可审计公式，单源机检 9 钉；night 月光档保留 (自)）。**实拍验收已过**（§27：同机位 晴/夜雾/黄昏 三轮阶梯，画面随表参数单调调制）；顺带复活迁移断链的出图管线（+5 接线机检防复发） |

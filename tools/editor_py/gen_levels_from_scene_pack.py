@@ -1,18 +1,28 @@
 # FPV War — 关卡资产无头生成器（在 UE Python 内运行）
 #
-# 运行方式（仓库根，-script 必须绝对路径）：
+# 运行方式（仓库根，-script 必须绝对路径；推荐直接 bash tools/regen_gen_levels.sh
+# 逐图分进程——合并需渲染上下文，纯 -nullrhi 会静默出平面碰撞）：
 #   /home/shy/UnrealEngine/Engine/Binaries/Linux/UnrealEditor-Cmd "$PWD/FPVWar.uproject" \
 #     -run=pythonscript -script="<repo>/tools/editor_py/gen_levels_from_scene_pack.py" \
-#     -nullrhi -unattended -nosplash -no-p4
+#     -AllowCommandletRendering -RenderOffscreen -unattended -nosplash -no-p4
 #
 # 输入：plans/scenarios/scene_pack_registry.json（terrain 词表 + DEM 尺寸）
 # 输出：
-#   * /Game/Maps/Gen/L_Gen_<terrain> 关卡（地面占位 + 光照 + 大气雾，链路可跑）
+#   * /Game/Maps/Gen/L_Gen_<terrain> 关卡（真实 DEM Landscape + 光照 + 大气雾）
 #   * plans/scenarios/level_generation_manifest.json（成熟度标记 + 逐地形回补指引）
 #
-# 为什么是占位地面：本引擎构建未向 Python 暴露 LandscapeImportHelper，
-# 无头 Landscape 高度图导入暂不可行 → 按项目"先通链路、标记补全"规则，
-# 每个关卡标 generated_placeholder，upgrade_notes 写明 DEM 源与补全步骤。
+# 地面来源两级（S3 终章，2026-12-31）：
+#   1) real_dem_landscape（首选，ground_source=real_dem_landscape，成熟度
+#      vendor_real_model）：ArtSrc/geo/*_hm.png（16bit, 512²）经
+#      LandscapeEditorSubsystem create_landscape + import_heightmap_from_file
+#      导入（B6 MountainBattle 同款实证配方：IntPoint 组件数、
+#      force_layers_full_update 必调、真实比例 XY/Z 由边车 meta 推）。
+#      尺寸=DEM 真实幅面（保尺度，不拉伸）；西南角锚定 [0,L]²（S2 口径）。
+#   2) placeholder_plane（兜底，hm/meta 缺失时）：缩放平面 mesh，
+#      成熟度 generated_placeholder，upgrade_notes 写明补 DEM 步骤。
+# 引擎旧结论"未暴露 LandscapeImportHelper"已被 B6 实测推翻——
+# LandscapeEditorSubsystem 全链路可用，但合并高度进组件需
+# -AllowCommandletRendering -RenderOffscreen（纯 nullrhi 静默失效，S3 终章实锤）。
 import json
 import os
 import traceback
@@ -24,31 +34,51 @@ REPO = r"/home/shy/桌面/llm_project/zzsy"
 REGISTRY = REPO + "/plans/scenarios/scene_pack_registry.json"
 MANIFEST = REPO + "/plans/scenarios/level_generation_manifest.json"
 MATURITY = "generated_placeholder"
+MATURITY_REAL = "vendor_real_model"   # 真实 DEM 数据已落地引擎（词表见注册表头）
 
 DEFAULT_SIZE_M = 2000.0        # 无 DEM 词条的默认地面边长
 # 占位地面只是缩放的平面 mesh，无 Landscape 细分成本；DEMAND 词条侧仍按
 # DEM_CAP 封顶（沿用原 4000 口径，防 27km Alps 把地面撑到引擎坐标带边缘），
-# 想定需求侧上限 MAX 只防笔误（海岛 8000×6000 必须罩得住，审查 S2）。
+# 需求侧上限 MAX 只防笔误（海岛 8000×6000 必须罩得住，审查 S2）。
+# 真实 Landscape 走 DEM 真实幅面（保尺度），不受这两个上限约束——
+# MountainBattle 54.4km alps 已实证引擎无碍。
 DEMAND_CAP_M = 4000.0
 MAX_PLACEHOLDER_SIZE_M = 12000.0
 
 MAX_BUILDINGS = 400            # 每关卡建筑体上限（占位阶段控制关卡体积）
 CITY_BLOCKS_ASSET_ID = "osm_denver_parsed_blocks"  # registry 中的 OSM 街区词条
 
-# 每个 terrain 词条的回补指引（Landscape 落地时）
+# terrain → 16bit 高度图 stem（ArtSrc/geo/<stem>_hm.png + .meta.json 边车）
+HM_BY_TERRAIN = {
+    "mountain": "real_alps",
+    "city": "real_denver_city",
+    "urban": "real_denver_city",
+    "desert": "real_gold_butte_desert",
+    "island": "real_koh_tao_island",
+}
+# terrain → 地表材质（vendor PBR 单石材质；biome 权重混合挂账）
+GROUND_MAT_BY_TERRAIN = {
+    "mountain": "/Game/Art/PBR/M_Ground_Mountain",
+    "city": "/Game/Art/PBR/M_Ground_Urban",
+    "urban": "/Game/Art/PBR/M_Ground_Urban",
+    "desert": "/Game/Art/PBR/M_Ground_Dirt",
+    "island": "/Game/Art/PBR/M_Ground_Grass",
+}
+COMPS, QUADS = 8, 63           # B6 实证网格：8×63=504 quad/轴
+
+# 每个 terrain 词条的回补指引（Landscape 已落地批次后降级）
 UPGRADE_BY_TERRAIN = {
-    "mountain": ["用 ArtSrc/geo/real_alps_hm.png（u16, 512², 约27km）在编辑器 GUI 建 Landscape；"
-                 "或等引擎暴露 LandscapeImportHelper 后无头导入",
-                 "biome: rock/snow 混合（ArtSrc/vendor/terrain_biomes）"],
-    "city": ["用 ArtSrc/geo/real_denver_city.npz 建 Landscape + OSM parsed.json 建筑体（PCG/UDS）",
-             "biome: dirt/grass",
-             "建筑现为 OSM 外接盒近似（≤400 栋），待升级真实多边形拉伸/立面材质"],
-    "urban": ["同 city：real_denver_city + OSM parsed.json", "biome: dirt/grass",
-              "建筑现为 OSM 外接盒近似（≤400 栋），待升级真实多边形拉伸/立面材质"],
-    "desert": ["先按注册表缺口说明抓沙漠 DEM；过渡期地面用 sand biome 纯色",
-               "biome: sand"],
-    "island": ["需带水深 coastal DEM + 程序水面（Water 插件）；过渡期 real_alps 海岸段",
-               "biome: sand/rock + water"],
+    "mountain": ["biome: rock/snow 海拔混合（ArtSrc/vendor/terrain_biomes，"
+                 "PBR 层权重未接，现为单石材质）",
+                 "障碍/掩体仍为 GameMode 程序生成"],
+    "city": ["建筑为 OSM 外接盒近似（≤400 栋，已按真实 DEM 贴地），"
+             "待升级真实多边形拉伸/立面材质",
+             "biome: dirt/grass 层权重未接"],
+    "urban": ["同 city：OSM 外接盒 + M_Ground_Urban 单层",
+              "biome: dirt/grass 层权重未接"],
+    "desert": ["biome: 现为 M_Ground_Dirt 单色，sand 贴图/权重混合挂账"],
+    "island": ["程序水面待 Water 插件——海域现为 DEM 平底 z≈0（SRTM 无测深）",
+               "biome: sand/rock 海岸带未接"],
 }
 
 
@@ -62,6 +92,119 @@ def _spawn_actor(world, cls, location, rotation):
     if actor is None:
         raise RuntimeError("spawn_actor 失败: %s" % cls)
     return actor
+
+
+def _hm_paths(terrain):
+    """terrain → (16bit 高度图, meta 边车)；缺失返回 (None, None) 走占位兜底。"""
+    stem = HM_BY_TERRAIN.get(terrain.lower())
+    if not stem:
+        return None, None
+    png = os.path.join(REPO, "ArtSrc", "geo", stem + "_hm.png")
+    if os.path.exists(png) and os.path.exists(png + ".meta.json"):
+        return png, png + ".meta.json"
+    return None, None
+
+
+def _gen_landscape_ground(terrain, png, meta_path):
+    """真实 DEM → Landscape（B6 MountainBattle 实证配方，需渲染上下文 flags）。
+
+    保尺度：landscape 幅面=DEM 真实幅面（import resample 会把整幅 PNG 铺满
+    网格，任何"按需求裁剪"都会横向拉伸失真，故不做）。西南角锚定 [0,L]²。
+    AGL 基准：heightmap 最小值锚 z=0（PNG min→0，锚点 +256*scaleZ）。
+    返回采样上下文（hm 数组+几何参数）供坪点搜索/建筑贴地；失败返回 None。
+    """
+    try:
+        with open(meta_path, encoding="utf-8") as f:
+            meta = json.load(f)
+        hx_m, hy_m = float(meta["hx_m"]), float(meta.get("hy_m", meta["hx_m"]))
+        relief_m = float(meta["relief_m"])
+        size_m = 2.0 * max(hx_m, hy_m)                 # 正方形幅面（保尺度）
+        scale_xy = size_m * 100.0 / (COMPS * QUADS)    # 每 quad 厘米
+        scale_z = relief_m / 5.12                      # 16bit 全量程=5.12*scaleZ m
+        z_anchor = 256.0 * scale_z                     # PNG 最小值 → 世界 z=0
+        sub = unreal.get_editor_subsystem(unreal.LandscapeEditorSubsystem)
+        # create_landscape 的 location=幅面中心（B6 实测：actor 落 min corner）
+        ls = sub.create_landscape(unreal.Vector(size_m * 50.0, size_m * 50.0, z_anchor),
+                                  unreal.Rotator(0, 0, 0),
+                                  unreal.Vector(scale_xy, scale_xy, scale_z),
+                                  unreal.IntPoint(COMPS, COMPS), 1, QUADS)
+        if ls is None:
+            raise RuntimeError("create_landscape 返回 None")
+        ls.set_actor_label("GenLandscape_" + terrain.lower())
+        sub.import_heightmap_from_file(ls, "Layer", os.path.abspath(png),
+                                       resample=True, flip_y=False)
+        mat = unreal.load_asset(GROUND_MAT_BY_TERRAIN.get(terrain.lower(), "/Game/Art/PBR/M_Ground_Grass"))
+        if mat:
+            ls.set_editor_property("landscape_material", mat)
+        try:
+            ls.force_layers_full_update()   # 不合并 Edit Layer 则组件高度仍为 0（B6 实锤）
+        except Exception as e:
+            _log("WARN %s force_layers_full_update: %s" % (terrain, e))
+        res = sub.get_landscape_resolution(ls)
+        ac = ls.get_actor_location()
+        ctx = {"hm": list(sub.get_heightmap_data(ls, "Layer")),
+               "res_x": int(res.x), "res_y": int(res.y),
+               "ac_x": float(ac.x), "ac_y": float(ac.y), "ac_z": float(ac.z),
+               "scale_xy_cm": scale_xy, "size_m": size_m, "relief_m": relief_m,
+               "scale_z_cm": scale_z,
+               "dem_png": os.path.relpath(png, REPO)}
+        _log("%s landscape L=%.0fm xy=%.1fcm/quad z=%.1f relief=%.0fm res=%dx%d" % (
+            terrain, size_m, scale_xy, scale_z, relief_m, res.x, res.y))
+        return ctx
+    except Exception:
+        _log("WARN %s 真实 Landscape 失败，回落占位平面:\n%s" % (terrain, traceback.format_exc()))
+        return None
+
+
+def _hm_z_cm(ctx, x_cm, y_cm):
+    """heightmap 采样点世界 z（cm）。实测口径（desert 合并后 15242cm=152.4m
+    与 trace 命中 152.2m 吻合；MB 峰顶读数与运行时 trace 81412 同证）：
+    本 API 返回的就是世界 cm（AGL，已含 actor 锚定），直接取用，
+    不要再叠 actor.z（旧代码叠了 256·scaleZ 虚高 ~300m）。"""
+    gx = int(round((x_cm - ctx["ac_x"]) / ctx["scale_xy_cm"]))
+    gy = int(round((y_cm - ctx["ac_y"]) / ctx["scale_xy_cm"]))
+    gx = max(0, min(ctx["res_x"] - 1, gx))
+    gy = max(0, min(ctx["res_y"] - 1, gy))
+    return ctx["hm"][gy * ctx["res_x"] + gx]
+
+
+def _find_pad(ctx):
+    """地图中心 ±10% 带内找最平缓坪点（出生/停机位），返回 cm 世界坐标。"""
+    rx = ctx["res_x"]
+    half = rx // 10
+    g0 = rx // 2 - half
+    cx = ctx["ac_x"] + rx / 2.0 * ctx["scale_xy_cm"]
+    cy = ctx["ac_y"] + ctx["res_y"] / 2.0 * ctx["scale_xy_cm"]
+    best = None
+    for gy in range(max(1, g0), min(ctx["res_y"] - 1, g0 + 2 * half), 3):
+        for gx in range(max(1, g0), min(rx - 1, g0 + 2 * half), 3):
+            i = gy * rx + gx
+            h = ctx["hm"][i]
+            # 存值即世界 cm，差值直接就是平坦度（cm）
+            flat = max(abs(h - ctx["hm"][i + dx + dy * rx])
+                       for dx in (-6, 0, 6) for dy in (-6, 0, 6) if (dx or dy))
+            x = ctx["ac_x"] + gx * ctx["scale_xy_cm"]
+            y = ctx["ac_y"] + gy * ctx["scale_xy_cm"]
+            score = (flat, (x - cx) ** 2 + (y - cy) ** 2)
+            if best is None or score < best[0]:
+                best = (score, x, y, i, flat)
+    return {"x_cm": best[1], "y_cm": best[2],
+            "z_cm": _hm_z_cm(ctx, best[1], best[2]), "flat_cm": best[4]}
+
+
+def _landscape_evidence(ctx, pad, covers_demand):
+    """manifest 用 landscape 证据（纯 JSON 字段，不带 hm 数组）。"""
+    return {
+        "dem_png": ctx["dem_png"],
+        "size_m": ctx["size_m"],
+        "relief_m": ctx["relief_m"],
+        "scale_xy_cm": round(ctx["scale_xy_cm"], 2),
+        "resolution": [ctx["res_x"], ctx["res_y"]],
+        "pad_world_m": [round(pad["x_cm"] / 100.0, 1), round(pad["y_cm"] / 100.0, 1),
+                        round(pad["z_cm"] / 100.0, 1)],
+        "pad_flat_cm": round(pad["flat_cm"], 1),
+        "covers_demand": bool(covers_demand),
+    }
 
 
 def _load_city_blocks():
@@ -100,9 +243,9 @@ def _load_city_blocks():
     return CITY_BLOCKS_ASSET_ID, out
 
 
-def _spawn_city_blocks(world, blocks):
+def _spawn_city_blocks(world, blocks, ctx=None):
     cube = unreal.load_asset("/Engine/BasicShapes/Cube.Cube")
-    # 审查 S2：占位地面改西南角锚定 [0,sx]×[0,sy] 后，OSM 城区质心附近坐标可为
+    # 审查 S2：地面改西南角锚定 [0,sx]×[0,sy] 后，OSM 城区质心附近坐标可为
     # 负——整组建筑平移到地面内 (50,50) m 留边起步（保持相对布局不变）
     offs = (0.0, 0.0)
     if blocks:
@@ -111,9 +254,12 @@ def _spawn_city_blocks(world, blocks):
         offs = (5000.0 - x0, 5000.0 - y0)
     placed = 0
     for (ex, ny, w, d, h) in blocks:
+        x_cm = -ny * 100.0 + offs[0]
+        y_cm = ex * 100.0 + offs[1]
+        z_base = _hm_z_cm(ctx, x_cm, y_cm) if ctx else 0.0   # S3: 按真实 DEM 贴地
         actor = unreal.EditorLevelLibrary.spawn_actor_from_class(
             unreal.StaticMeshActor,
-            unreal.Vector(-ny * 100.0 + offs[0], ex * 100.0 + offs[1], h * 50.0),
+            unreal.Vector(x_cm, y_cm, z_base + h * 50.0),
             unreal.Rotator(0, 0, 0))
         if actor is None:
             continue
@@ -127,7 +273,8 @@ def _spawn_city_blocks(world, blocks):
 
 def _gen_level(terrain, size_m, ok_terrains, prev_actors, city_blocks):
     # size_m=[sx,sy]：地面**西南角锚定** [0,sx]×[0,sy]（审查 S2，与 s0 编译器
-    # B1/S1 的角点框架同一口径——此前中心放置，等于只罩住想定的 1/4）
+    # B1/S1 的角点框架同一口径）。真实 Landscape 幅面=DEM 真实幅面 L≥需求时
+    # 天然满足锚定；<需求 只告警入证据（不拉伸、不裁剪，见 _gen_landscape_ground）
     level_path = "/Game/Maps/Gen/L_Gen_" + terrain.lower()
     sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     # 复用判定看"证据"，两层：清单证据（actors_spawned>0）直接 reused 并继承
@@ -137,35 +284,58 @@ def _gen_level(terrain, size_m, ok_terrains, prev_actors, city_blocks):
     if unreal.EditorAssetLibrary.does_asset_exist(level_path):
         buildings_spawned = 0
         if terrain in ok_terrains:
-            # 证据继承：不重载计数，沿用上次清单实测值（actors+buildings 整体
-            # 继承），保证 ok 集合单调累积、字段不丢
+            # 证据继承：不重载计数，沿用上次清单实测值（actors+buildings+地面
+            # 证据整体继承），保证 ok 集合单调累积、字段不丢
             prev = prev_actors.get(terrain) or {}
             prev_sz = prev.get("placeholder_size_m")
             want = [float(size_m[0]), float(size_m[1])]
+            # 尺寸变更重建闸只对占位平面有意义；真实 Landscape 幅面由 DEM 定，
+            # 需求≤幅面即罩得住（covers_demand 证据钉），不触发重建
+            land = prev.get("landscape")
             if (isinstance(prev_sz, (list, tuple)) and len(prev_sz) >= 2
-                    and [float(prev_sz[0]), float(prev_sz[1])] != want):
+                    and [float(prev_sz[0]), float(prev_sz[1])] != want
+                    and not (land and land.get("size_m", 0) >= max(want))):
                 raise RuntimeError(
                     "关卡 %s 上次地面尺寸 %s ≠ 本轮需求 %s（审查 S2：尺寸变更必须"
                     "重建）：请在 UE 进程外删除对应 .umap 后重跑"
                     % (level_path, prev_sz, want))
             action, actors = "reused", prev.get("actors_spawned")
             buildings_spawned = prev.get("buildings_spawned") or 0
-        else:
-            if not sub.load_level(level_path):
-                raise RuntimeError("load_level 失败: " + level_path)
-            actors = len(unreal.EditorLevelLibrary.get_all_level_actors())
-            min_actors = 5 + len(city_blocks)
-            action = "adopted" if actors >= min_actors else None
-            buildings_spawned = len(city_blocks) if city_blocks else 0
-            if action is None:
-                raise RuntimeError(
-                    "关卡 %s actor 不足（actors=%d < %d，含建筑体）："
-                    "请在 UE 进程外删除对应 .umap 后重跑"
-                    % (level_path, actors, min_actors))
+            return {
+                "terrain": terrain, "level_path": level_path, "action": action,
+                "placeholder_size_m": prev_sz if prev_sz else size_m,
+                "asset_maturity": prev.get("asset_maturity", MATURITY),
+                "ground_source": prev.get("ground_source", "placeholder_plane"),
+                "landscape": land,
+                "actors_spawned": actors,
+                "buildings_spawned": buildings_spawned,
+                "city_blocks_asset": CITY_BLOCKS_ASSET_ID if city_blocks else None,
+                "upgrade_notes": UPGRADE_BY_TERRAIN.get(
+                    terrain, ["缺回补指引：登记 TODO 并补写 upgrade_notes"]),
+            }
+        if not sub.load_level(level_path):
+            raise RuntimeError("load_level 失败: " + level_path)
+        all_actors = unreal.EditorLevelLibrary.get_all_level_actors()
+        actors = len(all_actors)
+        min_actors = 8 + len(city_blocks)   # 地面+PS+太阳+天光+点光×2+大气+雾+建筑
+        # 本引擎 python 未暴露 LandscapeProxy 类——按类名/标签判（生成器标签 GenLandscape_*）
+        has_land = any(a.get_class().get_name() == "Landscape"
+                       or a.get_actor_label().startswith("GenLandscape")
+                       for a in all_actors)
+        action = "adopted" if actors >= min_actors else None
+        buildings_spawned = len(city_blocks) if city_blocks else 0
+        if action is None:
+            raise RuntimeError(
+                "关卡 %s actor 不足（actors=%d < %d，含建筑体）："
+                "请在 UE 进程外删除对应 .umap 后重跑"
+                % (level_path, actors, min_actors))
         return {
             "terrain": terrain, "level_path": level_path, "action": action,
-            "placeholder_size_m": size_m, "asset_maturity": MATURITY,
-            "actors_spawned": actors,  # reused 保留现状不重计；adopted 记实测数
+            "placeholder_size_m": size_m,
+            "asset_maturity": MATURITY_REAL if has_land else MATURITY,
+            "ground_source": "real_dem_landscape" if has_land else "placeholder_plane",
+            "landscape": None,   # adopted 不重采证据（无法可靠读 meta 对应关系）
+            "actors_spawned": actors,
             "buildings_spawned": buildings_spawned,
             "city_blocks_asset": CITY_BLOCKS_ASSET_ID if city_blocks else None,
             "upgrade_notes": UPGRADE_BY_TERRAIN.get(
@@ -175,23 +345,59 @@ def _gen_level(terrain, size_m, ok_terrains, prev_actors, city_blocks):
         raise RuntimeError("new_level 失败: " + level_path)
     action = "created"
     world = unreal.EditorLevelLibrary.get_editor_world()
-    # 地面：引擎基础平面（原生 100cm）缩放到 sx×sy，中心抬到 (sx/2, sy/2)
-    # 实现西南角锚定 [0,sx]×[0,sy]
-    sx, sy = float(size_m[0]), float(size_m[1])
-    ground = _spawn_actor(world, unreal.StaticMeshActor,
-                          unreal.Vector(sx * 50.0, sy * 50.0, 0), unreal.Rotator(0, 0, 0))
-    plane = unreal.load_asset("/Engine/BasicShapes/Plane.Plane")
-    smc = ground.get_component_by_class(unreal.StaticMeshComponent)
-    smc.set_editor_property("static_mesh", plane)
-    ground.get_editor_property("root_component").set_world_scale3d(
-        unreal.Vector(sx / 100.0, sy / 100.0, 1.0))
-    buildings_spawned = _spawn_city_blocks(world, city_blocks) \
-        if city_blocks else 0
-    # 光照/大气（链路可跑的最小集，数值后续由环境效应表驱动）
-    _spawn_actor(world, unreal.DirectionalLight, unreal.Vector(0, 0, 50000),
-                 unreal.Rotator(-45, 0, 0))
-    _spawn_actor(world, unreal.SkyLight, unreal.Vector(0, 0, 10000),
-                 unreal.Rotator(0, 0, 0))
+    # 地面两级：真实 DEM Landscape 首选，hm/meta 缺失才回落占位平面
+    png, meta_path = _hm_paths(terrain)
+    lctx = _gen_landscape_ground(terrain, png, meta_path) if png else None
+    landscape_ev = None
+    if lctx:
+        sx = sy = lctx["size_m"]
+        covers = size_m[0] <= sx + 1e-6 and size_m[1] <= sy + 1e-6
+        pad = _find_pad(lctx)
+        landscape_ev = _landscape_evidence(lctx, pad, covers)
+        # PlayerStart 放坪点上 2m（GameMode 释放时还有射线贴地兜底）
+        _spawn_actor(world, unreal.PlayerStart,
+                     unreal.Vector(pad["x_cm"], pad["y_cm"], pad["z_cm"] + 200.0),
+                     unreal.Rotator(0, 0, 0))
+        buildings_spawned = _spawn_city_blocks(world, city_blocks, ctx=lctx) \
+            if city_blocks else 0
+    else:
+        # 占位平面：引擎基础平面（原生 100cm）缩放到 sx×sy，中心抬到 (sx/2, sy/2)
+        sx, sy = float(size_m[0]), float(size_m[1])
+        ground = _spawn_actor(world, unreal.StaticMeshActor,
+                              unreal.Vector(sx * 50.0, sy * 50.0, 0), unreal.Rotator(0, 0, 0))
+        plane = unreal.load_asset("/Engine/BasicShapes/Plane.Plane")
+        smc = ground.get_component_by_class(unreal.StaticMeshComponent)
+        smc.set_editor_property("static_mesh", plane)
+        ground.get_editor_property("root_component").set_world_scale3d(
+            unreal.Vector(sx / 100.0, sy / 100.0, 1.0))
+        _spawn_actor(world, unreal.PlayerStart,
+                     unreal.Vector(sx * 50.0, sy * 50.0, 100.0), unreal.Rotator(0, 0, 0))
+        buildings_spawned = _spawn_city_blocks(world, city_blocks) \
+            if city_blocks else 0
+    # 光照/大气：LIGHT-a 配方（B6 MountainBattle 出图实证——Stationary 太阳在
+    # 无烘焙关卡里等于没灯，画面一片死灰；Movable+atmosphere_sun_light 才亮）。
+    # 点光只作出生点近场补光，绕地面参考点（坪点/图心）布置。
+    ref = (pad["x_cm"], pad["y_cm"]) if lctx else (sx * 50.0, sy * 50.0)
+    sun = _spawn_actor(world, unreal.DirectionalLight,
+                       unreal.Vector(ref[0], ref[1], 50000.0), unreal.Rotator(-50, 30, 0))
+    sc_ = sun.get_component_by_class(unreal.DirectionalLightComponent)
+    sc_.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
+    sc_.set_editor_property("intensity", 8.0)
+    sc_.set_editor_property("atmosphere_sun_light", True)
+    sky = _spawn_actor(world, unreal.SkyLight,
+                       unreal.Vector(ref[0], ref[1], 10000.0), unreal.Rotator(0, 0, 0))
+    kc = sky.get_component_by_class(unreal.SkyLightComponent)
+    kc.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
+    kc.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_CAPTURED_SCENE)
+    kc.set_editor_property("intensity", 1.0)
+    for tag, pos, inten in (("KeyLight", (ref[0] + 30000.0, ref[1] - 20000.0, 6000.0), 8000.0),
+                            ("RimLight", (ref[0] - 30000.0, ref[1] + 30000.0, 4000.0), 5000.0)):
+        pl = _spawn_actor(world, unreal.PointLight, unreal.Vector(*pos), unreal.Rotator(0, 0, 0))
+        pc = pl.get_component_by_class(unreal.PointLightComponent)
+        pc.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
+        pc.set_editor_property("intensity", inten)
+        pc.set_editor_property("attenuation_radius", 30000.0)
+        pl.set_actor_label(tag)
     _spawn_actor(world, unreal.SkyAtmosphere, unreal.Vector(0, 0, 0),
                  unreal.Rotator(0, 0, 0))
     _spawn_actor(world, unreal.ExponentialHeightFog, unreal.Vector(0, 0, 0),
@@ -202,9 +408,11 @@ def _gen_level(terrain, size_m, ok_terrains, prev_actors, city_blocks):
         "terrain": terrain,
         "level_path": level_path,
         "action": action,
-        "placeholder_size_m": size_m,
-        "asset_maturity": MATURITY,
-        "actors_spawned": 5 + buildings_spawned,  # ground+光×2+大气+雾+建筑体
+        "placeholder_size_m": [sx, sy],   # 地面幅边（Landscape=DEM 真实幅面）
+        "asset_maturity": MATURITY_REAL if lctx else MATURITY,
+        "ground_source": "real_dem_landscape" if lctx else "placeholder_plane",
+        "landscape": landscape_ev,
+        "actors_spawned": 8 + buildings_spawned,  # 地面+PS+太阳+天光+点光×2+大气+雾+建筑
         "buildings_spawned": buildings_spawned,
         "city_blocks_asset": CITY_BLOCKS_ASSET_ID if city_blocks else None,
         "upgrade_notes": UPGRADE_BY_TERRAIN.get(
@@ -257,7 +465,22 @@ def main():
             dem_size[key] = [min(float(sz[0]), DEMAND_CAP_M),
                              min(float(sz[1] if len(sz) > 1 else sz[0]), DEMAND_CAP_M)]
         needs = registry.get("terrain_ground_needs", {})
+        # S3 终章实证：Edit Layer→组件合并要求渲染上下文，纯 -nullrhi 下
+        # force_layers_full_update 静默失效（保存后组件仍平面、碰撞=actor z），
+        # 生成必须走 tools/regen_gen_levels.sh 的 -AllowCommandletRendering
+        # -RenderOffscreen。FPV_GEN_TERRAIN=<terrain> 逐图分进程再跑一层，
+        # 隔离单图失败并保证 landscape 子系统状态干净；其余地形结转上次证据。
+        only = (os.environ.get("FPV_GEN_TERRAIN") or "").strip().lower()
         for terrain in sorted(registry["terrain_coverage"]):
+            if only and terrain.lower() != only:
+                pe = prev_actors.get(terrain)
+                if pe is None:
+                    result["errors"].append(
+                        "FPV_GEN_TERRAIN=%s 模式下 %s 缺上次证据（先不带 env 全量跑）"
+                        % (only, terrain))
+                else:
+                    result["entries"].append(pe)
+                continue
             key = "city" if terrain in ("urban", "city") else terrain
             base = dem_size.get(key, [DEFAULT_SIZE_M, DEFAULT_SIZE_M])
             need = needs.get(terrain) or needs.get(key)
@@ -271,7 +494,7 @@ def main():
             result["entries"].append(entry)
             _log("%s %s (size=%.0fx%.0fm by=%s)" % (
                 entry["action"], entry["level_path"], size[0], size[1], size_note))
-        result["ok"] = True
+        result["ok"] = not result["errors"]
     except Exception:
         result["errors"].append(traceback.format_exc())
         unreal.log_error("[level_gen] FAILED\n" + traceback.format_exc())
@@ -281,7 +504,8 @@ def main():
             "generator": "tools/editor_py/gen_levels_from_scene_pack.py",
             "engine": unreal.SystemLibrary.get_engine_version(),
             "generated_on": str(date.today()),
-            "note": "L_Gen_* 为链路占位关卡（地面+光照+大气）；真实地形按 upgrade_notes 回补",
+            "note": "L_Gen_* 地面=真实 DEM Landscape（vendor_real_model，"
+                    "ground_source/landscape 证据逐词条）；余 biome/水面/障碍按 upgrade_notes",
             "result": result,
         }
         with open(MANIFEST, "w", encoding="utf-8") as f:

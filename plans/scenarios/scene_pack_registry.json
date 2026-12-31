@@ -399,7 +399,7 @@
         },
         "path": "ArtSrc/geo/real_alps.npz",
         "upgrade_notes": [
-          "待 UE Landscape 导入（ue_heightmap 或 npz 直读插件），完成前场景地形为程序占位",
+          "已导入 UE Landscape（S3 终章）：tools/editor_py/gen_levels_from_scene_pack.py 无头建 /Game/Maps/Gen/L_Gen_<terrain>，幅面/坪点证据见 level_generation_manifest.json；CityBattle 等手写图仍用程序场地",
           "想定 z 口径=相对地面 (AGL)：Landscape 落地后宿主 spawn 叠加局部地表海拔；z_min/z_max 只作素材层标定不写进想定 z（S3 口径）"
         ]
       },
@@ -426,7 +426,7 @@
         },
         "path": "ArtSrc/geo/real_denver_city.npz",
         "upgrade_notes": [
-          "待 UE Landscape 导入（ue_heightmap 或 npz 直读插件），完成前场景地形为程序占位",
+          "已导入 UE Landscape（S3 终章）：tools/editor_py/gen_levels_from_scene_pack.py 无头建 /Game/Maps/Gen/L_Gen_<terrain>，幅面/坪点证据见 level_generation_manifest.json；CityBattle 等手写图仍用程序场地",
           "想定 z 口径=相对地面 (AGL)：Landscape 落地后宿主 spawn 叠加局部地表海拔；z_min/z_max 只作素材层标定不写进想定 z（S3 口径）"
         ]
       },
@@ -451,7 +451,7 @@
         },
         "path": "ArtSrc/geo/real_gold_butte_desert.npz",
         "upgrade_notes": [
-          "待 UE Landscape 导入（ue_heightmap 或 npz 直读插件），完成前场景地形为程序占位",
+          "已导入 UE Landscape（S3 终章）：tools/editor_py/gen_levels_from_scene_pack.py 无头建 /Game/Maps/Gen/L_Gen_<terrain>，幅面/坪点证据见 level_generation_manifest.json；CityBattle 等手写图仍用程序场地",
           "想定 z 口径=相对地面 (AGL)：Landscape 落地后宿主 spawn 叠加局部地表海拔；z_min/z_max 只作素材层标定不写进想定 z（S3 口径）"
         ]
       },
@@ -476,7 +476,7 @@
         },
         "path": "ArtSrc/geo/real_koh_tao_island.npz",
         "upgrade_notes": [
-          "待 UE Landscape 导入（ue_heightmap 或 npz 直读插件），完成前场景地形为程序占位",
+          "已导入 UE Landscape（S3 终章）：tools/editor_py/gen_levels_from_scene_pack.py 无头建 /Game/Maps/Gen/L_Gen_<terrain>，幅面/坪点证据见 level_generation_manifest.json；CityBattle 等手写图仍用程序场地",
           "想定 z 口径=相对地面 (AGL)：Landscape 落地后宿主 spawn 叠加局部地表海拔；z_min/z_max 只作素材层标定不写进想定 z（S3 口径）",
           "SRTM 无测深（海面截 0m；窗口内负高程系 terrarium 编码伪差），岸线以下用程序水面；GEBCO 测深回补挂账"
         ]

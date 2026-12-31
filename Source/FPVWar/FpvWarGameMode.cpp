@@ -16,6 +16,7 @@
 #include "Engine/StaticMeshActor.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerStart.h"   // S3 终章: L_Gen_* 部署读烘焙 PlayerStart
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "TimerManager.h"
@@ -220,6 +221,29 @@ void AFpvWarGameMode::SelectDeploySet()
 			DeployCenter.X / 100.f, DeployCenter.Y / 100.f,
 			DeployStart.X / 100.f, DeployStart.Y / 100.f, DeployStart.Z / 100.f, DeployYaw);
 	}
+	else if (Map.Contains(TEXT("L_Gen_")))
+	{
+		// S3 终章: L_Gen_* = DEM 真实 Landscape 关卡（gen_levels_from_scene_pack.py
+		// 烘焙 PlayerStart 于中心附近平坪，heightmap 实测）；最终贴地仍走
+		// 下方 GroundZAt 射线 +40cm——这就是 S3 决议"宿主 spawn 叠加局部地表海拔"
+		// 在引擎侧的落地（离线链路 z 语义本为 AGL，无需改）。
+		APlayerStart* PS = nullptr;
+		if (TActorIterator<APlayerStart> It(W); It) { PS = *It; }   // 首个即可
+		if (PS)
+		{
+			DeployCenter = FVector(PS->GetActorLocation().X, PS->GetActorLocation().Y, 0.f);
+			DeployStart  = PS->GetActorLocation();
+			DeployYaw    = PS->GetActorRotation().Yaw;
+			bCustomStart = true;
+			UE_LOG(LogTemp, Warning, TEXT("[DEPLOY] L_Gen 真实地形图: start=(%.0f,%.0f,%.0f)m 来自烘焙 PlayerStart"),
+				DeployStart.X / 100.f, DeployStart.Y / 100.f, DeployStart.Z / 100.f);
+		}
+		else
+		{
+			bCustomStart = false;   // 无烘焙点: 退回 Field 原点（不应发生，机检钉 manifest 有 pad）
+			UE_LOG(LogTemp, Warning, TEXT("[DEPLOY] L_Gen 关卡缺 PlayerStart——生成器证据将判红"));
+		}
+	}
 	else
 	{
 		bCustomStart = false;   // 默认: 沿用 Field 坐标 (MainLevel 回归特征线零变更)
@@ -239,7 +263,8 @@ void AFpvWarGameMode::SelectDeploySet()
 bool AFpvWarGameMode::ShouldBuildField() const
 {
 	const FString Map = GetWorld() ? GetWorld()->GetMapName() : FString();
-	return !(Map.Contains(TEXT("CityBattle")) || Map.Contains(TEXT("MountainBattle")));
+	return !(Map.Contains(TEXT("CityBattle")) || Map.Contains(TEXT("MountainBattle"))
+		|| Map.Contains(TEXT("L_Gen_")));   // S3 终章: Gen 图地面=真实 DEM Landscape
 }
 
 // P5-b: 地表高度(cm)。MainLevel 以 Field 程序地形为准 (行为零变更);
@@ -253,6 +278,24 @@ float AFpvWarGameMode::GroundZAt(const FVector& XY) const
 	if (W->LineTraceSingleByChannel(Hit, FVector(XY.X, XY.Y, 300000.f), FVector(XY.X, XY.Y, -300000.f),
 			ECC_WorldStatic, FCollisionQueryParams(SCENE_QUERY_STAT(FpvGround), false)))
 		return Hit.ImpactPoint.Z;
+	// S3 终章: L_Gen Landscape 合并偶发单列碰撞空洞（力更新异步残留）——环形邻域
+	// 兜底（10/20/40m×4 向），命中即取最近者；纯程序场地/竞技场射线恒命中，零影响。
+	for (float R : {1000.f, 2000.f, 4000.f})
+	{
+		for (int A = 0; A < 4; ++A)
+		{
+			const FVector Off = FVector(R * (A % 2 ? 1.f : -1.f), R * (A < 2 ? 1.f : -1.f), 0.f);
+			FHitResult H2;
+			if (W->LineTraceSingleByChannel(H2, FVector(XY.X + Off.X, XY.Y + Off.Y, 300000.f),
+					FVector(XY.X + Off.X, XY.Y + Off.Y, -300000.f), ECC_WorldStatic,
+					FCollisionQueryParams(SCENE_QUERY_STAT(FpvGroundRing), false)))
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[DEPLOY] 贴地环形兜底: 原位无碰撞, %.0fm 邻域命中 z=%.0f"),
+					R / 100.f, H2.ImpactPoint.Z);
+				return H2.ImpactPoint.Z;
+			}
+		}
+	}
 	return 0.f;   // 无碰撞地面: 竞技场城面 z≈0, 贴地即可
 }
 

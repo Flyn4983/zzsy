@@ -108,7 +108,7 @@ class LevelMapResolver:
             gx, gy = float(ground[0]), float(ground[1])
             if sx > gx or sy > gy:
                 notes.append(
-                    f"想定 extent ({sx:.0f}, {sy:.0f}) 超出占位地面 [0,{gx:.0f}]×[0,{gy:.0f}]"
+                    f"想定 extent ({sx:.0f}, {sy:.0f}) 超出地面覆盖 [0,{gx:.0f}]×[0,{gy:.0f}]"
                     "（西南角锚定），远处实体将落在地面外——按清单回补真实地形")
             return
         half = float(ground) / 2.0

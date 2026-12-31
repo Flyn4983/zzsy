@@ -618,3 +618,42 @@
 - 机检 +9（tests/test_sun_calibration.py：表==标定器重算单源钉 6；解析锚点 3
   ——正午恒等式/晨昏镜像/强度随高度角单调；night 月光档语义钉 1 并入单源组）
 - sources[3] 与表 _comment 溯源词更新：(自) → 天文历标定值（公式+文献可审计）
+
+### 29. S3 终章：L_Gen_* 地面 = 真实 DEM Landscape（generated_placeholder → vendor_real_model）
+- 生成器真实 Landscape 路径（`gen_levels_from_scene_pack.py`）：`ArtSrc/geo/*_hm.png`
+  经 `LandscapeEditorSubsystem.create_landscape + import_heightmap_from_file` 导入
+  （B6 MountainBattle 同款配方）；保尺度 L=2·max(hx,hy) 不拉伸、西南角锚定 [0,L]²
+  （S2 口径）、材质按地形分派、坪点搜索（±6 quad 最平坦窗）、建筑沿 DEM 贴地；
+  manifest 新增 `ground_source` + `landscape` 证据块（dem_png/幅面/起伏/pad/组件数）
+- **三条硬实证（两条推翻旧记载）**：
+  ① 引擎暴露 LandscapeEditorSubsystem 全链路——旧结论"未暴露 LandscapeImportHelper"
+    死透，机检反向钉不许回魂；
+  ② `force_layers_full_update()` 合并高度进组件**必须带
+    `-AllowCommandletRendering -RenderOffscreen`**——纯 nullrhi 下静默 no-op：
+    组件保持平面、碰撞=actor 平面（PROJECT_STATE L133 早有记载，本批再实锤并
+    固化到 `tools/regen_gen_levels.sh` 唯一正确姿势：渲染 flags+逐图分进程+先删旧图）；
+  ③ `get_heightmap_data` 语义两态：未合并=原始 u16（PNG 直存值）、已合并=**世界 cm
+    直读**——desert 坪点存值 15242cm ↔ 运行时 trace 命中 152.2m；MB 峰顶 v=45385→
+    trace z=81412 同证。旧公式 actor+(v−32768)/128·scaleZ 作废，`_hm_z_cm`/`_find_pad`
+    按实测修正（坪点 z 证据 desert 152.4/mountain 2242.7 与冒烟读数逐图吻合）
+- 光照 LIGHT-a 配方移植进生成器：Stationary 太阳在无烘焙关卡≈没有灯（画面死灰），
+  改 Movable+intensity 8+atmosphere_sun_light + CAPTURED_SCENE 天光 + 出生点近场
+  双点光（绕坪点布置）；actors_spawned 6→8 机检同步
+- C++：`SelectDeploySet` 新增 L_Gen_* 分支——读烘焙 PlayerStart + `GroundZAt` 射线
+  贴地（即 S3 决议"宿主 spawn 叠加局部地表海拔"的引擎侧落地，离线链路 AGL 语义不动）；
+  `ShouldBuildField` 排除 L_Gen_*（真实图不再叠程序场地）；`GroundZAt` 环形兜底
+  （10/20/40m×4 向）——Landscape 合并偶发**单列碰撞空洞**（city/desert 坪点正中招，
+  无兜底则部署回退 z=0 埋山 51~152m），兜底命中值与坪点证据吻合（5145↔51.5cm/m）
+- 五图冒烟贴地 z（射线+40cm 口径）：city 51.85 / desert 152.75 / island 13.4 /
+  mountain 2243.1 / urban 51.85 m，全部与 manifest 坪点证据一致——不埋山不悬空
+- 实拍 r52/r53（`FPV_RENDER_PROFILE=default`）：desert 沙丘起伏+灌丛+阴影、mountain
+  alps 起伏+目标锁定链（aaa_close 111m LOCKED）真实地形入画；`capture_shots.py`
+  ovh 机位 L_Gen 自适应（PlayerStart+300m——绝对高度机位在 2243m 坪点图埋山全蓝实锤）
+- registry terrain_dem note"待 UE Landscape 导入"→"已导入"并重生成；README 挂账
+  措辞同步；探针脚本用完即删
+- 机检 +6：TestRealLandscapeGround 全链（五图 ground_source 单源/幅面起伏与边车
+  meta 一致/坪点∈[0,L]² 且 z∈[0,relief]/渲染 flags+分进程入口钉/C++ 源钉
+  FpvGroundRing+PlayerStart+AGL 注释/死结论反钉）；全量回归 **1117 passed, 0 failed**
+  （junit，基线 1111+6）
+- 残留挂账：mountain 想定接入时 z 按坪点重标定（M4 基准变换同做）、biome 材质
+  权重层、island GEBCO 测深、降水粒子画面

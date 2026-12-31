@@ -37,7 +37,8 @@ class TestResolver:
         res = resolver.resolve({"map": "", "terrain": "urban"})
         assert res.source == SOURCE_GENERATED
         assert res.map_path == "/Game/Maps/Gen/L_Gen_urban"
-        assert res.asset_maturity == "generated_placeholder"
+        # S3 终章：Gen 地面=真实 DEM Landscape，成熟度随清单实测（单源）
+        assert res.asset_maturity == "vendor_real_model"
         assert any("兜底" in n for n in res.notes)
         # 兜底目标必须真实落盘
         rel = "Content" + res.map_path.removeprefix("/Game") + ".umap"
@@ -70,18 +71,19 @@ class TestResolver:
         assert any("未解析" in n for n in res.notes)
 
     def test_ground_coverage_warning(self, resolver):
-        """审查 B1/S2：想定与占位地面同用西南角锚定 [0,sx]×[0,sy]；
-        extent 罩不进必须出 note，罩得进（海岛 8000×6000 恰好贴边）必须无 note。"""
-        big = resolver.resolve({"map": "", "terrain": "island", "size_m": [9000, 6000]})
+        """审查 B1/S2：想定与地面（现为真实 DEM 幅面）同用西南角锚定 [0,sx]×[0,sy]；
+        extent 罩不进必须出 note，罩得进必须无 note。
+        S3 终章后海岛地面=涛岛真实幅面 19.3km——越界用例改 20km。"""
+        big = resolver.resolve({"map": "", "terrain": "island", "size_m": [20000, 6000]})
         assert big.source == SOURCE_GENERATED
-        assert any("超出占位地面" in n for n in big.notes), big.notes
+        assert any("超出地面覆盖" in n for n in big.notes), big.notes
         fits = resolver.resolve({"map": "", "terrain": "island", "size_m": [8000, 6000]})
-        assert not any("超出占位地面" in n for n in fits.notes), fits.notes
+        assert not any("超出地面覆盖" in n for n in fits.notes), fits.notes
         small = resolver.resolve({"map": "", "terrain": "urban", "size_m": [1000, 1000]})
-        assert not any("超出占位地面" in n for n in small.notes), small.notes
+        assert not any("超出地面覆盖" in n for n in small.notes), small.notes
         # 不带 size_m 的老清单条目不报错也不误报
         legacy = resolver.resolve({"map": "", "terrain": "island"})
-        assert not any("超出占位地面" in n for n in legacy.notes)
+        assert not any("超出地面覆盖" in n for n in legacy.notes)
 
 
 class TestCliIntegration:
@@ -101,4 +103,4 @@ class TestCliIntegration:
         assert res["terrain"] == terrain
         if res["source"] == SOURCE_GENERATED:
             assert res["map_path"] == "/Game/Maps/Gen/L_Gen_desert"
-            assert res["asset_maturity"] == "generated_placeholder"
+            assert res["asset_maturity"] == "vendor_real_model"   # S3 终章

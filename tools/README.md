@@ -8,6 +8,7 @@
 | 脚本 | 作用 |
 |---|---|
 | `build_mountain_level.py` | 山地 DEM 真实比例重建 MountainBattle (自动读 meta; force_layers_full_update) |
+| `regen_gen_levels.sh` | L_Gen_* 五图无头重生成 (渲染 flags+逐图分进程; 合并进组件的唯一正确姿势) |
 | `develop_city.py` | 城市落地/隐藏地面修复/SimGround 缩放/远景剪影归位 |
 | `make_pbr_ground.py` | 通用 PBR 母材质 + 地面实例 + City 地面换装 |
 | `make_mountain_ground.py` | 海拔混合山体材质 (草/岩/雪 + 细节层) 并换装 landscape |
