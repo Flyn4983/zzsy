@@ -157,3 +157,55 @@ class TestUeConsumerMirror:
         begin = cpp.index("void AFpvWarGameMode::BeginPlay()")
         body = cpp[begin:begin + 500]
         assert "ApplyRenderProfile();" in body  # Super 后即应用（覆盖父类硬编码）
+
+
+# --------------------------------------------------------------------------- #
+# S6 残留清除：天气词 → 降水灰盒（FpvPrecipitationActor）接线钉
+# --------------------------------------------------------------------------- #
+
+class TestPrecipGraybox:
+    """weather 词驱动降水灰盒：词表同源、非降水词不生成、5.9 API 正确。"""
+
+    GM_CPP = REPO / "Source" / "FPVWar" / "FpvWarGameMode.cpp"
+    ACTOR_H = REPO / "Source" / "FPVWar" / "Weather" / "FpvPrecipitationActor.h"
+    ACTOR_CPP = REPO / "Source" / "FPVWar" / "Weather" / "FpvPrecipitationActor.cpp"
+
+    PRECIP_WORDS = {"light_rain", "heavy_rain", "snow", "sandstorm"}
+    DRY_WORDS = {"clear", "overcast", "fog"}
+
+    def _map_block(self) -> str:
+        cpp = self.GM_CPP.read_text(encoding="utf-8")
+        start = cpp.index("PrecipModeForWeather(const FString& Weather")
+        return cpp[start:start + 1200]
+
+    def test_precip_words_all_mapped(self):
+        blk = self._map_block()
+        for w in self.PRECIP_WORDS:
+            assert f'TEXT("{w}")' in blk, f"降水词 {w} 未接映射"
+
+    def test_dry_words_not_mapped(self):
+        blk = self._map_block()
+        for w in self.DRY_WORDS:
+            assert f'TEXT("{w}")' not in blk, f"非降水词 {w} 不该生成粒子"
+
+    def test_words_are_subset_of_env_table(self):
+        # 词表单源=environment_effects.json weather 键；映射不许造表外词
+        keys = set(json.loads(TABLE.read_text(encoding="utf-8"))["weather"])
+        assert self.PRECIP_WORDS | self.DRY_WORDS == keys
+
+    def test_gamemode_spawns_actor(self):
+        cpp = self.GM_CPP.read_text(encoding="utf-8")
+        assert "SpawnActor<AFpvPrecipitationActor>" in cpp
+        assert '#include "Weather/FpvPrecipitationActor.h"' in cpp
+
+    def test_configure_idempotent(self):
+        # 剖面重载不许叠实例
+        src = self.ACTOR_CPP.read_text(encoding="utf-8")
+        body = src[src.index("::Configure"):src.index("void AFpvPrecipitationActor::Tick")]
+        assert "if (bReady) return;" in body
+
+    def test_exposure_uses_engine59_field(self):
+        # r54 实锤: 剖面调暗太阳+静态天光=死灰; 补偿字段 5.9 名为 AutoExposureBias
+        src = self.ACTOR_CPP.read_text(encoding="utf-8")
+        assert "bOverride_AutoExposureBias" in src
+        assert "AutoExposureBias =" in src

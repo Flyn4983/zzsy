@@ -17,6 +17,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"   // S3 终章: L_Gen_* 部署读烘焙 PlayerStart
+#include "Weather/FpvPrecipitationActor.h"   // S6: 天气词→降水灰盒
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "TimerManager.h"
@@ -170,6 +171,44 @@ void AFpvWarGameMode::ApplyRenderProfile()
 		UE_LOG(LogTemp, Warning, TEXT("[RENDER] 太阳 elev=%.1f azim=%.1f intensity=%.2f 应用于 %d 太阳%s"),
 			Elev, Azi, Inten, N, N ? TEXT("") : TEXT(" — 图内无方向光, 未生效"));
 	}
+
+	// 降水/沙暴（S6 残留挂账）：weather 词 → 灰盒粒子 actor（generated_placeholder，
+	// 真天气 Niagara 资产回补时只换 actor 内部，词映射不动）
+	FString Weather;
+	if (Root->TryGetStringField(TEXT("weather"), Weather))
+	{
+		EPrecipMode Mode; int32 N = 0;
+		if (PrecipModeForWeather(Weather, Mode, N))
+		{
+			FActorSpawnParameters SPV;
+			SPV.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AFpvPrecipitationActor* R = W->SpawnActor<AFpvPrecipitationActor>(
+				FVector::ZeroVector, FRotator::ZeroRotator, SPV);
+			if (R) R->Configure(Mode, N);
+		}
+		else
+		{
+			UE_LOG(LogTemp, Display, TEXT("[WEATHER] weather=%s — 无降水需求"), *Weather);
+		}
+	}
+}
+
+bool AFpvWarGameMode::PrecipModeForWeather(const FString& Weather, EPrecipMode& OutMode, int32& OutCount)
+{
+	// 词表=environment_effects.json weather 键（七词）；非降水词返回 false 不生成
+	static const TMap<FString, TPair<EPrecipMode, int32>> Map = {
+		{TEXT("light_rain"), {EPrecipMode::Rain, 600}},
+		{TEXT("heavy_rain"), {EPrecipMode::Rain, 1200}},
+		{TEXT("snow"),       {EPrecipMode::Snow, 700}},
+		{TEXT("sandstorm"),  {EPrecipMode::Dust, 56}},
+	};
+	if (const TPair<EPrecipMode, int32>* V = Map.Find(Weather))
+	{
+		OutMode = V->Key;
+		OutCount = V->Value;
+		return true;
+	}
+	return false;
 }
 
 FFpvMissionDef AFpvWarGameMode::MissionDef(int32 Index) const

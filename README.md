@@ -74,5 +74,7 @@ tests/               pytest 全量（纯函数确定性 + 出厂数据机检）
 UE Landscape（`tools/regen_gen_levels.sh` 无头生成 L_Gen_*，证据链见
 `level_generation_manifest.json`）；`sun_*` 已天文历回填（`tools/calibrate_sun_anchors.py`，Phase 5.4 首批），
 余 UE yaw 地图北向标定；毁伤/失联/电池类任务判据待 UE 交战链
-数值链接入后由 `pending_model` 改绑。明细见各清单 `upgrade_notes` 与
+数值链接入后由 `pending_model` 改绑；命中物理反馈（受击位移/倾覆/残骸/
+建筑坍塌，M9）现状仅冲量通道+灰盒破片，实体本体物理响应挂账至主线完毕。
+明细见各清单 `upgrade_notes` 与
 `docs/review/original_scenario_audit.md` §七。

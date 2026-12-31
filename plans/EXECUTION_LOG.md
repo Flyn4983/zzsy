@@ -672,3 +672,23 @@
   `[RENDER]` 雾 3.26e-5/cm + 太阳 6.8°/65° 生效、`[DEPLOY]` 坪点贴地 2243.1m
   与 manifest 证据吻合：**想定→真实地形关卡→表驱动渲染**三段一条链贯通
 - 机检 +2（explicit 成熟度继承；mountain 想定直指真实图三钉）
+
+### 31. 命中物理反馈盘点（M9 挂账）+ S6 降水粒子画面灰盒接通
+- **M9（用户裁决：登记在案、主线完毕后实现）**：受击物理反馈现状=爆点三段
+  （Niagara/灰盒 FX + 径向伤害毁伤树 + **冲量通道**：质量×距离衰减，但只吃
+  `IsSimulatingPhysics` 的组件）+ 灰盒破片真实抛散；缺口=实体本体（目标/平台/
+  建筑）永不开模拟→无受击位移/倾覆、毁后无残骸物理、无建筑坍塌（UDS/Chaos
+  Fracture）、无人狗 ragdoll——"接线+资产"工作，非架构缺口，明细审查表 M9 行
+- **降水灰盒 `AFpvPrecipitationActor`**（S6 残留销项，generated_placeholder）：
+  ISM 三模式（雨丝/雪片/沙暴尘团，引擎 Cube/Sphere+BasicShape/M_Smoke 灰盒），
+  天气词表驱动——`PrecipModeForWeather` 映射 environment_effects 四降水词
+  （light_rain/heavy_rain/snow/sandstorm），clear/fog/overcast 不生成；盒内
+  循环跟随玩家相机；`FPV_RENDER_PROFILE` 未设=零行为变化
+- 出图三轮迭代实锤两处画面级坑：①剖面调暗太阳+静态烘焙天光不跟→死灰，
+  降水激活时相机 `AutoExposureBias+2` 找回（5.9 字段名=`AutoExposureBias`，
+  无 ExposureCompensation——引擎头文件实证）；②实例贴脸糊成巨球/白桩→撒点
+  挖除相机周圈（尘 15m/雨 4m）+雨丝 3cm×1.1m 细长化
+- 实拍验收：mountain×heavy_rain 斜雨丝+雾天一体（r59）、desert×sandstorm 尘墙
+  糊半屏（r58）；`[WEATHER]` 日志双图冒烟在案（rain 1200/dust 56 实例）
+- 机检 +6（降水词表同源/非降水词反向/SpawnActor 接线/Configure 幂等/曝光
+  字段钉）；S6 残留仅剩 UE yaw 地图北向标定与雪夜 HDRI、真天气 Niagara 资产
