@@ -657,3 +657,18 @@
   （junit，基线 1111+6）
 - 残留挂账：mountain 想定接入时 z 按坪点重标定（M4 基准变换同做）、biome 材质
   权重层、island GEBCO 测深、降水粒子画面
+
+### 30. mountain 想定引入：想定 → 真实 DEM 关卡 + 表驱动渲染剖面端到端
+- 审查表既判 mountain_rainy_rescue_001"可引入"（S3 终章后）：`scene.map` 从
+  从未落盘的 `/Game/Maps/MountainValley` 直指 `/Game/Maps/Gen/L_Gen_mountain`
+  （alps 54.4km 真实 Landscape）；平台 z(55/120/220) 为 AGL 口径零改动——
+  宿主 spawn 自动叠加坪点地表海拔，正是 S3 设计意图的首个真实消费方
+- resolver 两处增强：①explicit 分支若直指生成图则**从清单继承成熟度**
+  （证据不因显式路径退化为空）；②兜底 note 措辞去"占位"（S3 终章后该类图
+  =真实 DEM Landscape）；`test_scenario_pack_coverage` 地面覆盖检查改为
+  新旧措辞双查（原钉字符串已换代、防空转）
+- run 出证：`map_resolution={source:explicit, asset_maturity:vendor_real_model}`；
+  UE `-game` 冒烟同图叠 `FPV_RENDER_PROFILE`（想定 heavy_rain/dawn 剖面）——
+  `[RENDER]` 雾 3.26e-5/cm + 太阳 6.8°/65° 生效、`[DEPLOY]` 坪点贴地 2243.1m
+  与 manifest 证据吻合：**想定→真实地形关卡→表驱动渲染**三段一条链贯通
+- 机检 +2（explicit 成熟度继承；mountain 想定直指真实图三钉）

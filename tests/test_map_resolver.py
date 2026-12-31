@@ -64,6 +64,14 @@ class TestResolver:
             fake.unlink(missing_ok=True)
             fake.parent.rmdir()
 
+    def test_explicit_gen_map_carries_manifest_maturity(self, resolver):
+        """S3 终章(§29)：想定显式直指 L_Gen_*（真实 DEM Landscape）时，explicit
+        分支必须从清单继承成熟度——证据不许因走显式路径退化为空。"""
+        res = resolver.resolve({"map": "/Game/Maps/Gen/L_Gen_mountain",
+                                "terrain": "mountain"})
+        assert res.source == SOURCE_EXPLICIT
+        assert res.asset_maturity == "vendor_real_model", res.asset_maturity
+
     def test_unknown_terrain_unresolved(self, resolver):
         res = resolver.resolve({"map": "", "terrain": "underwater"})
         assert res.source == SOURCE_UNRESOLVED

@@ -133,7 +133,20 @@ class TestPackCoverage:
             res = r.resolve({"map": "", "terrain": str(scene.get("terrain", "")),
                              "size_m": scene.get("size_m") or []})
             assert res.source == "generated_fallback", (path.name, res.source)
-            assert not any("超出占位地面" in n for n in res.notes), (path.name, res.notes)
+            # 新旧措辞都查（[0,sx] 新格式与 legacy ±half 兼容分支各自的 note）
+            assert not any("地面覆盖" in n for n in res.notes), (path.name, res.notes)
+
+    def test_mountain_scenario_points_to_real_gen_landscape(self):
+        """S3 终章(§29)：mountain 想定判"可引入"后必须直指真实 DEM Landscape
+        /Game/Maps/Gen/L_Gen_mountain——解析为 explicit 且成熟度随清单继承。"""
+        import yaml
+        from testbed.s0.map_resolver import LevelMapResolver, SOURCE_EXPLICIT
+        scene = (yaml.safe_load((SCENARIO_DIR / "mountain_rainy_rescue_001.yaml")
+                                .read_text(encoding="utf-8")) or {}).get("scene") or {}
+        res = LevelMapResolver().resolve(scene)
+        assert res.map_path == "/Game/Maps/Gen/L_Gen_mountain", res
+        assert res.source == SOURCE_EXPLICIT, res
+        assert res.asset_maturity == "vendor_real_model", res
 
 
 class TestGroundZSemantics:

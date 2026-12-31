@@ -7,7 +7,10 @@ schema_version: "1.0.0"
 scene:
   id: "scene_mountain_rain_001"
   name: "山地暴雨搜救渗透"
-  map: "/Game/Maps/MountainValley"
+  # S3 终章(§29)：直指无头生成的真实 DEM Landscape（alps 幅面 54.4km，证据见
+  # level_generation_manifest）；旧值 /Game/Maps/MountainValley 从未落盘仅作历史。
+  # 平台 z 全部为相对地面 AGL 口径，宿主 spawn 自动叠加坪点地表海拔。
+  map: "/Game/Maps/Gen/L_Gen_mountain"
   terrain: "mountain"
   size_m: [3000, 3000]
 
