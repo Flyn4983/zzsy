@@ -72,6 +72,7 @@ tests/               pytest 全量（纯函数确定性 + 出厂数据机检）
 天气 HDRI 现为 7 条 CC0 变体（晴/多云/阴/雾/晨昏/夜，天候标签机检在册）；
 雨/雪/沙暴画面走粒子+雾参数替代，雪夜/雨夜 HDRI 挂账。四地形真实 DEM 齐
 （alps/denver/gold_butte 沙漠/涛岛，均备 16bit 高度图）——待 UE Landscape
-导入与 `sun_*` 天文历/实拍标定（Phase 5.4）；毁伤/失联/电池类任务判据待 UE 交战链
+导入；`sun_*` 已天文历回填（`tools/calibrate_sun_anchors.py`，Phase 5.4 首批），
+余 UE yaw 地图北向标定；毁伤/失联/电池类任务判据待 UE 交战链
 数值链接入后由 `pending_model` 改绑。明细见各清单 `upgrade_notes` 与
 `docs/review/original_scenario_audit.md` §七。
