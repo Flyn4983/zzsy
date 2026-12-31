@@ -1,0 +1,20 @@
+{
+  "src_npz": "ArtSrc/geo/real_gold_butte_desert.npz",
+  "out_png": "ArtSrc/geo/real_gold_butte_desert_hm.png",
+  "shape": [
+    512,
+    512
+  ],
+  "elevation_input_min": 0.0,
+  "elevation_input_max": 1.0,
+  "already_normalized_in_source": true,
+  "png_u16_min": 0,
+  "png_u16_max": 65535,
+  "min_z_m": 658.7265625,
+  "max_z_m": 1258.921875,
+  "relief_m": 600.1953125,
+  "hx_m": 7859.805338554394,
+  "hy_m": 7859.805338554394,
+  "peak_row": 185,
+  "peak_col": 406
+}

@@ -128,6 +128,21 @@
     "sky_hdri": [
       {
         "asset_maturity": "vendor_real_model",
+        "id": "hdri_industrial_sunset_puresky_1k",
+        "kind": "sky_hdri",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "format": "exr",
+          "resolution_hint": "1k"
+        },
+        "path": "ArtSrc/vendor/env/industrial_sunset_puresky_1k.exr",
+        "upgrade_notes": [
+          "天候=黄昏（dusk）",
+          "雨/雪/沙暴画面走 Niagara 粒子+render_profile 雾参数替代（无专用 HDRI）；雪夜/雨夜 HDRI 待补"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
         "id": "hdri_kloofendal_43d_clear_puresky_1k",
         "kind": "sky_hdri",
         "license": "CC0 (PolyHaven)",
@@ -137,7 +152,83 @@
         },
         "path": "ArtSrc/vendor/env/kloofendal_43d_clear_puresky_1k.exr",
         "upgrade_notes": [
-          "当前仅晴天 1K HDRI：昼夜/天气变体（黄昏/夜/雾/雨）缺失，待补 PolyHaven 夜间与阴天 HDRI 或程序天空替换"
+          "天候=晴（morning/noon/afternoon 通用）",
+          "雨/雪/沙暴画面走 Niagara 粒子+render_profile 雾参数替代（无专用 HDRI）；雪夜/雨夜 HDRI 待补"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "hdri_kloofendal_48d_partly_cloudy_puresky_1k",
+        "kind": "sky_hdri",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "format": "exr",
+          "resolution_hint": "1k"
+        },
+        "path": "ArtSrc/vendor/env/kloofendal_48d_partly_cloudy_puresky_1k.exr",
+        "upgrade_notes": [
+          "天候=白天多云（近 overcast）",
+          "雨/雪/沙暴画面走 Niagara 粒子+render_profile 雾参数替代（无专用 HDRI）；雪夜/雨夜 HDRI 待补"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "hdri_kloofendal_misty_morning_puresky_1k",
+        "kind": "sky_hdri",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "format": "exr",
+          "resolution_hint": "1k"
+        },
+        "path": "ArtSrc/vendor/env/kloofendal_misty_morning_puresky_1k.exr",
+        "upgrade_notes": [
+          "天候=晨雾（fog 底图；浓度由 render_profile 雾密度叠加）",
+          "雨/雪/沙暴画面走 Niagara 粒子+render_profile 雾参数替代（无专用 HDRI）；雪夜/雨夜 HDRI 待补"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "hdri_kloofendal_overcast_puresky_1k",
+        "kind": "sky_hdri",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "format": "exr",
+          "resolution_hint": "1k"
+        },
+        "path": "ArtSrc/vendor/env/kloofendal_overcast_puresky_1k.exr",
+        "upgrade_notes": [
+          "天候=阴（overcast）",
+          "雨/雪/沙暴画面走 Niagara 粒子+render_profile 雾参数替代（无专用 HDRI）；雪夜/雨夜 HDRI 待补"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "hdri_moonless_golf_1k",
+        "kind": "sky_hdri",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "format": "exr",
+          "resolution_hint": "1k"
+        },
+        "path": "ArtSrc/vendor/env/moonless_golf_1k.exr",
+        "upgrade_notes": [
+          "天候=夜（night，月光档）",
+          "雨/雪/沙暴画面走 Niagara 粒子+render_profile 雾参数替代（无专用 HDRI）；雪夜/雨夜 HDRI 待补"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "hdri_spruit_sunrise_1k",
+        "kind": "sky_hdri",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "format": "exr",
+          "resolution_hint": "1k"
+        },
+        "path": "ArtSrc/vendor/env/spruit_sunrise_1k.exr",
+        "upgrade_notes": [
+          "天候=黎明（dawn）",
+          "雨/雪/沙暴画面走 Niagara 粒子+render_profile 雾参数替代（无专用 HDRI）；雪夜/雨夜 HDRI 待补"
         ]
       }
     ],
@@ -329,24 +420,74 @@
             7523.393866334122
           ],
           "terrain_type": "city",
-          "ue_heightmap": null,
+          "ue_heightmap": "ArtSrc/geo/real_denver_city_hm.png",
           "z_max_m": 1722.54296875,
           "z_min_m": 1566.94140625
         },
         "path": "ArtSrc/geo/real_denver_city.npz",
         "upgrade_notes": [
           "待 UE Landscape 导入（ue_heightmap 或 npz 直读插件），完成前场景地形为程序占位",
+          "想定 z 口径=相对地面 (AGL)：Landscape 落地后宿主 spawn 叠加局部地表海拔；z_min/z_max 只作素材层标定不写进想定 z（S3 口径）"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "real_gold_butte_desert",
+        "kind": "terrain_dem",
+        "license": "USGS 3DEP/SRTM (public domain) via Mapzen Terrarium/Tilezen",
+        "meta": {
+          "grid": [
+            512,
+            512
+          ],
+          "size_m": [
+            7859.805338554394,
+            7859.805338554394
+          ],
+          "terrain_type": "desert",
+          "ue_heightmap": "ArtSrc/geo/real_gold_butte_desert_hm.png",
+          "z_max_m": 1258.921875,
+          "z_min_m": 658.7265625
+        },
+        "path": "ArtSrc/geo/real_gold_butte_desert.npz",
+        "upgrade_notes": [
+          "待 UE Landscape 导入（ue_heightmap 或 npz 直读插件），完成前场景地形为程序占位",
+          "想定 z 口径=相对地面 (AGL)：Landscape 落地后宿主 spawn 叠加局部地表海拔；z_min/z_max 只作素材层标定不写进想定 z（S3 口径）"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "real_koh_tao_island",
+        "kind": "terrain_dem",
+        "license": "USGS 3DEP/SRTM (public domain) via Mapzen Terrarium/Tilezen",
+        "meta": {
+          "grid": [
+            512,
+            512
+          ],
+          "size_m": [
+            9632.409493857851,
+            9632.409493857851
+          ],
+          "terrain_type": "island",
+          "ue_heightmap": "ArtSrc/geo/real_koh_tao_island_hm.png",
+          "z_max_m": 373.0,
+          "z_min_m": -13.0
+        },
+        "path": "ArtSrc/geo/real_koh_tao_island.npz",
+        "upgrade_notes": [
+          "待 UE Landscape 导入（ue_heightmap 或 npz 直读插件），完成前场景地形为程序占位",
           "想定 z 口径=相对地面 (AGL)：Landscape 落地后宿主 spawn 叠加局部地表海拔；z_min/z_max 只作素材层标定不写进想定 z（S3 口径）",
-          "缺 UE 可直接导入的 16bit PNG 高度图：tools 导出 {id}_hm.png"
+          "SRTM 无测深（海面截 0m；窗口内负高程系 terrarium 编码伪差），岸线以下用程序水面；GEBCO 测深回补挂账"
         ]
       }
     ]
   },
   "counts": {
     "city_blocks": 7,
-    "sky_hdri": 1,
+    "sky_hdri": 7,
     "terrain_biome": 8,
-    "terrain_dem": 2,
+    "terrain_dem": 4,
     "terrain_vocab": 5
   },
   "maturity_legend": {
@@ -374,25 +515,19 @@
     },
     "desert": {
       "block_assets": [],
-      "dem_assets": [],
-      "gaps": [
-        "no_local_asset"
+      "dem_assets": [
+        "real_gold_butte_desert"
       ],
-      "upgrade_notes": [
-        "缺沙漠 DEM：网络恢复后用 tools/ingest_real_geo.py 抓取真实沙漠地区 DEM（SRTM/3DEP）",
-        "过渡方案：real_denver_city/real_alps 重着色替换，资产必须标 generated_placeholder"
-      ]
+      "gaps": [],
+      "upgrade_notes": []
     },
     "island": {
       "block_assets": [],
-      "dem_assets": [],
-      "gaps": [
-        "no_local_asset"
+      "dem_assets": [
+        "real_koh_tao_island"
       ],
-      "upgrade_notes": [
-        "缺海岛 DEM+岸线：需带水深 coastal DEM（如 GEBCO/SRTM+OSM waterways），网络恢复后抓取",
-        "过渡方案：real_alps 裁取海岸坡度段 + 程序水面，标 generated_placeholder"
-      ]
+      "gaps": [],
+      "upgrade_notes": []
     },
     "mountain": {
       "block_assets": [],

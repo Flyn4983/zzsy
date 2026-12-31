@@ -67,9 +67,11 @@ tests/               pytest 全量（纯函数确定性 + 出厂数据机检）
 - **Z 语义**：平台高度=相对地面 AGL，与 DEM 海拔解耦（真实地形回补时宿主 spawn 叠加）。
 - **单源**：雾渲染与 EO/IR 感知闸门共用 Koschmieder 同参推导，画面与数值永不分叉。
 
-## 挂账（等网络/后续标定）
+## 挂账（后续标定与增强）
 
-天气 HDRI/云/降水视觉变体下载；desert/island 真实 DEM 与 real_alps 标定；
-`sun_*` 天文历/实拍标定（Phase 5.4）；毁伤/失联/电池类任务判据待 UE 交战链
+天气 HDRI 现为 7 条 CC0 变体（晴/多云/阴/雾/晨昏/夜，天候标签机检在册）；
+雨/雪/沙暴画面走粒子+雾参数替代，雪夜/雨夜 HDRI 挂账。四地形真实 DEM 齐
+（alps/denver/gold_butte 沙漠/涛岛，均备 16bit 高度图）——待 UE Landscape
+导入与 `sun_*` 天文历/实拍标定（Phase 5.4）；毁伤/失联/电池类任务判据待 UE 交战链
 数值链接入后由 `pending_model` 改绑。明细见各清单 `upgrade_notes` 与
 `docs/review/original_scenario_audit.md` §七。

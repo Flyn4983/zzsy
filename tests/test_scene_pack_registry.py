@@ -139,15 +139,28 @@ class TestScenarioDemandResolves:
             assert cov is not None and cov.covered, f"{t} 应有本地真实场景资产"
 
     def test_gap_terrains_tracked(self, registry):
-        """当前已知缺口（desert/island）必须显式在册，供回头补全"""
+        """2026-12-31 desert/island DEM 已回补（ingest_real_terrain.py）：
+        出厂四地形全部有真实资产、缺口集清空——反向钉住"不许再静默开缺口"。"""
         gaps = set(registry.gap_terrains())
-        assert {"desert", "island"} <= gaps, f"缺口登记异常：{gaps}"
+        assert gaps == set(), f"出现未登记缺口：{gaps}"
+        for t in ("desert", "island", "urban", "mountain"):
+            cov = registry.coverage_for(t)
+            assert cov is not None and cov.covered, f"{t} 应有本地真实场景资产"
+        # 回补资产必须真的挂到词条上（防"文件在但 coverage 没接上"）
+        assert any("gold_butte" in i for i in registry.coverage_for("desert").dem_assets)
+        assert any("koh_tao" in i for i in registry.coverage_for("island").dem_assets)
 
     def test_loader_rejects_untracked_gap(self, tmp_path):
         data = json.loads(REGISTRY_JSON.read_text(encoding="utf-8"))
-        # 人为破坏：给缺口词条抹掉升级说明 → 加载必须报错
-        target = next(t for t, c in data["terrain_coverage"].items()
-                      if not (c["dem_assets"] or c["block_assets"]))
+        # 缺口词条：现状可能已清零（资产齐），则人为注入一个再破坏
+        target = next((t for t, c in data["terrain_coverage"].items()
+                       if not (c["dem_assets"] or c["block_assets"])), None)
+        if target is None:
+            data["terrain_coverage"]["bogus_gap"] = {
+                "dem_assets": [], "block_assets": [],
+                "gaps": ["no_local_asset"], "upgrade_notes": ["占位说明"],
+            }
+            target = "bogus_gap"
         data["terrain_coverage"][target]["upgrade_notes"] = []
         p = tmp_path / "broken.json"
         p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")

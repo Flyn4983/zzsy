@@ -48,17 +48,26 @@ TERRAIN_ALIASES: Dict[str, str] = {
     "mountain": "mountain",
 }
 
-# 已知缺口的升级说明（无本地资产时必须显式登记，不允许静默缺失）
-GAP_UPGRADE_NOTES: Dict[str, List[str]] = {
-    "desert": [
-        "缺沙漠 DEM：网络恢复后用 tools/ingest_real_geo.py 抓取真实沙漠地区 DEM（SRTM/3DEP）",
-        "过渡方案：real_denver_city/real_alps 重着色替换，资产必须标 generated_placeholder",
-    ],
-    "island": [
-        "缺海岛 DEM+岸线：需带水深 coastal DEM（如 GEBCO/SRTM+OSM waterways），网络恢复后抓取",
-        "过渡方案：real_alps 裁取海岸坡度段 + 程序水面，标 generated_placeholder",
-    ],
+# 已知缺口的升级说明（无本地资产时必须显式登记，不允许静默缺失）。
+# desert/island 已于 2026-12-31 由 tools/ingest_real_terrain.py 回补
+# （real_gold_butte_desert / real_koh_tao_island），历史词条移除。
+GAP_UPGRADE_NOTES: Dict[str, List[str]] = {}
+
+# HDRI 词条 → 天候标签（对位 environment_effects 的 time_of_day/weather 词表）。
+# 未登记的 exr 会被钉「未登记天候标签」——缺口不静默。
+HDRI_VARIANT_TAGS: Dict[str, str] = {
+    "hdri_kloofendal_43d_clear_puresky_1k": "天候=晴（morning/noon/afternoon 通用）",
+    "hdri_kloofendal_48d_partly_cloudy_puresky_1k": "天候=白天多云（近 overcast）",
+    "hdri_kloofendal_overcast_puresky_1k": "天候=阴（overcast）",
+    "hdri_kloofendal_misty_morning_puresky_1k": "天候=晨雾（fog 底图；浓度由 render_profile 雾密度叠加）",
+    "hdri_spruit_sunrise_1k": "天候=黎明（dawn）",
+    "hdri_industrial_sunset_puresky_1k": "天候=黄昏（dusk）",
+    "hdri_moonless_golf_1k": "天候=夜（night，月光档）",
 }
+HDRI_RESIDUAL_NOTES: List[str] = [
+    "雨/雪/沙暴画面走 Niagara 粒子+render_profile 雾参数替代（无专用 HDRI）；"
+    "雪夜/雨夜 HDRI 待补",
+]
 
 
 # ---------------------------------------------------------------------------
@@ -113,6 +122,8 @@ class ScenePackScanner:
                      "z_min/z_max 只作素材层标定不写进想定 z（S3 口径）"]
             if meta["ue_heightmap"] is None:
                 notes.append("缺 UE 可直接导入的 16bit PNG 高度图：tools 导出 {id}_hm.png")
+            if "upgrade_note" in d.files:  # 抓取器写入的区域级如实标注（如海面无测深）
+                notes.append(str(d["upgrade_note"]))
             entries.append(SceneAssetEntry(
                 id=stem,
                 kind="terrain_dem",
@@ -183,16 +194,15 @@ class ScenePackScanner:
     def scan_sky(self) -> List[SceneAssetEntry]:
         entries: List[SceneAssetEntry] = []
         for exr in sorted((self.art_src / "vendor" / "env").glob("*.exr")):
+            tag = HDRI_VARIANT_TAGS.get(f"hdri_{exr.stem}")
+            notes = [tag] if tag else ["未登记天候标签：补 tools HDRI_VARIANT_TAGS 或删条目"]
             entries.append(SceneAssetEntry(
                 id=f"hdri_{exr.stem}",
                 kind="sky_hdri",
                 path=_rel(exr),
                 license=LICENSE_POLYHAVEN,
                 asset_maturity=MATURITY_VENDOR_REAL,
-                upgrade_notes=[
-                    "当前仅晴天 1K HDRI：昼夜/天气变体（黄昏/夜/雾/雨）缺失，"
-                    "待补 PolyHaven 夜间与阴天 HDRI 或程序天空替换",
-                ],
+                upgrade_notes=notes + HDRI_RESIDUAL_NOTES,
                 meta={"resolution_hint": "1k", "format": "exr"},
             ))
         return entries

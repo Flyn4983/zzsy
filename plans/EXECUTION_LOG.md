@@ -560,3 +560,27 @@
   子级覆盖在后，时序正确）；不设 env 的对照跑 `[RENDER]`=0 行/`[SKY]`=3 行
   ⇒ **env 未设零行为变化**实锤。四出厂想定 run+report 全链冒烟同步过
   （example clear/5000m 雾 7.8e-6 与父类晴天硬编码 7e-6 量级吻合=基线连续）
+
+### 26. 联网解锁首批：真实 DEM/HDRI 回补 + 抓取管线入库（S6 挂账清除）
+- **可复现性补账**：real_alps/real_denver_city 的 npz 系早前会话产物、抓取脚本
+  从未入库（attribution 引用的 ingest_real_geo.py 不存在）——新写并入库
+  `tools/ingest_real_terrain.py`（Mapzen Terrarium 瓦片→npz 契约：elevation
+  归一化/hx,hy/min_z,max_z/terrain_type，含 alps/denver 复现参数登记与署名打印）
+- **DESERT/ISLAND DEM 缺口清零**（扫描器自动闭合，无需手改 coverage）：
+  - `real_gold_butte_desert.npz`：莫哈韦 Gold Butte（z13，15.4m/px，起伏 600m）
+    ——比 Yucca 平地候选（135m）更利机动；desert 想定 4000m 需求两轴覆盖
+  - `real_koh_tao_island.npz`：涛岛（z13，18.8m/px，海陆比 78:22）——maritime
+    想定 8000×6000 覆盖；SRTM 无测深如实入词条（npz `upgrade_note` 键→注册表，
+    GEBCO 测深回补挂账）
+  - `dem_npz_to_png.py` 顺手补齐 denver 缺失的 16bit PNG（registry 自动摘除
+    "缺 UE 高度图" note）+ 新区域两图
+- **HDRI 天候变体 1→7**（PolyHaven CC0 1K EXR，全部魔数校验）：新增多云/阴/
+  晨雾/黎明(spruit_sunrise)/黄昏(industrial_sunset)/夜(moonless_golf)；扫描器
+  `HDRI_VARIANT_TAGS` 按 environment_effects 词表逐条打标（未登记 exr 钉"缺口
+  不静默"），残留=雨/雪/沙暴画面走粒子+雾参数替代、雪夜/雨夜 HDRI 挂账
+- 缺口词条退役：GAP_UPGRADE_NOTES 的 desert/island 历史词条移除（未知词仍有
+  通用兜底）；`test_gap_terrains_tracked` 反向钉"四地形全覆盖+缺口集清空"，
+  `test_loader_rejects_untracked_gap` 改为无自然缺口时注入假缺口再破坏
+- 机检 +13（terrarium 解码/瓦片数学锚点 4；npz 契约逐文件 6 含海岛测深如实
+  标注；需求侧两轴覆盖钉 1——S2 根因通用化；HDRI 词表覆盖+无漏网 2）；
+  全量回归 **1096 passed, 0 failed**（junit 权威计数）

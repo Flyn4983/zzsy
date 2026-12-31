@@ -1,0 +1,20 @@
+{
+  "src_npz": "ArtSrc/geo/real_denver_city.npz",
+  "out_png": "ArtSrc/geo/real_denver_city_hm.png",
+  "shape": [
+    512,
+    512
+  ],
+  "elevation_input_min": 0.0,
+  "elevation_input_max": 1.0,
+  "already_normalized_in_source": true,
+  "png_u16_min": 0,
+  "png_u16_max": 65535,
+  "min_z_m": 1566.94140625,
+  "max_z_m": 1722.54296875,
+  "relief_m": 155.6015625,
+  "hx_m": 7523.393866334122,
+  "hy_m": 7523.393866334122,
+  "peak_row": 396,
+  "peak_col": 511
+}
