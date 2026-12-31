@@ -10,7 +10,8 @@ UE=/home/shy/UnrealEngine/Engine/Binaries/Linux/UnrealEditor-Cmd
 # 下 force_layers_full_update 静默失效、保存后组件仍是平面（碰撞=actor 平面）。
 FLAGS="-AllowCommandletRendering -RenderOffscreen"
 TERRAINS="${TERRAINS:-$(python3 -c "import json;print(' '.join(sorted(json.load(open('$REPO/plans/scenarios/scene_pack_registry.json'))['terrain_coverage'])))")}"
-rm -f "$REPO"/Content/Maps/Gen/*.umap
+# §33: 只删选中图的 .umap（防部分重生成误删其余证据图；默认全量模式行为不变）
+for t in $TERRAINS; do rm -f "$REPO/Content/Maps/Gen/L_Gen_$t.umap"; done
 rc_all=0
 for t in $TERRAINS; do
   echo "== regen $t =="

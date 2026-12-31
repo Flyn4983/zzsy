@@ -710,3 +710,26 @@
 - UE island×夜雾冒烟：`[RENDER]` 雾 1.118e-04/cm + 太阳 elev-23.3/intensity0.3
   月光档生效、`[WEATHER]` fog 判无降水（反向钉）、`[DEPLOY]` PlayerStart
   13.4m 射线贴地——四出厂想定全部落到磁盘真实关卡，"想定点图即真实地形"闭环
+
+### 33. 地图地理朝向标定：北=−Y/东=+X 锚死，建筑与太阳双口径归位
+- S3/S6 共同残留"UE yaw 地图北向标定"收口，三段实证链（零假设）：
+  terrarium 镶嵌 j=0（最北瓦片）置顶 + PNG 全程无翻转（ingest/dem_npz_to_png）
+  ⇒ 文件 row0=北；**探针实跑**（`probe_dem_orientation.py`，需渲染 flags）：
+  import_heightmap_from_file(flip_y=False) 把文件左上（西北）落在 heightmap
+  数组 row0/col0；数组↔世界索引 §29 已用运行时 trace 锚死 ⇒ **地形 北=−Y、
+  东=+X**。口径固化单一来源 `tools/geo_convention.py`
+- 同路探针读 L_Gen_urban 已存建筑，实锤**双错位**（旧"视觉成立"系误前提）：
+  ① 位置映射 x=−north/y=east 与真实 DEM 朝向差 90°；② `scale(h,w,d)` 把
+  OSM 高度横放 X 轴、竖直跨度=南北深度（楼体躺倒）、z 中心按 h 抬浮。
+  统一地理系：位置 geo_to_ue(east→+X/north→−Y)、`scale(w,d,h)`（跨度沿
+  地理轴、高→Z），z_base+h*50 自此精确贴地；**city 图=同区域真实 Denver
+  DEM + 真实 OSM 街区，街区布局自此与真实地理归位**（urban 同词条）
+- 太阳口径归位：表值本就是真天文罗盘（§28 标定器，正午 180=真南），
+  C++ 曾把罗盘直接当 +X 起算 yaw——修正 yaw=azim+90（取模与 python 同
+  口径）；往返不变量"光来向反推=输入方位"参数化钉死，island 夜雾冒烟
+  `[RENDER] azim(罗盘)=337.5 yaw=67.5` 实证
+- 重生成 city/urban（regen_gen_levels.sh 顺手修复：`rm *.umap` 改为只删
+  选中图，防部分重生成误删其余证据图）；探针复验：scale=(w,d,h)、位置
+  (x,y)↔(e,−n)、bottom_z=坪前地形值；manifest 五图证据齐
+- 机检 +13（`tests/test_geo_convention.py`：图系常数钉/罗盘往返环形角差/
+  正午真南/geo_to_ue 符号/生成器与 cpp 消费侧镜像）。全量 **1140 passed**

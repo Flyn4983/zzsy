@@ -149,7 +149,10 @@ void AFpvWarGameMode::ApplyRenderProfile()
 			Dens, N, N ? TEXT("") : TEXT(" — 图内无雾 actor, 未生效"));
 	}
 
-	// 太阳: 姿态 = (pitch:-elevation, yaw:azimuth) 与父类黄昏硬编码同一口径; 强度走表
+	// 太阳: azim 为**真天文罗盘方位**(0=北顺时针, calibrate_sun_anchors 单源,
+	// 正午 180=真南)。地图地理系 §33 探针实测(北=−Y/东=+X, tools/geo_convention)
+	// ⇒ 引擎 yaw = azim + 90: 正午 yaw=270 光朝 −Y(北)行进 = 从真南照来。
+	// (旧口径 yaw=azim 把罗盘当 +X 起算, 与天文标定差 90°, §33 校准)
 	const TSharedPtr<FJsonObject>* Sun = nullptr;
 	double Elev = 0.0, Azi = 0.0, Inten = 0.0;
 	if (Root->TryGetObjectField(TEXT("sun"), Sun) && Sun && (*Sun).IsValid()
@@ -158,9 +161,10 @@ void AFpvWarGameMode::ApplyRenderProfile()
 		&& (*Sun)->TryGetNumberField(TEXT("intensity"), Inten))
 	{
 		int32 N = 0;
+		const float Yaw = FMath::Fmod(static_cast<float>(Azi) + 90.f, 360.f);
 		for (TActorIterator<ADirectionalLight> It(W); It; ++It)
 		{
-			It->SetActorRotation(FRotator((float)-Elev, (float)Azi, 0.f));
+			It->SetActorRotation(FRotator((float)-Elev, Yaw, 0.f));
 			if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
 			{
 				L->SetMobility(EComponentMobility::Movable);
@@ -168,8 +172,8 @@ void AFpvWarGameMode::ApplyRenderProfile()
 			}
 			++N;
 		}
-		UE_LOG(LogTemp, Warning, TEXT("[RENDER] 太阳 elev=%.1f azim=%.1f intensity=%.2f 应用于 %d 太阳%s"),
-			Elev, Azi, Inten, N, N ? TEXT("") : TEXT(" — 图内无方向光, 未生效"));
+		UE_LOG(LogTemp, Warning, TEXT("[RENDER] 太阳 elev=%.1f azim(罗盘)=%.1f yaw=%.1f intensity=%.2f 应用于 %d 太阳%s"),
+			Elev, Azi, Yaw, Inten, N, N ? TEXT("") : TEXT(" — 图内无方向光, 未生效"));
 	}
 
 	// 降水/沙暴（S6 残留挂账）：weather 词 → 灰盒粒子 actor（generated_placeholder，

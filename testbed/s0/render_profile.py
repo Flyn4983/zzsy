@@ -78,7 +78,7 @@ def build_render_profile(env: EnvEffects, weather: str, time_of_day: str,
             f"昼夜 '{time_of_day}' 表词条缺渲染字段 {missing}（S6：补表不补代码）")
     sun = {
         "elevation_deg": tod.sun_elevation_deg,
-        "azimuth_deg": tod.sun_azimuth_deg,   # UE yaw 罗盘口径（0=+X，顺时针）
+        "azimuth_deg": tod.sun_azimuth_deg,   # 真天文罗盘(0=北顺时针); 引擎侧 yaw=azim+90（§33 图北=−Y, geo_convention）
         "intensity": tod.sun_intensity,
     }
 

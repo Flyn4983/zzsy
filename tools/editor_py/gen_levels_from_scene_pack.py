@@ -25,12 +25,15 @@
 # -AllowCommandletRendering -RenderOffscreen（纯 nullrhi 静默失效，S3 终章实锤）。
 import json
 import os
+import sys
 import traceback
 from datetime import date
 
 import unreal
 
 REPO = r"/home/shy/桌面/llm_project/zzsy"
+sys.path.insert(0, REPO + "/tools")
+from geo_convention import geo_to_ue   # §33 地图地理系单一来源（东→+X/北→−Y）
 REGISTRY = REPO + "/plans/scenarios/scene_pack_registry.json"
 MANIFEST = REPO + "/plans/scenarios/level_generation_manifest.json"
 MATURITY = "generated_placeholder"
@@ -212,7 +215,8 @@ def _load_city_blocks():
 
     构建体为 AABB 近似（多边形环外接矩形，中心+尺寸+高度，UE 厘米制），
     精化（真实多边形拉伸）是 upgrade_notes 待办。
-    OSM 局部米制 (east=x_osm, north=y_osm) → UE 左手系 (x=-north, y=east)。
+    OSM 局部米制 (east=x_osm, north=y_osm) → 地图地理系（§33，与真实 DEM
+    Landscape 实测朝向同框：east→+X、north→−Y，geo_convention.py）。
     """
     reg = json.loads(os.popen('cat "%s"' % REGISTRY).read())
     entry = next((e for e in reg["assets"]["city_blocks"]
@@ -247,15 +251,21 @@ def _spawn_city_blocks(world, blocks, ctx=None):
     cube = unreal.load_asset("/Engine/BasicShapes/Cube.Cube")
     # 审查 S2：地面改西南角锚定 [0,sx]×[0,sy] 后，OSM 城区质心附近坐标可为
     # 负——整组建筑平移到地面内 (50,50) m 留边起步（保持相对布局不变）
+    # §33 探针（probe_blocks 读已存实体）实锤旧实现两处错位：映射 x=−north/
+    # y=east 与真实 DEM 朝向差 90°；scale(h,w,d) 把"高度"横放 X、竖直跨度=
+    # 南北深度（楼体躺倒）且 z 中心按 h 抬浮。统一为地图地理系（geo_convention）：
+    # 位置 east→+X/north→−Y，scale(w,d,h) 跨度沿地理轴、高度→Z，
+    # z_base+h*50 自此精确贴地（Cube 槽位=直乘世界轴，探针 ext=scale×50 锚死）。
     offs = (0.0, 0.0)
     if blocks:
-        x0 = min(-b[1] * 100.0 - b[3] * 50.0 for b in blocks)
-        y0 = min(b[0] * 100.0 - b[2] * 50.0 for b in blocks)
+        x0 = min(b[0] * 100.0 - b[2] * 50.0 for b in blocks)    # east 宽→X
+        y0 = min(-b[1] * 100.0 - b[3] * 50.0 for b in blocks)   # north 深→−Y
         offs = (5000.0 - x0, 5000.0 - y0)
     placed = 0
     for (ex, ny, w, d, h) in blocks:
-        x_cm = -ny * 100.0 + offs[0]
-        y_cm = ex * 100.0 + offs[1]
+        x_cm, y_cm = geo_to_ue(ex, ny)
+        x_cm += offs[0]
+        y_cm += offs[1]
         z_base = _hm_z_cm(ctx, x_cm, y_cm) if ctx else 0.0   # S3: 按真实 DEM 贴地
         actor = unreal.EditorLevelLibrary.spawn_actor_from_class(
             unreal.StaticMeshActor,
@@ -266,7 +276,7 @@ def _spawn_city_blocks(world, blocks, ctx=None):
         smc = actor.get_component_by_class(unreal.StaticMeshComponent)
         smc.set_editor_property("static_mesh", cube)
         actor.get_editor_property("root_component").set_world_scale3d(
-            unreal.Vector(h, w, d))  # 本地 X=高度，Y=宽(east)，Z=深(north)
+            unreal.Vector(w, d, h))  # §33 地理系：东宽→X、北深→Y、高度→Z
         placed += 1
     return placed
 

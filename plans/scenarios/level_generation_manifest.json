@@ -158,7 +158,7 @@
         },
         "urban": {
           "action": "created",
-          "actors_spawned": 406,
+          "actors_spawned": 408,
           "asset_maturity": "vendor_real_model",
           "buildings_spawned": 400,
           "city_blocks_asset": "osm_denver_parsed_blocks",
