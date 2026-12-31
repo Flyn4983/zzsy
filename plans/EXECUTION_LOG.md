@@ -692,3 +692,21 @@
   糊半屏（r58）；`[WEATHER]` 日志双图冒烟在案（rain 1200/dust 56 实例）
 - 机检 +6（降水词表同源/非降水词反向/SpawnActor 接线/Configure 幂等/曝光
   字段钉）；S6 残留仅剩 UE yaw 地图北向标定与雪夜 HDRI、真天气 Niagara 资产
+
+### 32. 出厂想定 map 接线闭环：desert/maritime 直指真实 DEM Landscape
+- §30 mountain 打样后，其余两份"可引入"出厂想定同法接入：
+  `desert_sandstorm_strike_001` map 从从未落盘的 `/Game/Maps/DesertOpen`
+  直指 `/Game/Maps/Gen/L_Gen_desert`（gold_butte 幅面 15.7km）；
+  `maritime_night_patrol_001` 从 `IslandCoast` 直指 `L_Gen_island`
+  （koh_tao 幅面 19.3km）；z 全为 AGL 口径零改动，宿主 spawn 叠坪点海拔
+- 对销原审查两硬结论：S2（desert 声明 4000 域 vs 兜底 2000 面）与
+  B1（island 平台 y>1000 落兜底地面外）——真实 DEM 幅面 15.7/19.3km
+  远罩想定域，manifest `covers_demand=True` + 坪点烘焙 PlayerStart 双证
+- example_scenario 保留 `CityBattle`：磁盘真实存在的手工锚点图，非占位，
+  不动（审查表"唯一真实锚点"结论维持）
+- 机检：单条 mountain 钉 → 参数化 `REAL_GEN_SCENARIOS` 三钉（desert/
+  maritime/mountain 逐想定验 map_path+source=explicit+成熟度继承）；
+  双想定 run 出证 `map_resolution={explicit, vendor_real_model, notes:[]}`
+- UE island×夜雾冒烟：`[RENDER]` 雾 1.118e-04/cm + 太阳 elev-23.3/intensity0.3
+  月光档生效、`[WEATHER]` fog 判无降水（反向钉）、`[DEPLOY]` PlayerStart
+  13.4m 射线贴地——四出厂想定全部落到磁盘真实关卡，"想定点图即真实地形"闭环

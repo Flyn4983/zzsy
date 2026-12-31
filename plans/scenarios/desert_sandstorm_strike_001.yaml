@@ -7,7 +7,10 @@ schema_version: "1.0.0"
 scene:
   id: "scene_desert_storm_001"
   name: "沙漠风暴边缘突击"
-  map: "/Game/Maps/DesertOpen"
+  # S3 终章(§29)后直指无头生成的真实 DEM Landscape（gold_butte，证据见
+  # level_generation_manifest）；旧值 /Game/Maps/DesertOpen 从未落盘仅作历史。
+  # 平台 z 为相对地面 AGL 口径，宿主 spawn 自动叠加坪点地表海拔。
+  map: "/Game/Maps/Gen/L_Gen_desert"
   terrain: "desert"
   size_m: [4000, 4000]
 

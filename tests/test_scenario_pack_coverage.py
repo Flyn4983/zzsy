@@ -136,15 +136,24 @@ class TestPackCoverage:
             # 新旧措辞都查（[0,sx] 新格式与 legacy ±half 兼容分支各自的 note）
             assert not any("地面覆盖" in n for n in res.notes), (path.name, res.notes)
 
-    def test_mountain_scenario_points_to_real_gen_landscape(self):
-        """S3 终章(§29)：mountain 想定判"可引入"后必须直指真实 DEM Landscape
-        /Game/Maps/Gen/L_Gen_mountain——解析为 explicit 且成熟度随清单继承。"""
+    # 出厂想定 → 真实 DEM Landscape 直指钉（§30 mountain / §32 desert+maritime）：
+    # 判"可引入"的想定不许再指从未落盘的旧图名，explicit 解析成熟度随清单继承
+    REAL_GEN_SCENARIOS = {
+        "mountain_rainy_rescue_001.yaml": "/Game/Maps/Gen/L_Gen_mountain",
+        "desert_sandstorm_strike_001.yaml": "/Game/Maps/Gen/L_Gen_desert",
+        "maritime_night_patrol_001.yaml": "/Game/Maps/Gen/L_Gen_island",
+    }
+
+    @pytest.mark.parametrize("fname,level", sorted(REAL_GEN_SCENARIOS.items()))
+    def test_scenario_points_to_real_gen_landscape(self, fname, level):
+        """S3 终章(§29)后直指真实 DEM Landscape——解析为 explicit 且成熟度随清单继承。"""
         import yaml
         from testbed.s0.map_resolver import LevelMapResolver, SOURCE_EXPLICIT
-        scene = (yaml.safe_load((SCENARIO_DIR / "mountain_rainy_rescue_001.yaml")
+        scene = (yaml.safe_load((SCENARIO_DIR / fname)
                                 .read_text(encoding="utf-8")) or {}).get("scene") or {}
+        assert str(scene.get("map", "")).strip() == level, fname
         res = LevelMapResolver().resolve(scene)
-        assert res.map_path == "/Game/Maps/Gen/L_Gen_mountain", res
+        assert res.map_path == level, res
         assert res.source == SOURCE_EXPLICIT, res
         assert res.asset_maturity == "vendor_real_model", res
 
