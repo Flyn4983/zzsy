@@ -138,7 +138,7 @@
         "path": "ArtSrc/vendor/env/industrial_sunset_puresky_1k.exr",
         "upgrade_notes": [
           "天候=黄昏（dusk）",
-          "雨/雪/沙暴画面走 Niagara 粒子+render_profile 雾参数替代（无专用 HDRI）；雪夜/雨夜 HDRI 待补"
+          "雨/雪降水画面走 Niagara 粒子+render_profile 雾参数叠加（HDRI 供天空/环境光，粒子供降水体感，二者正交）；雪夜/雨夜 HDRI 已于 2027-01-01 由 PolyHaven CC0 补齐（night_bridge/vignaioli_night），残留=沙暴无纯天穹等价物、雨/雪夜开阔纯天穹档缺（现有为城市/ quarry 基底，作战图 city/urban 适配）"
         ]
       },
       {
@@ -153,7 +153,7 @@
         "path": "ArtSrc/vendor/env/kloofendal_43d_clear_puresky_1k.exr",
         "upgrade_notes": [
           "天候=晴（morning/noon/afternoon 通用）",
-          "雨/雪/沙暴画面走 Niagara 粒子+render_profile 雾参数替代（无专用 HDRI）；雪夜/雨夜 HDRI 待补"
+          "雨/雪降水画面走 Niagara 粒子+render_profile 雾参数叠加（HDRI 供天空/环境光，粒子供降水体感，二者正交）；雪夜/雨夜 HDRI 已于 2027-01-01 由 PolyHaven CC0 补齐（night_bridge/vignaioli_night），残留=沙暴无纯天穹等价物、雨/雪夜开阔纯天穹档缺（现有为城市/ quarry 基底，作战图 city/urban 适配）"
         ]
       },
       {
@@ -168,7 +168,7 @@
         "path": "ArtSrc/vendor/env/kloofendal_48d_partly_cloudy_puresky_1k.exr",
         "upgrade_notes": [
           "天候=白天多云（近 overcast）",
-          "雨/雪/沙暴画面走 Niagara 粒子+render_profile 雾参数替代（无专用 HDRI）；雪夜/雨夜 HDRI 待补"
+          "雨/雪降水画面走 Niagara 粒子+render_profile 雾参数叠加（HDRI 供天空/环境光，粒子供降水体感，二者正交）；雪夜/雨夜 HDRI 已于 2027-01-01 由 PolyHaven CC0 补齐（night_bridge/vignaioli_night），残留=沙暴无纯天穹等价物、雨/雪夜开阔纯天穹档缺（现有为城市/ quarry 基底，作战图 city/urban 适配）"
         ]
       },
       {
@@ -183,7 +183,7 @@
         "path": "ArtSrc/vendor/env/kloofendal_misty_morning_puresky_1k.exr",
         "upgrade_notes": [
           "天候=晨雾（fog 底图；浓度由 render_profile 雾密度叠加）",
-          "雨/雪/沙暴画面走 Niagara 粒子+render_profile 雾参数替代（无专用 HDRI）；雪夜/雨夜 HDRI 待补"
+          "雨/雪降水画面走 Niagara 粒子+render_profile 雾参数叠加（HDRI 供天空/环境光，粒子供降水体感，二者正交）；雪夜/雨夜 HDRI 已于 2027-01-01 由 PolyHaven CC0 补齐（night_bridge/vignaioli_night），残留=沙暴无纯天穹等价物、雨/雪夜开阔纯天穹档缺（现有为城市/ quarry 基底，作战图 city/urban 适配）"
         ]
       },
       {
@@ -198,7 +198,7 @@
         "path": "ArtSrc/vendor/env/kloofendal_overcast_puresky_1k.exr",
         "upgrade_notes": [
           "天候=阴（overcast）",
-          "雨/雪/沙暴画面走 Niagara 粒子+render_profile 雾参数替代（无专用 HDRI）；雪夜/雨夜 HDRI 待补"
+          "雨/雪降水画面走 Niagara 粒子+render_profile 雾参数叠加（HDRI 供天空/环境光，粒子供降水体感，二者正交）；雪夜/雨夜 HDRI 已于 2027-01-01 由 PolyHaven CC0 补齐（night_bridge/vignaioli_night），残留=沙暴无纯天穹等价物、雨/雪夜开阔纯天穹档缺（现有为城市/ quarry 基底，作战图 city/urban 适配）"
         ]
       },
       {
@@ -213,7 +213,52 @@
         "path": "ArtSrc/vendor/env/moonless_golf_1k.exr",
         "upgrade_notes": [
           "天候=夜（night，月光档）",
-          "雨/雪/沙暴画面走 Niagara 粒子+render_profile 雾参数替代（无专用 HDRI）；雪夜/雨夜 HDRI 待补"
+          "雨/雪降水画面走 Niagara 粒子+render_profile 雾参数叠加（HDRI 供天空/环境光，粒子供降水体感，二者正交）；雪夜/雨夜 HDRI 已于 2027-01-01 由 PolyHaven CC0 补齐（night_bridge/vignaioli_night），残留=沙暴无纯天穹等价物、雨/雪夜开阔纯天穹档缺（现有为城市/ quarry 基底，作战图 city/urban 适配）"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "hdri_night_bridge_1k",
+        "kind": "sky_hdri",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "format": "exr",
+          "resolution_hint": "1k"
+        },
+        "path": "ArtSrc/vendor/env/night_bridge_1k.exr",
+        "upgrade_notes": [
+          "天候=雪×夜（snow×night，城市灯光基底，city/urban 适配）",
+          "雨/雪降水画面走 Niagara 粒子+render_profile 雾参数叠加（HDRI 供天空/环境光，粒子供降水体感，二者正交）；雪夜/雨夜 HDRI 已于 2027-01-01 由 PolyHaven CC0 补齐（night_bridge/vignaioli_night），残留=沙暴无纯天穹等价物、雨/雪夜开阔纯天穹档缺（现有为城市/ quarry 基底，作战图 city/urban 适配）"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "hdri_quarry_cloudy_1k",
+        "kind": "sky_hdri",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "format": "exr",
+          "resolution_hint": "1k"
+        },
+        "path": "ArtSrc/vendor/env/quarry_cloudy_1k.exr",
+        "upgrade_notes": [
+          "天候=雨（light_rain/heavy_rain 白天，开阔乌云暴雨前基底）",
+          "雨/雪降水画面走 Niagara 粒子+render_profile 雾参数叠加（HDRI 供天空/环境光，粒子供降水体感，二者正交）；雪夜/雨夜 HDRI 已于 2027-01-01 由 PolyHaven CC0 补齐（night_bridge/vignaioli_night），残留=沙暴无纯天穹等价物、雨/雪夜开阔纯天穹档缺（现有为城市/ quarry 基底，作战图 city/urban 适配）"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "hdri_snowy_field_1k",
+        "kind": "sky_hdri",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "format": "exr",
+          "resolution_hint": "1k"
+        },
+        "path": "ArtSrc/vendor/env/snowy_field_1k.exr",
+        "upgrade_notes": [
+          "天候=雪（snow 白天通用，晴天开阔雪原）",
+          "雨/雪降水画面走 Niagara 粒子+render_profile 雾参数叠加（HDRI 供天空/环境光，粒子供降水体感，二者正交）；雪夜/雨夜 HDRI 已于 2027-01-01 由 PolyHaven CC0 补齐（night_bridge/vignaioli_night），残留=沙暴无纯天穹等价物、雨/雪夜开阔纯天穹档缺（现有为城市/ quarry 基底，作战图 city/urban 适配）"
         ]
       },
       {
@@ -228,7 +273,22 @@
         "path": "ArtSrc/vendor/env/spruit_sunrise_1k.exr",
         "upgrade_notes": [
           "天候=黎明（dawn）",
-          "雨/雪/沙暴画面走 Niagara 粒子+render_profile 雾参数替代（无专用 HDRI）；雪夜/雨夜 HDRI 待补"
+          "雨/雪降水画面走 Niagara 粒子+render_profile 雾参数叠加（HDRI 供天空/环境光，粒子供降水体感，二者正交）；雪夜/雨夜 HDRI 已于 2027-01-01 由 PolyHaven CC0 补齐（night_bridge/vignaioli_night），残留=沙暴无纯天穹等价物、雨/雪夜开阔纯天穹档缺（现有为城市/ quarry 基底，作战图 city/urban 适配）"
+        ]
+      },
+      {
+        "asset_maturity": "vendor_real_model",
+        "id": "hdri_vignaioli_night_1k",
+        "kind": "sky_hdri",
+        "license": "CC0 (PolyHaven)",
+        "meta": {
+          "format": "exr",
+          "resolution_hint": "1k"
+        },
+        "path": "ArtSrc/vendor/env/vignaioli_night_1k.exr",
+        "upgrade_notes": [
+          "天候=雨×夜（light_rain/heavy_rain×night，湿地城市基底）",
+          "雨/雪降水画面走 Niagara 粒子+render_profile 雾参数叠加（HDRI 供天空/环境光，粒子供降水体感，二者正交）；雪夜/雨夜 HDRI 已于 2027-01-01 由 PolyHaven CC0 补齐（night_bridge/vignaioli_night），残留=沙暴无纯天穹等价物、雨/雪夜开阔纯天穹档缺（现有为城市/ quarry 基底，作战图 city/urban 适配）"
         ]
       }
     ],
@@ -485,7 +545,7 @@
   },
   "counts": {
     "city_blocks": 7,
-    "sky_hdri": 7,
+    "sky_hdri": 11,
     "terrain_biome": 8,
     "terrain_dem": 4,
     "terrain_vocab": 5
