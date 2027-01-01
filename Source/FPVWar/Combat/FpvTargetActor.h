@@ -12,6 +12,7 @@
 class UFpvDetonationComponent;
 class UPoseableMeshComponent;
 class USkeletalMesh;
+class UStaticMeshComponent;   // M9: MakePhysicsDebris 形参（属性侧靠 UHT 前向声明，此处显式补稳）
 
 /** 目标被摧毁事件 (计分/任务系统监听) */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnTargetDestroyed, AActor*, Target, int32, ScoreValue);
@@ -34,6 +35,27 @@ public:
 	/** 目标类别 ("armor" / "radar"), 进伤害日志与 HUD 标签 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Target")
 	FName TargetKind = TEXT("armor");
+
+	// ---- M9 命中物理反馈 (全参数化: 数值 0/关开关 = 回退纯特效旧行为)
+	/** 受击物理反馈: 被击中对 Body/Turret 短暂开 UE 模拟并沿命中方向冲量 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|M9")
+	bool bM9PhysicsFeedback = true;
+
+	/** 受击反应时长 (s): 到点关模拟、回挂 Root 并复位相对变换 (残骸不倒挂) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|M9", meta = (ClampMin = "0.1"))
+	float HitReactionSeconds = 1.2f;
+
+	/** 受击速度增益 (cm/s 每点伤害): Δv=clamp(gain×Amount,·,上限), 沿命中方向+上挑分量 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|M9", meta = (ClampMin = "0.0"))
+	float HitImpulseCmPerDamage = 0.8f;
+
+	/** 受击速度增量上限 (cm/s): 防大当量一发把目标掀飞出图 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|M9", meta = (ClampMin = "0.0"))
+	float HitImpulseMaxCmS = 450.f;
+
+	/** 摧毁碎块抛散速度 (cm/s): Body/Turret 脱附成物理残骸的特征速度 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|M9", meta = (ClampMin = "0.0"))
+	float DebrisImpulseCmS = 320.f;
 
 	// ---- 组件
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "FPV|Target")
@@ -99,6 +121,17 @@ private:
 
 	float Health = 0.f;
 	bool bDead = false;
+
+	// ---- M9 命中物理反馈状态
+	/** 受击反应: Body/Turret 脱附+开模拟+沿命中方向冲量; EndHitReaction 定时复位回挂 */
+	void BeginHitReaction(const FFpvDamageRequest& Request);
+	void EndHitReaction();
+	/** 摧毁残骸: 组件脱附+开模拟+抛散冲量, 查询碰撞关闭 (不再被锁定/挡射线) */
+	void MakePhysicsDebris(UStaticMeshComponent* Mesh, const FVector& BaseDir);
+
+	FTimerHandle HitReactionTimer;
+	FTransform BodyRelT, TurretRelT;   // 反应前相对变换 (复位回挂基准)
+	bool bInHitReaction = false;       // 幂等护栏: 反应中再受击只补冲量不重存基准
 
 	// ---- B4 扫描演示状态 (仅 FPV_TEST_PARTS=1 时启用; 平时全程 false, Tick 直通)
 	bool bPartsDemoWanted = false;    // SetupParts 时读 FPV_TEST_PARTS 置位

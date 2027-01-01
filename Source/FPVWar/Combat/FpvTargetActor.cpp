@@ -114,6 +114,10 @@ FFpvDamageResult AFpvTargetActor::ApplyFpvDamage_Implementation(const FFpvDamage
 		R.bDestroyed = true;
 		Kill();
 	}
+	else if (bM9PhysicsFeedback && Request.Amount > 0.f)
+	{
+		BeginHitReaction(Request);   // M9: 未致死命中 → 物理反馈 (短暂开模拟+冲量)
+	}
 	return R;
 }
 
@@ -143,9 +147,86 @@ void AFpvTargetActor::Kill()
 		Detonation->IgnoreActor = this;
 		Detonation->TriggerDetonation(GetLockPoint(), this);
 	}
-	SetActorEnableCollision(false);   // 残骸不再挡无人机
+	if (bM9PhysicsFeedback && DebrisImpulseCmS > 0.f)
+	{
+		// M9: Body/Turret 脱附成真物理残骸 (替旧"关碰撞原地尸体")。
+		// PhysicsOnly: 查询通道关 → 不再被锁定/吃爆伤Overlap/挡无人机 Visibility 线;
+		// 物理通道开 → 受重力落地翻滚。5s 随 Actor 销毁 (与爆点破片寿命口径一致)。
+		GetWorldTimerManager().ClearTimer(HitReactionTimer);   // 死亡后不再复位回挂
+		MakePhysicsDebris(BodyMesh, FVector::ZeroVector);      // 车体: 随机横向+上挑
+		MakePhysicsDebris(TurretMesh, FVector(0.f, 0.f, 1.f)); // 炮塔: 优先上抛 (第一块目标几何碎片)
+		UE_LOG(LogTemp, Display, TEXT("[M9] 摧毁残骸物理 kind=%s body+turret 脱附开模拟"),
+			*TargetKind.ToString());
+	}
+	else
+	{
+		SetActorEnableCollision(false);   // M9 关闭 = 旧行为: 残骸原地存留
+	}
 	OnTargetDestroyed.Broadcast(this, ScoreValue);
 	SetLifeSpan(5.f);                 // 5s 后销毁残骸
+}
+
+// ════════════════════════════════ M9 命中物理反馈 ════════════════════════════════
+
+void AFpvTargetActor::BeginHitReaction(const FFpvDamageRequest& Request)
+{
+	if (bInHitReaction)
+	{
+		return;   // 连射期间反应已在进行: 不重存复位基准, 到点统一回挂 (幂等护栏)
+	}
+	const float Dv = FMath::Clamp(HitImpulseCmPerDamage * Request.Amount, 0.f, HitImpulseMaxCmS);
+	if (Dv <= 0.f || !BodyMesh || !TurretMesh || !Root) return;
+	FVector Dir = Request.HitDirection.GetSafeNormal();
+	if (Dir.IsNearlyZero())
+	{
+		Dir = FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.f).GetSafeNormal();
+	}
+	Dir = (Dir + FVector(0.f, 0.f, 0.35f)).GetSafeNormal();   // 上挑分量: 回退更有"被撞动"观感
+
+	BodyRelT = BodyMesh->GetRelativeTransform();
+	TurretRelT = TurretMesh->GetRelativeTransform();
+	// 必须脱附: 挂在不动父体(Root)上的组件开了模拟也不动 (运动学跟随父体压过物理结果)
+	BodyMesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	TurretMesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	BodyMesh->SetSimulatePhysics(true);
+	TurretMesh->SetSimulatePhysics(true);
+	BodyMesh->AddImpulse(Dir * Dv, NAME_None, /*bVelChange*/ true);
+	TurretMesh->AddImpulse(Dir * Dv * 1.3f, NAME_None, /*bVelChange*/ true);   // 塔轻, 窜得更远
+	TurretMesh->AddAngularImpulseInDegrees(
+		FVector(FMath::FRandRange(-160.f, 160.f), FMath::FRandRange(-160.f, 160.f), FMath::FRandRange(-160.f, 160.f)),
+		NAME_None, /*bVelChange*/ true);
+	bInHitReaction = true;
+	GetWorldTimerManager().SetTimer(HitReactionTimer, this, &AFpvTargetActor::EndHitReaction, HitReactionSeconds, false);
+	UE_LOG(LogTemp, Display, TEXT("[M9] 受击物理反馈 kind=%s amount=%.0f dv=%.0fcm/s sim=%.1fs"),
+		*TargetKind.ToString(), Request.Amount, Dv, HitReactionSeconds);
+}
+
+void AFpvTargetActor::EndHitReaction()
+{
+	if (!bInHitReaction) return;
+	bInHitReaction = false;
+	if (bDead || !Root || !BodyMesh || !TurretMesh) return;   // 反应中阵亡: 残骸物理归 Kill 管线
+	BodyMesh->SetSimulatePhysics(false);
+	BodyMesh->AttachToComponent(Root, FAttachmentTransformRules::KeepWorldTransform);
+	BodyMesh->SetRelativeTransform(BodyRelT);
+	TurretMesh->SetSimulatePhysics(false);
+	TurretMesh->AttachToComponent(Root, FAttachmentTransformRules::KeepWorldTransform);
+	TurretMesh->SetRelativeTransform(TurretRelT);
+	UE_LOG(LogTemp, Display, TEXT("[M9] 受击反应结束 回挂复位 kind=%s"), *TargetKind.ToString());
+}
+
+void AFpvTargetActor::MakePhysicsDebris(UStaticMeshComponent* Mesh, const FVector& BaseDir)
+{
+	if (!Mesh) return;
+	Mesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);   // 已脱附(反应中)则无害 no-op
+	Mesh->SetSimulatePhysics(true);
+	Mesh->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);
+	const FVector R(FMath::FRandRange(-0.5f, 0.5f), FMath::FRandRange(-0.5f, 0.5f), FMath::FRandRange(0.15f, 0.6f));
+	const FVector Dir = (BaseDir + R).GetSafeNormal();
+	Mesh->AddImpulse(Dir * DebrisImpulseCmS * FMath::FRandRange(0.6f, 1.3f), NAME_None, /*bVelChange*/ true);
+	Mesh->AddAngularImpulseInDegrees(
+		FVector(FMath::FRandRange(-360.f, 360.f), FMath::FRandRange(-360.f, 360.f), FMath::FRandRange(-360.f, 360.f)),
+		NAME_None, /*bVelChange*/ true);
 }
 
 // ════════════════════════════════ B4 分体骨骼挂接 ════════════════════════════════

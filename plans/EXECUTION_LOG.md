@@ -768,3 +768,32 @@
 - 机检 +7（`tests/test_island_bathymetry.py`：min_z 变深/深度分位真实带/
   陆值与幅面零变化/GEBCO 署名在案/PNG-npz 口径一致/生成器着陆闸源码钉/
   manifest 坪点 MSL>2m 证据钉）。全量 **1147 passed**
+
+### 35. M9 命中物理反馈首切片：受击开模拟回弹 + 摧毁部件真物理残骸
+- 用户明令"主线完毕后实现"兑现（主线 §34 后全部销项）。范围裁决：
+  运行时"被击中实体"= 灰盒目标/雷达站（IFpvDamageable，SMC 已 Movable+
+  BlockAll/QueryAndPhysics 预备）；平台类从不 Spawn（纯逻辑 Pawn）、无人机
+  是解析运动学（翻滚由 QuadSim 接触力矩产生）——两者物理化属架构级，
+  登记残留不静默
+- **①受击短暂开模拟**：`BeginHitReaction`——Body/Turret **脱附**(挂不动
+  父体上开模拟会被运动学跟随压过——接线关键坑) → `SetSimulatePhysics` →
+  `AddImpulse(bVelChange)` 沿 `Req.HitDirection`+上挑（零向量随机兜底，
+  FPV_TEST_DETONATE 路径即零） → 定时器到点关模拟**回挂复位**相对变换
+  （残骸不倒挂）。连射幂等护栏（反应中再受击不重存基准）；塔加随机角冲量
+- **②摧毁真残骸**：`Kill()` 的"关碰撞原地尸体"升级为 Body/Turret 脱附
+  开模拟+抛散——**PhysicsOnly**（查询通道关：不再被锁定/吃爆伤 Overlap/
+  挡无人机 Visibility 线；物理通道开：落地翻滚），5s 随 Actor 销毁与爆点
+  破片寿命同口径；炮塔=第一块目标几何碎片（用户"实体被击中须呈现物理
+  效果"最小兑现）
+- 全参数化（"改配置不改代码"口径）：`FPV|M9` UPROPERTY 5 件
+  （开关/反应时长/速度增益/上限/残骸抛散速度），关开关或数值 0=旧行为
+  else 分支原样保留；调用方供向反向钉（爆点径向 `A-Loc`、高炮弹速向）
+- BUILD_EXIT=0；冒烟双实证：`FPV_TEST_DETONATE` →
+  `[M9] 受击物理反馈 amount=200 dv=160cm/s sim=1.2s` + 1.2s 后 `[M9] 受击
+  反应结束 回挂复位`；`FPV_TEST_KILL_ALL` → `[M9] 摧毁残骸物理`×4（全部
+  目标），无 Fatal
+- 机检 +6（`tests/test_m9_hit_physics.py`：参数化面/伤害入口分流/脱附+
+  模拟+冲量三件套/复位回挂/残骸 PhysicsOnly/供向钉）。全量 **1153 passed**
+- 残留登记（M9 完整版）：无人机 UE 物理翻滚（现解析力矩近似）、平台类
+  实体化（root+SMC+碰撞从未建）、建筑 UDS/Fracture 坍塌、ragdoll（全仓
+  无 ACharacter/骨架）——均为"实体化/资产"级后续，接线模式本切片已立样
