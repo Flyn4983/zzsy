@@ -737,3 +737,34 @@
   游戏内生效；新旧 overhead45 对比光向旋转约 90°——旧（太阳 205° 南偏西南，
   相机朝东南）迎镜头面受光、阴影落丘后；新（295° 西北偏西）正面背光、左缘
   亮边、长影伸向画面右下（影向≈115°=光源反方向），落日自此真从西来
+
+### 34. island GEBCO 测深回补：海床真值入 DEM，坪点着陆闸实证补设
+- 挂账销项（§26 残留"island 窗口海水全 0m 平台"）：terrarium 只渲陆地，
+  泰国湾整片海水被压平 z=0——用 **GEBCO 2024**（public domain，须署名
+  DOI 10.5285/1c44ce99-0a0d-5f4f-e063-7086abc0ea0f）回补真实测深
+- 数据通路（本网络 NOAA ERDDAP 全域名不可达，实测 CEDA 可达）：
+  CEDA 官方存档 GeoTIFF + rasterio `/vsicurl/` **远程 Range 裁窗**，
+  免 933MB 全量下载，实测只拉 31×31 块；`tools/backfill_island_bathymetry.py`
+  替换规则=**只换 abs_z≤0 海水像元**（陆值零扰动）+双线性重采样+
+  **IoU≥0.6 配准闸**（SRTM0 截 vs GEBCO 海水掩码，拒绝静默错位）
+- 首跑即被闸拒（IoU=0.000）：自查出 Mercator 反变换 cy 公式差因子
+  （对数项应除 4π，曾写 /2π），照抄 `ingest_real_terrain.py` 权威原式后
+  **IoU=0.911** 过闸——闸的实战价值实证
+- 回写：海水像元 201195（77%）替换，**min_z -13.0→-50.8m**（原 -13 系
+  terrarium 伪差极值）、max_z 373m 陆值不动；PNG 边车重导出（u16 全量程，
+  meta 与 npz 口径一致）；registry island 词条 z_min 同步入册；署名+方法+
+  残留（重力预测水深 RMS、礁区统一 -3m）进 npz `upgrade_note`
+- **连锁发现：坪点掉海**。relief 从 386→424m 后重生成，坪点搜索选到
+  (7721,11505)——查 npz 实为 **-47m 海床**（海床比陆地更平缓，无闸必输）。
+  `_find_pad` 补**着陆闸**：min_z<0 窗口要求候选 hm ≥ (0−min_z)·100+200cm
+  （海平面+2m），带内(±10%)无解逐级扩搜(±20/50/100%)并 WARN。新坪
+  (13225.5,5771.8,53.3) 锚定系 → **MSL +2.5m 陆上**；island 夜雾冒烟
+  `[DEPLOY] start=(13225,5772,55) PlayerStart → 射线贴地 5371cm`（MSL
+  +2.9m）落陆实证——S3 贴地链在真实海陆混合图上成立
+- **manifest 证据链两处加固**（本次踩坑顺带修）：① 部分重生成
+  (FPV_GEN_TERRAIN) 崩溃时不落盘（残缺 result 曾覆掉其余四图好证据）；
+  ② `_load_prev_evidence` 改**词条级采信**（去掉"上轮整体 ok"轮级闸——
+  一轮降级曾致结转全链拒绝、五图证据塌缩到仅剩末图）
+- 机检 +7（`tests/test_island_bathymetry.py`：min_z 变深/深度分位真实带/
+  陆值与幅面零变化/GEBCO 署名在案/PNG-npz 口径一致/生成器着陆闸源码钉/
+  manifest 坪点 MSL>2m 证据钉）。全量 **1147 passed**

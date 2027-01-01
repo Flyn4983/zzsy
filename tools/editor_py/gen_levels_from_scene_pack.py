@@ -150,6 +150,7 @@ def _gen_landscape_ground(terrain, png, meta_path):
                "ac_x": float(ac.x), "ac_y": float(ac.y), "ac_z": float(ac.z),
                "scale_xy_cm": scale_xy, "size_m": size_m, "relief_m": relief_m,
                "scale_z_cm": scale_z,
+               "min_z_m": float(meta["min_z_m"]), "max_z_m": float(meta["max_z_m"]),
                "dem_png": os.path.relpath(png, REPO)}
         _log("%s landscape L=%.0fm xy=%.1fcm/quad z=%.1f relief=%.0fm res=%dx%d" % (
             terrain, size_m, scale_xy, scale_z, relief_m, res.x, res.y))
@@ -172,27 +173,41 @@ def _hm_z_cm(ctx, x_cm, y_cm):
 
 
 def _find_pad(ctx):
-    """地图中心 ±10% 带内找最平缓坪点（出生/停机位），返回 cm 世界坐标。"""
+    """找最平缓坪点（出生/停机位），返回 cm 世界坐标。
+
+    带内逐级扩搜（±10%→±20%→±50%→全幅）。含海窗口（min_z<0，如 island
+    GEBCO 测深图）必须落陆地≥2m：海床可以比陆地更平缓，无闸时坪点会选到
+    水下（§34 实证），故 min_z<0 时以 (0-min_z)*100+200cm 为候选下限。
+    """
     rx = ctx["res_x"]
-    half = rx // 10
-    g0 = rx // 2 - half
     cx = ctx["ac_x"] + rx / 2.0 * ctx["scale_xy_cm"]
     cy = ctx["ac_y"] + ctx["res_y"] / 2.0 * ctx["scale_xy_cm"]
-    best = None
-    for gy in range(max(1, g0), min(ctx["res_y"] - 1, g0 + 2 * half), 3):
-        for gx in range(max(1, g0), min(rx - 1, g0 + 2 * half), 3):
-            i = gy * rx + gx
-            h = ctx["hm"][i]
-            # 存值即世界 cm，差值直接就是平坦度（cm）
-            flat = max(abs(h - ctx["hm"][i + dx + dy * rx])
-                       for dx in (-6, 0, 6) for dy in (-6, 0, 6) if (dx or dy))
-            x = ctx["ac_x"] + gx * ctx["scale_xy_cm"]
-            y = ctx["ac_y"] + gy * ctx["scale_xy_cm"]
-            score = (flat, (x - cx) ** 2 + (y - cy) ** 2)
-            if best is None or score < best[0]:
-                best = (score, x, y, i, flat)
-    return {"x_cm": best[1], "y_cm": best[2],
-            "z_cm": _hm_z_cm(ctx, best[1], best[2]), "flat_cm": best[4]}
+    land_cm = ((0.0 - float(ctx["min_z_m"])) * 100.0 + 200.0
+               if float(ctx.get("min_z_m", 0.0)) < 0.0 else None)
+    for frac in (10, 20, 50, 100):
+        half = rx * frac // 100
+        g0 = rx // 2 - half
+        best = None
+        for gy in range(max(1, g0), min(ctx["res_y"] - 1, g0 + 2 * half), 3):
+            for gx in range(max(1, g0), min(rx - 1, g0 + 2 * half), 3):
+                i = gy * rx + gx
+                h = ctx["hm"][i]
+                if land_cm is not None and h < land_cm:
+                    continue  # 海床/滩面不作出生位
+                # 存值即世界 cm，差值直接就是平坦度（cm）
+                flat = max(abs(h - ctx["hm"][i + dx + dy * rx])
+                           for dx in (-6, 0, 6) for dy in (-6, 0, 6) if (dx or dy))
+                x = ctx["ac_x"] + gx * ctx["scale_xy_cm"]
+                y = ctx["ac_y"] + gy * ctx["scale_xy_cm"]
+                score = (flat, (x - cx) ** 2 + (y - cy) ** 2)
+                if best is None or score < best[0]:
+                    best = (score, x, y, i, flat)
+        if best is not None:
+            if frac != 10:
+                _log("WARN pad 带内(±10%%)无合格候选，扩至 ±%d%%" % frac)
+            return {"x_cm": best[1], "y_cm": best[2],
+                    "z_cm": _hm_z_cm(ctx, best[1], best[2]), "flat_cm": best[4]}
+    raise RuntimeError("全幅无坪点候选（land 闸全灭）——检查 DEM 陆地有效性")
 
 
 def _landscape_evidence(ctx, pad, covers_demand):
@@ -431,10 +446,13 @@ def _gen_level(terrain, size_m, ok_terrains, prev_actors, city_blocks):
 
 
 def _load_prev_evidence():
-    """上次清单中已证实（actors_spawned>0 且上轮整体 ok）的 terrain 证据。
+    """上次清单中已证实（actors_spawned>0）的 terrain 证据。
 
     created/adopted 是当轮实测，reused 是继承证据——三类都采信，
     集合单调累积、收敛后稳定 reused（漏 reused 会导致逐轮振荡）。
+    §34 起词条级采信、不再以"上轮整体 ok"为闸：一轮降级（如部分模式
+    "缺上次证据"）曾致后续结转全链拒绝、五图证据塌缩到仅剩末图——
+    词条自身 action+actors>0 即实测证据，轮级失败不连坐好词条。
     返回 (ok_terrains 集合, terrain→上次完整清单词条)，词条含 actors/buildings，
     reused 时整体继承，避免证据字段在继承链中丢失。
     """
@@ -442,9 +460,7 @@ def _load_prev_evidence():
         # os.popen+cat：排查"证据振荡"时的绕行手段，后证实真因是过滤规则
         # 漏 reused（见 tests.test_evidence_set_is_monotonic），此处保留无害
         m = json.loads(os.popen('cat "%s"' % MANIFEST).read())
-        if not m["result"]["ok"]:
-            return set(), {}
-        # 三类动作都算证据（均要求 actors>0 且上轮整体 ok）：created/adopted 是
+        # 三类动作都算证据（均要求 actors>0）：created/adopted 是
         # 本轮实测，reused 是继承自更早实测——证据单调累积，集合收敛后不再振荡
         ev = {e["terrain"]: e for e in m["result"]["entries"]
               if e["action"] in ("created", "adopted", "reused")
@@ -456,6 +472,7 @@ def _load_prev_evidence():
 
 def main():
     result = {"ok": False, "entries": [], "errors": [], "diag": {}}
+    skip_manifest = False
     try:
         with open(REGISTRY, "r", encoding="utf-8") as f:
             registry = json.load(f)
@@ -508,7 +525,14 @@ def main():
     except Exception:
         result["errors"].append(traceback.format_exc())
         unreal.log_error("[level_gen] FAILED\n" + traceback.format_exc())
+        # §34 加固：部分重生成(FPV_GEN_TERRAIN)崩溃时不落盘——残缺 result
+        # 会覆掉其余地形的好证据（实证：island 崩溃致 4 地形"缺上次证据"）。
+        if (os.environ.get("FPV_GEN_TERRAIN") or "").strip():
+            skip_manifest = True
+            unreal.log_warning("[level_gen] 部分模式崩溃，保留旧 manifest 不覆写")
     finally:
+        if skip_manifest:
+            return
         manifest = {
             "schema_version": "1.0.0",
             "generator": "tools/editor_py/gen_levels_from_scene_pack.py",

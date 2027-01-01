@@ -1,6 +1,6 @@
 {
   "engine": "5.9.0-61469031+++UE5+Release-5.9",
-  "generated_on": "2026-12-31",
+  "generated_on": "2027-01-01",
   "generator": "tools/editor_py/gen_levels_from_scene_pack.py",
   "note": "L_Gen_* 地面=真实 DEM Landscape（vendor_real_model，ground_source/landscape 证据逐词条）；余 biome/水面/障碍按 upgrade_notes",
   "result": {
@@ -94,13 +94,13 @@
           "landscape": {
             "covers_demand": true,
             "dem_png": "ArtSrc/geo/real_koh_tao_island_hm.png",
-            "pad_flat_cm": 0.0,
+            "pad_flat_cm": 186.3,
             "pad_world_m": [
-              9670.6,
-              9670.6,
-              13.0
+              13225.5,
+              5771.8,
+              53.3
             ],
-            "relief_m": 386.0,
+            "relief_m": 423.82554626464844,
             "resolution": [
               505,
               505
@@ -283,13 +283,13 @@
         "landscape": {
           "covers_demand": true,
           "dem_png": "ArtSrc/geo/real_koh_tao_island_hm.png",
-          "pad_flat_cm": 0.0,
+          "pad_flat_cm": 186.3,
           "pad_world_m": [
-            9670.6,
-            9670.6,
-            13.0
+            13225.5,
+            5771.8,
+            53.3
           ],
-          "relief_m": 386.0,
+          "relief_m": 423.82554626464844,
           "resolution": [
             505,
             505

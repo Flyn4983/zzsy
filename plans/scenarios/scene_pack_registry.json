@@ -532,13 +532,13 @@
           "terrain_type": "island",
           "ue_heightmap": "ArtSrc/geo/real_koh_tao_island_hm.png",
           "z_max_m": 373.0,
-          "z_min_m": -13.0
+          "z_min_m": -50.82554626464844
         },
         "path": "ArtSrc/geo/real_koh_tao_island.npz",
         "upgrade_notes": [
           "已导入 UE Landscape（S3 终章）：tools/editor_py/gen_levels_from_scene_pack.py 无头建 /Game/Maps/Gen/L_Gen_<terrain>，幅面/坪点证据见 level_generation_manifest.json；CityBattle 等手写图仍用程序场地",
           "想定 z 口径=相对地面 (AGL)：Landscape 落地后宿主 spawn 叠加局部地表海拔；z_min/z_max 只作素材层标定不写进想定 z（S3 口径）",
-          "SRTM 无测深（海面截 0m；窗口内负高程系 terrarium 编码伪差），岸线以下用程序水面；GEBCO 测深回补挂账"
+          "海水区测深=GEBCO Compilation Group (2024) GEBCO 2024 Grid doi:10.5285/1c44ce99-0a0d-5f4f-e063-7086abc0ea0f（NERC CEDA GeoTIFF 远程 Range 裁窗，15″ 双线性重采样，陆地保持 SRTM 原值；方法 tools/backfill_island_bathymetry.py）。残留：近岸 15″ 多为重力预测水深（浅架 RMS 数米~十几米）；SRTM15+ V2.6 底座礁区统一赋 -3m，可能出现假平台地"
         ]
       }
     ]
