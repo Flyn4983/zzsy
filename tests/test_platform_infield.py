@@ -59,11 +59,14 @@ class TestCombatPlatform:
         assert "Rename(/*NewName*/ nullptr, GetTransientPackage(), REN_DontCreateRedirectors)" in s
 
     def test_graybox_one_mesh_per_part_with_unit_scale(self):
-        """灰盒: 每部件一 SMC, registry 相对位置米→cm (×100)。"""
+        """灰盒: 每部件一 SMC, registry 相对位置米→cm (×100); relative_scale
+        微调通道 (§37: 狗等小平台纯配置调形, 存量词条 1.0 行为不变)。"""
         s = _read(SRC)
         body = s.split("void AFpvCombatPlatform::BuildGrayboxVisuals")[1].split("\n}")[0]
         assert "NewObject<UStaticMeshComponent>(this, FName(*P.PartId))" in body
         assert "P.RelativeLocation * 100.f" in body
+        assert "ScaleCm *= P.RelativeScale" in body
+        assert "EUnmannedPlatformType::Quadruped" in body   # 狗系躯干基元尺寸分支
 
     def test_collision_shell_unique_to_first_hull(self):
         """碰撞壳只给首见主体/底盘 (BlockAll+ObjectQuery1), 其余 NoCollision——
@@ -159,10 +162,51 @@ class TestManifestCrossCheck:
             assert e["count"] >= 1
             assert e["speed_mps"] > 0
 
-    def test_quadruped_gap_registered_not_silent(self):
-        """无人狗缺口显式登记: registry 至今无任何 Quadruped 词条, 编成清单也不得引
-        (资产到位前狗不上场——缺口禁止静默原则)。"""
-        reg_text = _read(REGISTRY)
-        man_text = _read(MANIFEST)
-        assert "Quadruped" not in reg_text, "registry 已补狗词条——同步更新本钉与 §36 缺口登记"
-        assert "Quadruped" not in man_text
+class TestQuadrupedOnboarding:
+    """§37 无人狗灰盒入场: 缺口→manual_configured 词条上场的"契约"钉。"""
+
+    MANUAL = REPO / "plans" / "scenarios" / "platforms_manual_entries.json"
+
+    def test_quadruped_now_in_field(self):
+        """§36 缺口(登记禁静默)→§37 兑现: registry 有 Quadruped 词条且已编入 manifest。"""
+        reg = json.loads(_read(REGISTRY))
+        man = json.loads(_read(MANIFEST))
+        dogs = [p for p in reg["platforms"] if p["platform_type"] == "Quadruped"]
+        assert dogs, "registry 无 Quadruped 词条——§37 狗入场回退了"
+        assert any(e["platform_id"] == dogs[0]["platform_id"] and e["count"] >= 2
+                   for e in man["platforms"]), "狗未编成≥2台(数量动态验证失效)"
+
+    def test_manual_entry_contract(self):
+        """manual_configured 词条必须比自动词条更严: 标记齐全+可追踪待办+毁伤参数有效。"""
+        manual = json.loads(_read(self.MANUAL))
+        for e in manual["platforms"]:
+            assert e["source"] == "manual_configured"
+            assert e["asset_maturity"] == "manual_configured"   # 词表既定义位
+            assert e["license"] and e["upgrade_notes"] and e["root_part_id"]
+            assert any(n.startswith("replace_with_real_model") for n in e["upgrade_notes"]), \
+                "灰盒词条必须带真实资产替换待办"
+            assert any("damage_tree_pending" in n for n in e["upgrade_notes"]), \
+                "毁伤树父链未接线必须显式登记"
+            ids = [p["component_id"] for p in e["parts"]]
+            assert e["root_part_id"] in ids
+            assert all(p["max_damage"] > 0 for p in e["parts"])
+
+    def test_scanner_merges_manual_entries(self):
+        """新鲜度按构造成立: 扫描器 scan_all 必须合并 manual 词条
+        (否则 test_platform_asset_registry_markers 的新鲜度钉会被人工词条打断)。"""
+        import sys
+        sys.path.insert(0, str(REPO / "tools"))
+        from build_platform_asset_registry import AssetScanner
+        scanner = AssetScanner(REPO / "ArtSrc", Path("/tmp/opencode/manual_test_out"))
+        scanned = {p.platform_id: p for p in scanner.scan_all()}
+        manual = json.loads(_read(self.MANUAL))
+        for e in manual["platforms"]:
+            assert e["platform_id"] in scanned, "manual 词条未进扫描器输出"
+            assert scanned[e["platform_id"]].asset_maturity == "manual_configured"
+
+    def test_zap_phase3_targets_dog(self):
+        """打靶钩子 phase3 点名 Quadruped (manual 词条装备的毁伤结算实跑通道)。"""
+        s = _read(GM)
+        body = s.split("void AFpvWarGameMode::TestPlatformZap")[1].split("\n}")[0]
+        assert "EUnmannedPlatformType::Quadruped" in body
+        assert "*P->GetPlatformId()" in body

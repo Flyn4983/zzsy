@@ -83,9 +83,18 @@ void AFpvCombatPlatform::BuildGrayboxVisuals()
 		if (bWheel)      ScaleCm = FVector(60.f, 35.f, 60.f);      // Cylinder 轴向 Z → 绕 X 转 90° 滚动轴沿 Y
 		else if (T == EPlatformComponentType::Track) ScaleCm = FVector(450.f, 40.f, 80.f);
 		else if (bHull)  ScaleCm = (PlatformType == EUnmannedPlatformType::TrackedUGV)
-		                             ? FVector(650.f, 320.f, 160.f) : FVector(600.f, 240.f, 160.f);
+		                             ? FVector(650.f, 320.f, 160.f)
+		                             : (PlatformType == EUnmannedPlatformType::Quadruped)
+		                               ? FVector(65.f, 40.f, 35.f)      // §37 无人狗躯干 (米级平台)
+		                               : FVector(600.f, 240.f, 160.f);
 		else if (T == EPlatformComponentType::Rotor) ScaleCm = FVector(240.f, 240.f, 6.f);
 		else if (T == EPlatformComponentType::Leg)   ScaleCm = FVector(20.f, 20.f, 70.f);
+		else if (T == EPlatformComponentType::Camera || T == EPlatformComponentType::Sensor
+		           || T == EPlatformComponentType::Antenna || T == EPlatformComponentType::Battery
+		           || T == EPlatformComponentType::Joint || T == EPlatformComponentType::Foot)
+		                             ScaleCm = FVector(20.f, 20.f, 20.f);   // 小件基元 (狗头/桅杆/电池包等)
+		ScaleCm *= P.RelativeScale;   // registry relative_scale 微调通道 (§37: 狗等小平台纯配置调形;
+		                              //  存量词条全 1.0 ⇒ 行为不变)
 
 		M->SetStaticMesh(bWheel || T == EPlatformComponentType::Rotor ? Cyl : Cube);
 		M->SetMobility(EComponentMobility::Movable);

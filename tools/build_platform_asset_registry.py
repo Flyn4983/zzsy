@@ -108,7 +108,70 @@ class AssetScanner:
         if vendor_dir.exists():
             platforms.extend(self._scan_vendor(vendor_dir))
 
+        # 3. 合并人工精配词条（manual_configured，§37；词表既定义位"暂不自动
+        #    产生"= 人工文件为唯一来源，新鲜度钉按构造成立）
+        manual = self.scan_manual()
+        seen = {p.platform_id for p in platforms}
+        for p in manual:
+            if p.platform_id in seen:
+                raise ValueError(f"manual 词条 {p.platform_id} 与自动扫描词条冲突")
+            seen.add(p.platform_id)
+        platforms.extend(manual)
+
         return platforms
+
+    def scan_manual(self) -> List[PlatformAssetConfig]:
+        """读取 plans/scenarios/platforms_manual_entries.json（不存在=空）。
+
+        契约（违约即 raise，人工词条必须比自动词条更严格才可追踪）：
+        - platform_id 不得与自动扫描词条冲突；
+        - source/asset_maturity 必须为 manual_configured；
+        - license / upgrade_notes / root_part_id 非空；部件 max_damage > 0。
+        """
+        manual_path = Path(__file__).resolve().parents[1] / \
+            "plans" / "scenarios" / "platforms_manual_entries.json"
+        if not manual_path.exists():
+            return []
+        data = json.loads(manual_path.read_text(encoding="utf-8"))
+        out: List[PlatformAssetConfig] = []
+        for e in data.get("platforms", []):
+            pid = e.get("platform_id", "")
+            if not pid:
+                raise ValueError("manual 词条缺 platform_id")
+            if e.get("source") != MATURITY_MANUAL or e.get("asset_maturity") != MATURITY_MANUAL:
+                raise ValueError(f"{pid}: manual 词条 source/asset_maturity 必须为 {MATURITY_MANUAL}")
+            if not e.get("license") or not e.get("upgrade_notes") or not e.get("root_part_id"):
+                raise ValueError(f"{pid}: license/upgrade_notes/root_part_id 必须非空")
+            parts = []
+            for pd in e.get("parts", []):
+                if float(pd.get("max_damage", 0)) <= 0:
+                    raise ValueError(f"{pid}/{pd.get('component_id')}: max_damage 必须 > 0")
+                parts.append(PlatformPartConfig(
+                    component_id=pd["component_id"],
+                    component_type=pd.get("component_type", "Unknown"),
+                    asset_path=pd.get("asset_path", ""),
+                    parent_part_id=pd.get("parent_part_id", ""),
+                    relative_location=tuple(pd.get("relative_location", (0, 0, 0))),
+                    relative_rotation=tuple(pd.get("relative_rotation", (0, 0, 0))),
+                    relative_scale=tuple(pd.get("relative_scale", (1, 1, 1))),
+                    is_movable=bool(pd.get("is_movable", False)),
+                    max_damage=float(pd.get("max_damage", 50.0)),
+                    is_critical=bool(pd.get("is_critical", False)),
+                ))
+            if not parts:
+                raise ValueError(f"{pid}: manual 词条必须携带部件")
+            out.append(PlatformAssetConfig(
+                platform_id=pid,
+                platform_name=e.get("platform_name", pid),
+                platform_type=e["platform_type"],
+                root_part_id=e["root_part_id"],
+                parts=parts,
+                source=e["source"],
+                asset_maturity=e["asset_maturity"],
+                license=e["license"],
+                upgrade_notes=list(e["upgrade_notes"]),
+            ))
+        return out
 
     def _scan_generated_rig(self, rig_dir: Path) -> List[PlatformAssetConfig]:
         """扫描 generated_rig/ 目录，每个子目录是一个平台"""

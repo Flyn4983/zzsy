@@ -836,6 +836,37 @@
   BeginPlay 覆写回归钉、根接线回归钉、GameMode env 闸+Execute_ 桥+清编成、
   manifest↔registry 交叉+狗缺口显式钉）。全量 **1170 passed**
 - 缺口登记（禁静默）：①**无人狗**——registry 21 词条无任何 Quadruped，狗资产
-  缺失不上场（机检钉死：补词条时强制同步更新登记）；②灰盒为灰盒级占位，
+  缺失不上场（机检钉死：补词条时强制同步更新登记）**→ §37 以 manual_configured
+  灰盒词条入场兑现**；②灰盒为灰盒级占位，
   真实资产到位后按 asset_path 替换（灰盒尺寸启发段随之下线）；③在局平台
   暂不参与我方交战 AI 目标选择（爆点/高炮被动可击已通，主动索敌登记后续）
+
+### 37. 无人狗灰盒入场：manual_configured 词条管线开线（新装备只改配置端到端验证）
+- §36 登记缺口①兑现：真实四足资产缺失不变，但**部件树/毁伤参数不再缺席**——
+  启用成熟度词表既定义位 `manual_configured`（"人工精配，暂不自动产生"），
+  新词条源 `plans/scenarios/platforms_manual_entries.json`（dog-quad 8 件：
+  Body(critical,root)/Head/Sensor_Mast/腿×4/Battery_Pack，位姿尺寸=典型四足
+  UGV 人工核定值并在 upgrade_notes 显式声明）
+- **新鲜度契约按构造成立**：`build_platform_asset_registry.py` 增 `scan_manual()`
+  并入 `scan_all()`（registry 22 词条=自动 21+人工 1，重跑扫描器即一致，
+  `test_platform_asset_registry_markers` 全套**零改动**保持绿）；manual 词条
+  契约比自动词条更严：source/asset_maturity 必须 manual_configured、
+  license/upgrade_notes/root_part_id 非空、max_damage>0、与自动词条 id 冲突即 raise
+- **灰盒参数化补全**（C++ 唯一改动，属灰盒脚手架层）：`relative_scale` 微调通道
+  （`ScaleCm *= P.RelativeScale`，存量词条全 1.0 行为不变）+ 狗系躯干/小件
+  （Camera/Sensor/Battery 等）基元尺寸分支——狗 65×40×35cm 体量得以纯配置成立
+- **打靶钩子三段制**：phase3 点名 Quadruped（amount=12 专验狗腿件毁伤参数），
+  `[PLAT-ZAP]` 日志补 target 名
+- 冒烟实证（rc=124，零 Fatal）：`[PLAT] 在局 dog-quad type=5 parts=8
+  crit=1 maxsum=173`×2 ——**生成 4 台**（数量动态 ✓，type=5=Quadruped 枚举反查
+  ✓，maxsum=60+15+10+12×4+40 ✓）；`[PLAT-TRACE]` 狗 want=360cm/2s（1.8m/s ✓）
+  贴地巡逻 Z 稳、避障掉头正常；phase1/2 击穿 apc（轮+根 Turret→整体摧毁）；
+  **phase3 `dog-quad Battery_Pack dmg=12/40`**——manual 词条逐件毁伤参数真实
+  生效（写死 50 时代不可达）
+- 机检 +3（净，`test_platform_infield.py`：狗在场上钉/manual 词条契约钉/
+  扫描器合并钉/phase3 钉，替换 §36 缺口钉）。全量 **1173 passed**
+- 残留登记：①狗几何仍灰盒 Cubes/Cylinders（真实资产到位走 generated_rig
+  管线，manual 词条退位，upgrade_notes 已带）；②registry `parent_part_id`
+  →UE 毁伤树（DamageTreeNode）未接线——树传递语义存在但 registry 父链是
+  装饰（词条 upgrade_notes `damage_tree_pending` + 本条双登记）；③狗步态
+  动画/关节自由度（`EGaitMode` 枚举已在，未接渲染层）

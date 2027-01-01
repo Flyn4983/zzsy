@@ -1080,7 +1080,10 @@ void AFpvWarGameMode::TestPlatformZap()
 	AFpvCombatPlatform* P = nullptr;
 	for (AFpvCombatPlatform* C : InFieldPlatforms)
 	{
-		if (C && IFpvDamageable::Execute_IsAliveFPV(C)) { P = C; break; }   // 残骸期不打 (口径同血条)
+		if (!C || !IFpvDamageable::Execute_IsAliveFPV(C)) continue;   // 残骸期不打 (口径同血条)
+		// §37: phase3 点名无人狗 (验证 manual 词条装备的部件毁伤/抛件); 其余取首个在局
+		if (ZapPhase == 3 && C->GetPlatformType() != EUnmannedPlatformType::Quadruped) continue;
+		P = C; break;
 	}
 	if (!P)
 	{
@@ -1088,14 +1091,14 @@ void AFpvWarGameMode::TestPlatformZap()
 		return;
 	}
 	FFpvDamageRequest Req;
-	Req.Amount = (ZapPhase == 1) ? 150.f : 600.f;
+	Req.Amount = (ZapPhase == 1) ? 150.f : (ZapPhase == 2) ? 600.f : 12.f;   // phase3=狗腿伤透不致死
 	Req.Type = EFpvDamageType::Explosive;
 	Req.HitLocation = P->GetActorLocation();
 	Req.Instigator = this;
 	const FFpvDamageResult R = IFpvDamageable::Execute_ApplyFpvDamage(P, Req);
-	UE_LOG(LogTemp, Display, TEXT("[PLAT-ZAP] phase=%d amount=%.0f applied=%.0f destroyed=%d"),
-		ZapPhase, Req.Amount, R.AppliedAmount, R.bDestroyed ? 1 : 0);
-	if (ZapPhase == 1 && !R.bDestroyed)
+	UE_LOG(LogTemp, Display, TEXT("[PLAT-ZAP] phase=%d target=%s amount=%.0f applied=%.0f destroyed=%d"),
+		ZapPhase, *P->GetPlatformId(), Req.Amount, R.AppliedAmount, R.bDestroyed ? 1 : 0);
+	if (ZapPhase < 3)
 		GetWorldTimerManager().SetTimer(TestTimer, this, &AFpvWarGameMode::TestPlatformZap, 1.5f, false);
 }
 
