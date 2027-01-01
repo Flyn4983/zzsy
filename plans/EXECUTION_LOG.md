@@ -795,5 +795,47 @@
 - 机检 +6（`tests/test_m9_hit_physics.py`：参数化面/伤害入口分流/脱附+
   模拟+冲量三件套/复位回挂/残骸 PhysicsOnly/供向钉）。全量 **1153 passed**
 - 残留登记（M9 完整版）：无人机 UE 物理翻滚（现解析力矩近似）、平台类
-  实体化（root+SMC+碰撞从未建）、建筑 UDS/Fracture 坍塌、ragdoll（全仓
-  无 ACharacter/骨架）——均为"实体化/资产"级后续，接线模式本切片已立样
+  在局化（原措辞"实体化"，§36 用户裁决弃用——root+SMC+碰撞从未建 →
+  **§36 已落地**）、建筑 UDS/Fracture 坍塌、ragdoll（全仓
+  无 ACharacter/骨架）——均为"资产"级后续，接线模式本切片已立样
+
+### 36. 平台在局化首切片：车/狗作为渲染战场参战单元（registry→C++ 消费链开线）
+- 用户裁决（对"UE 渲染对局中无人车/无人狗"之问）：**渲染战场参战单元**——
+  可见、被击中、毁伤树逐件结算（全虚拟，平台本身即试验场）；工作正名
+  **"平台在局化"**（"实体化"措辞弃用，§35 残留登记已同步订正）
+- **①registry 进 C++**：新装载器 `FpvPlatformAssetLoader::LoadPlatform(registry,
+  platform_id)` 把 `platform_asset_registry.json` 词条装配成 `FPlatformAssetConfig`
+  （逐件 component_id/type/parent/max_damage/is_critical/relative_* 全映射；枚举词
+  按名反查 UEnum，新增枚举值零改动）——此前 registry 是纯离线台账，C++ 零消费
+- **②在局战斗平台**：新类 `AFpvCombatPlatform : AFpvPlatformBase + IFpvDamageable`
+  （爆点/高炮零改动自动可击）。灰盒每部件一 SMC（BasicShapes，registry 米→cm）；
+  **碰撞壳只给首见 hull**（其余 NoCollision——防爆点 Overlap 循环按组件重复计伤）；
+  承伤经基类装配体逐件结算+毁伤树；摧毁部件脱附+开模拟+**PhysicsOnly** 抛散
+  （M9 同款模式，FlungParts 幂等）；巡逻=自持前向积分+匀速偏航+贴地射线
+  （拒收 >150cm 突变，楼顶误吸附实测）+前探避障（150~400cm 带）+掉头冷却
+- **③任务接线**：`BeginMission → SpawnPlatformsForMission`；编成走
+  `plans/scenarios/platforms_infield_default.json`（apc-8x8/tank_pivot 各 1 台，
+  只管数量/环带/速度/巡逻——形态字段仍只在 registry，**新装备不改代码**）；
+  env `FPV_PLATFORMS_JSON` 覆写路径、`FPV_PLATFORMS=0` 关闭，manifest 缺失 ⇒
+  警告+跳过=原行为；冒烟钩子 `FPV_TEST_PLATFORM_ZAP` 两段打靶、
+  `FPV_PLATFORM_TRACE` 机动遥测（want/net/reset/fail 四笔）
+- 实测四坑（均已修+钉）：①基类同名裸 SceneComponent 与灰盒 SMC 跨类同名
+  NewObject → Fatal（先 `Rename` 挪瞬态包腾名）；②`IFpvDamageable` 是
+  MinimalAPI，直调 Event 函数断言 → `Execute_` 桥接；③BeginPlay 写死装配体
+  初始化吞掉 registry max/is_critical + `IsPlatformDestroyed` 条件1 在
+  RootComponentId 为空时整体短路——两修后 hull(critical) 与根(Turret) 摧毁
+  均正确判整体；④机动积分**米当厘米**（4m/s 实跑 8cm/2s，÷100）且基类
+  MoveComponent(sweep) 在无 MovementComponent 的 Pawn 上蠕滞（根因未定位
+  不硬猜）→ 本类自持 `SetActorLocation` 积分（×100 单位钉）
+- 冒烟实证（rc=124 正常，零 Fatal）：`[PLAT] 在局 apc-8x8 parts=11 crit=1
+  maxsum=350`+`tank_pivot parts=9` 生成 2 台；ZAP `部件摧毁抛散` → 根毁 →
+  `[PLAT] 整体摧毁 … 残骸存留 5s`（R.bDestroyed=1）；`[PLAT-TRACE]` 8m/2s
+  （tank 5m/2s）沿 80m 直径圆巡逻，want≈net、reset=0、fail=0，Z 贴地稳定
+- 机检 +17（`tests/test_platform_infield.py`：装载器字段映射/枚举反查、
+  同名腾名、碰撞壳唯一、毁伤桥、PhysicsOnly 抛件、单位/避障/贴地钉、
+  BeginPlay 覆写回归钉、根接线回归钉、GameMode env 闸+Execute_ 桥+清编成、
+  manifest↔registry 交叉+狗缺口显式钉）。全量 **1170 passed**
+- 缺口登记（禁静默）：①**无人狗**——registry 21 词条无任何 Quadruped，狗资产
+  缺失不上场（机检钉死：补词条时强制同步更新登记）；②灰盒为灰盒级占位，
+  真实资产到位后按 asset_path 替换（灰盒尺寸启发段随之下线）；③在局平台
+  暂不参与我方交战 AI 目标选择（爆点/高炮被动可击已通，主动索敌登记后续）

@@ -4,6 +4,7 @@
 #include "Combat/FpvTargetActor.h"
 #include "AI/FpvRadarStation.h"
 #include "AI/FpvAntiAirGun.h"
+#include "Combat/FpvCombatPlatform.h"   // §36 平台在局化
 #include "Tracking/FpvTrackManager.h"
 #include "Mission/FpvEconomySubsystem.h"
 #include "Engagement/FpvCombatAudioSubsystem.h"
@@ -101,6 +102,14 @@ void AFpvWarGameMode::BeginPlay()
 	{
 		UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: 测试钩子 on (suicide=%d kill_all=%d)"), bSuicideHook ? 1 : 0, bKillAllHook ? 1 : 0);
 		GetWorldTimerManager().SetTimer(TestTimer, this, &AFpvWarGameMode::TestTick, 0.2f, true);
+	}
+
+	// §36 冒烟钩子: FPV_TEST_PLATFORM_ZAP=1 → 3s 后给首个在局平台 150 伤害(部件伤/抛件),
+	// 1.5s 后补 600 (整体摧毁+全部残骸)。与 DETONATE/KILL_ALL 钩子互斥使用 (共用 TestTimer)。
+	if (!FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_PLATFORM_ZAP")).IsEmpty())
+	{
+		UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: FPV_TEST_PLATFORM_ZAP on — 3s/4.5s 两段打靶在局平台"));
+		GetWorldTimerManager().SetTimer(TestTimer, this, &AFpvWarGameMode::TestPlatformZap, 3.f, false);
 	}
 }
 
@@ -474,6 +483,7 @@ void AFpvWarGameMode::BeginMission(int32 Index)
 
 	// ---- 生成目标 (装甲随机环带 + 雷达站确定性布点) 与高炮群 (预警网半径内)
 	SpawnTargetsForMission(Def);
+	SpawnPlatformsForMission(Def);   // §36 平台在局化 (manifest 缺失/FPV_PLATFORMS=0 ⇒ 原行为)
 
 	// P5-c: 真树已就位 → 目标/高炮坐标此刻已知, 首任务一次性散布 CC0 植被 (禁區避让)
 	if (!bSceneryDone) { bSceneryDone = true; ScatterScenery(); }
@@ -964,6 +974,130 @@ FString AFpvWarGameMode::GetCurrentMissionName() const
 }
 
 // ════════════════════════════════════════ 测试钩子 ════════════════════════════════════════
+
+// ════════════════════════ §36 平台在局化: manifest 驱动生成在局平台 ════════════════════════
+// 车/狗=渲染战场参战单元 (用户裁决): 可见/可击/毁伤树逐件结算。配置驱动口径:
+//   装备形态 → platform_asset_registry.json (既有台账, 本切片打通 C++ 消费)
+//   在局编成 → platforms_infield_default.json (env FPV_PLATFORMS_JSON 覆写; FPV_PLATFORMS=0 关)
+// 新增/调整装备与数量只改 JSON, 不改代码; 文件缺失/解析失败 ⇒ 警告+跳过, 禁止静默。
+void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
+{
+	UWorld* W = GetWorld();
+	if (!W) return;
+
+	// 上一任务残量清理 (任务结束只结算 Targets, 平台独立于计分链)
+	for (AFpvCombatPlatform* Old : InFieldPlatforms) if (Old) Old->Destroy();
+	InFieldPlatforms.Reset();
+
+	if (FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_PLATFORMS")) == TEXT("0"))
+	{
+		UE_LOG(LogTemp, Display, TEXT("[PLAT] FPV_PLATFORMS=0 — 在局平台关闭 (原行为)"));
+		return;
+	}
+
+	FString ManifestPath = FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_PLATFORMS_JSON"));
+	if (ManifestPath.IsEmpty())
+		ManifestPath = FPaths::ProjectDir() / TEXT("plans/scenarios/platforms_infield_default.json");
+	ManifestPath = FPaths::ConvertRelativePathToFull(ManifestPath);
+
+	FString Raw;
+	if (!FFileHelper::LoadFileToString(Raw, *ManifestPath))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[PLAT] manifest 读不到 %s — 本任务无在局平台"), *ManifestPath);
+		return;
+	}
+	TSharedPtr<FJsonObject> Root;
+	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Raw);
+	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[PLAT] manifest JSON 解析失败 %s — 本任务无在局平台"), *ManifestPath);
+		return;
+	}
+
+	FString RegistryRel = TEXT("plans/scenarios/platform_asset_registry.json");
+	Root->TryGetStringField(TEXT("registry"), RegistryRel);
+	const FString RegistryPath = FPaths::ConvertRelativePathToFull(
+		FPaths::IsRelative(RegistryRel) ? FPaths::ProjectDir() / RegistryRel : RegistryRel);
+
+	const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
+	if (!Root->TryGetArrayField(TEXT("platforms"), Entries)) return;
+
+	// 环带中心口径与装甲目标一致 (自定义图 DeployCenter, 否则 Field/原点)
+	const FVector Center = bCustomStart ? DeployCenter
+		: (Field ? Field->GetActorLocation() : FVector::ZeroVector);
+
+	int32 Spawned = 0;
+	for (const TSharedPtr<FJsonValue>& Ev : *Entries)
+	{
+		const TSharedPtr<FJsonObject>* Eo = nullptr;
+		if (!Ev->TryGetObject(Eo)) continue;
+
+		FString PlatformId;
+		(*Eo)->TryGetStringField(TEXT("platform_id"), PlatformId);
+		double D = 0.0;
+		int32 Count = 1;
+		if ((*Eo)->TryGetNumberField(TEXT("count"), D)) Count = FMath::Clamp(static_cast<int32>(D), 0, 8);
+		float SpeedMps = 3.f, PatrolR = 30.f, RingMinM = 150.f, RingMaxM = 280.f;
+		if ((*Eo)->TryGetNumberField(TEXT("speed_mps"), D))       SpeedMps = static_cast<float>(D);
+		if ((*Eo)->TryGetNumberField(TEXT("patrol_radius_m"), D)) PatrolR = static_cast<float>(D);
+		if ((*Eo)->TryGetNumberField(TEXT("ring_min_m"), D))      RingMinM = static_cast<float>(D);
+		if ((*Eo)->TryGetNumberField(TEXT("ring_max_m"), D))      RingMaxM = static_cast<float>(D);
+
+		for (int32 i = 0; i < Count; ++i)
+		{
+			const float Ang = FMath::FRandRange(0.f, 360.f);
+			const float R = FMath::FRandRange(FMath::Min(RingMinM, RingMaxM) * 100.f,
+			                                  FMath::Max(RingMinM, RingMaxM) * 100.f);
+			FVector Loc(Center.X + R * FMath::Cos(FMath::DegreesToRadians(Ang)),
+			            Center.Y + R * FMath::Sin(FMath::DegreesToRadians(Ang)), 0.f);
+			Loc = FindOpenSpot(W, Loc, 400.f);              // 城市: 避免埋进楼
+			Loc.Z = GroundZAt(Loc) + 82.f;                  // 灰盒壳半高≈80cm (+2cm 间隙, Tick 贴地续校)
+			const FTransform Xf(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), Loc);
+
+			AFpvCombatPlatform* P = W->SpawnActorDeferred<AFpvCombatPlatform>(
+				AFpvCombatPlatform::StaticClass(), Xf, nullptr, nullptr,
+				ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+			if (!P) continue;
+			if (!P->SetupFromRegistry(RegistryPath, PlatformId, SpeedMps, PatrolR))
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[PLAT] registry 词条装载失败 platform_id=%s (%s) — 弃置该实例"),
+					*PlatformId, *RegistryPath);
+				P->Destroy();
+				continue;
+			}
+			UGameplayStatics::FinishSpawningActor(P, Xf);
+			InFieldPlatforms.Add(P);
+			++Spawned;
+		}
+	}
+	UE_LOG(LogTemp, Display, TEXT("[PLAT] 任务#%d 在局平台生成 %d 台 (manifest=%s)"),
+		MissionIndex, Spawned, *FPaths::GetCleanFilename(ManifestPath));
+}
+
+void AFpvWarGameMode::TestPlatformZap()
+{
+	++ZapPhase;
+	AFpvCombatPlatform* P = nullptr;
+	for (AFpvCombatPlatform* C : InFieldPlatforms)
+	{
+		if (C && IFpvDamageable::Execute_IsAliveFPV(C)) { P = C; break; }   // 残骸期不打 (口径同血条)
+	}
+	if (!P)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[PLAT-ZAP] 无可打靶在局平台 (检查 manifest/FPV_PLATFORMS)"));
+		return;
+	}
+	FFpvDamageRequest Req;
+	Req.Amount = (ZapPhase == 1) ? 150.f : 600.f;
+	Req.Type = EFpvDamageType::Explosive;
+	Req.HitLocation = P->GetActorLocation();
+	Req.Instigator = this;
+	const FFpvDamageResult R = IFpvDamageable::Execute_ApplyFpvDamage(P, Req);
+	UE_LOG(LogTemp, Display, TEXT("[PLAT-ZAP] phase=%d amount=%.0f applied=%.0f destroyed=%d"),
+		ZapPhase, Req.Amount, R.AppliedAmount, R.bDestroyed ? 1 : 0);
+	if (ZapPhase == 1 && !R.bDestroyed)
+		GetWorldTimerManager().SetTimer(TestTimer, this, &AFpvWarGameMode::TestPlatformZap, 1.5f, false);
+}
 
 void AFpvWarGameMode::TestDetonate()
 {

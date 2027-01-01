@@ -1,0 +1,69 @@
+// FPV War — 在局平台 Actor (§36 平台在局化): 无人车/无人狗等按配置进入渲染对局
+// 分体灰盒(每部件一 SMC) + 毁伤树(复用基类 FPlatformAssembly, 部件级 max_damage/critical)
+// + IFpvDamageable 桥接(爆点/高炮零改动自动可击) + 部件摧毁 PhysicsOnly 抛件(M9 同款模式)。
+// 生成完全配置驱动: FPV_PLATFORMS_JSON 清单 + platform_asset_registry.json, 新装备不改代码。
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Platform/FpvPlatformBase.h"
+#include "FpvDamageTypes.h"
+#include "FpvCombatPlatform.generated.h"
+
+class UStaticMeshComponent;
+
+UCLASS()
+class FPVWAR_API AFpvCombatPlatform : public AFpvPlatformBase, public IFpvDamageable
+{
+	GENERATED_BODY()
+
+public:
+	AFpvCombatPlatform();
+
+	/** 生成前(deferred 窗口)装载 registry 词条; FinishSpawning 前调用。false=装载失败(调用方弃置) */
+	bool SetupFromRegistry(const FString& RegistryPath, const FString& InPlatformId,
+	                       float InSpeedMps, float InPatrolRadiusM);
+
+	// ---- IFpvDamageable (桥接 FPlatformAssembly 毁伤树: 逐件结算+父链传递在基类)
+	virtual FFpvDamageResult ApplyFpvDamage_Implementation(const FFpvDamageRequest& Request) override;
+	virtual float GetHealthFraction_Implementation() const override;
+	virtual bool IsAliveFPV_Implementation() const override;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	/** §36 在局口径: 运动改由本类 Tick 自持积分接管 (基类 MoveComponent(sweep) 在无
+	 *  MovementComponent 的 Pawn 上实测蠕滞 ~0.08cm/tick, 根因未定位不硬猜);
+	 *  电源消耗语义保留。 */
+	virtual void PlatformTick(float DeltaTime) override;
+
+private:
+	/** 部件配置→灰盒 SMC(按 component_type 选形/尺寸, 米→cm); 覆写基类裸 SceneComponent 登记 */
+	void BuildGrayboxVisuals();
+	/** 伤害承伤件: PartName 指名优先, 否则随机未毁部件(免单点连吃) */
+	FString PickDamageTargetPart(const FFpvDamageRequest& Request) const;
+	/** 新毁部件 → 脱附+开模拟+PhysicsOnly 抛散(幂等, M9 口径) */
+	void TossDestroyedParts();
+	void DestroyPlatform();
+
+	UPROPERTY(VisibleAnywhere, Category = "FPV|Platform")
+	TObjectPtr<USceneComponent> PlatformRoot;
+
+	/** 全部部件灰盒(伤色视觉/抛件) */
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> PartMeshes;
+
+	FVector SpawnAnchor = FVector::ZeroVector;   // 巡逻圆心 = 出生贴地点
+	float PatrolRadiusM = 30.f;
+	float PatrolSpeedMps = 3.f;
+	float HullHalfZCm = 80.f;                    // 壳半高(贴地间隙)
+	bool bDestroyedPlatform = false;
+	TSet<FString> FlungParts;                    // 抛件幂等护栏
+	bool bTraceMotion = false;                   // env FPV_PLATFORM_TRACE → 2s 节拍位置遥测(冒烟用)
+	float TraceClock = 0.f;
+	float TurnCool = 0.f;                        // 避障掉头冷却 (s), 防逐帧 180° 抖动
+	float ResetAccum = 0.f;                      // 遥测: tick 间被外部改写位移的累计
+	float WantAccum = 0.f;                       // 遥测: 本应步进的距离累计 (cm)
+	int32 MoveFailCount = 0;                     // 遥测: SetActorLocation 后位置未生效次数
+	FVector PrevPost = FVector::ZeroVector;      // 上一 Tick 末位置 (外部复位检测基准)
+	bool  bPrevPostValid = false;
+};

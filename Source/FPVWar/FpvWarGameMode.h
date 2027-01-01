@@ -10,6 +10,7 @@ class AFpvQuadPawn;
 class AFpvTargetActor;
 class AFpvRadarStation;
 class AFpvAntiAirGun;
+class AFpvCombatPlatform;   // §36 平台在局化
 class UFpvEconomySubsystem;
 enum class EPrecipMode : uint8;   // Weather/FpvPrecipitationActor.h (S6 降水灰盒)
 
@@ -62,6 +63,10 @@ private:
 	FFpvMissionDef MissionDef(int32 Index) const;
 	void BeginMission(int32 Index);
 	FFpvMissionDef SpawnTargetsForMission(const FFpvMissionDef& Def);
+	/** §36 平台在局化: 按 manifest 生成在局平台(车/狗=渲染战场参战单元)。
+	 *  FPV_PLATFORMS=0 关; FPV_PLATFORMS_JSON 覆写路径; 缺省 plans/scenarios/platforms_infield_default.json */
+	void SpawnPlatformsForMission(const FFpvMissionDef& Def);
+	UPROPERTY() TArray<TObjectPtr<AFpvCombatPlatform>> InFieldPlatforms;
 	/** 把场上所有未绑定的无人机绑到 OnCrashed/OnQuadDestroyed (含后来生成的) */
 	void ScanQuads();
 	void EnsureEconomyBound();
@@ -110,6 +115,9 @@ private:
 
 	// 测试钩子状态
 	float TestElapsed = 0.f;
+	/** §36 冒烟钩子: FPV_TEST_PLATFORM_ZAP 两段打靶 (150 部件伤 → 600 整体摧毁) */
+	void TestPlatformZap();
+	int32 ZapPhase = 0;
 	bool bSuicideHook = false, bSuicideDone = false;
 	bool bKillAllHook = false, bKillAllDone = false;
 };

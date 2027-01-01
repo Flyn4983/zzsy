@@ -1,0 +1,168 @@
+# FPV War — §36 平台在局化机检 (EXECUTION_LOG §36)
+#
+# 钉"接线真实存在且形状正确": registry JSON→C++ 装载器字段映射、灰盒部件网格+
+# 碰撞壳唯一(防爆点按组件重复计伤)、IFpvDamageable(MinimalAPI) 桥接、部件摧毁
+# PhysicsOnly 抛件、自持积分单位换算(米→cm 首版漏乘致 8cm/2s 蠕滞)、GameMode
+# env 闸+manifest 缺失降级、装配体初始化不得覆写 registry 逐件参数、根部件接线。
+# manifest↔registry 交叉钉 platform_id 存在性 + 无人狗(Quadruped)缺口显式登记。
+# 运行证据走 UE 冒烟 [PLAT]/[PLAT-TRACE]/[PLAT-ZAP] 日志 grep (另录)。
+import json
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+LOADER_H = REPO / "Source" / "FPVWar" / "Platform" / "FpvPlatformAssetLoader.h"
+LOADER = REPO / "Source" / "FPVWar" / "Platform" / "FpvPlatformAssetLoader.cpp"
+HDR = REPO / "Source" / "FPVWar" / "Combat" / "FpvCombatPlatform.h"
+SRC = REPO / "Source" / "FPVWar" / "Combat" / "FpvCombatPlatform.cpp"
+BASE = REPO / "Source" / "FPVWar" / "Platform" / "FpvPlatformBase.cpp"
+GM = REPO / "Source" / "FPVWar" / "FpvWarGameMode.cpp"
+MANIFEST = REPO / "plans" / "scenarios" / "platforms_infield_default.json"
+REGISTRY = REPO / "plans" / "scenarios" / "platform_asset_registry.json"
+
+
+def _read(p):
+    return p.read_text(encoding="utf-8")
+
+
+class TestAssetLoader:
+    def test_loader_public_api(self):
+        """registry 首次进 C++ 消费链: 静态装载器按 platform_id 抽一条装配 FPlatformAssetConfig。"""
+        h = _read(LOADER_H)
+        assert "static bool LoadPlatform" in h
+        assert "FPlatformAssetConfig" in h
+
+    def test_per_part_field_mapping(self):
+        """逐件字段全映射 (新装备改 registry 即生效, 不改代码口径的物质基础)。"""
+        s = _read(LOADER)
+        for f in ("component_id", "component_type", "parent_part_id",
+                  "max_damage", "is_critical", "is_movable", "root_part_id"):
+            assert f in s, f"装载器缺字段映射: {f}"
+        assert 'TryGetBoolField(TEXT("is_critical")' in s   # §36 毁伤判定的源头字段
+        assert "C.MaxDamage = static_cast<float>(D)" in s
+
+    def test_enum_reverse_lookup_by_name(self):
+        """枚举词按名反查 UEnum: 新增枚举值零改动 (词表扩展口径同 §33)。"""
+        s = _read(LOADER)
+        assert "StaticEnum" in s
+
+
+class TestCombatPlatform:
+    def test_class_is_damageable_platform(self):
+        """在局平台 = 平台基类(装配体毁伤树) + IFpvDamageable(爆点/高炮零改动可击)。"""
+        h = _read(HDR)
+        assert "public AFpvPlatformBase, public IFpvDamageable" in h
+
+    def test_name_collision_transient_rename(self):
+        """基类同名裸 SceneComponent 让名: 跨类 NewObject 同名 = Fatal (实测),
+        必须先 Rename 进瞬态包再挂灰盒 SMC。"""
+        s = _read(SRC)
+        assert "Rename(/*NewName*/ nullptr, GetTransientPackage(), REN_DontCreateRedirectors)" in s
+
+    def test_graybox_one_mesh_per_part_with_unit_scale(self):
+        """灰盒: 每部件一 SMC, registry 相对位置米→cm (×100)。"""
+        s = _read(SRC)
+        body = s.split("void AFpvCombatPlatform::BuildGrayboxVisuals")[1].split("\n}")[0]
+        assert "NewObject<UStaticMeshComponent>(this, FName(*P.PartId))" in body
+        assert "P.RelativeLocation * 100.f" in body
+
+    def test_collision_shell_unique_to_first_hull(self):
+        """碰撞壳只给首见主体/底盘 (BlockAll+ObjectQuery1), 其余 NoCollision——
+        防同一 Actor 多组件被爆点 Overlap 循环逐件重复计伤。"""
+        s = _read(SRC)
+        body = s.split("void AFpvCombatPlatform::BuildGrayboxVisuals")[1].split("\n}")[0]
+        assert body.count('SetCollisionProfileName(TEXT("BlockAll"))') == 1
+        assert "HullSeen == 0" in body
+        assert "ECC_GameTraceChannel1" in body
+        assert body.count("ECollisionEnabled::NoCollision") == 1
+
+    def test_damage_bridge_settles_via_assembly(self):
+        """承伤经基类装配体逐件结算(含父链), 整体摧毁走 IsPlatformDestroyed 权威判定。"""
+        s = _read(SRC)
+        body = s.split("ApplyFpvDamage_Implementation")[1].split("\n}")[0]
+        assert "ApplyDamageToComponentImpl(PartId, Request.Amount)" in body
+        assert "IsPlatformDestroyed()" in body
+        assert "DestroyPlatform();" in body
+        assert "PickDamageTargetPart" in body
+
+    def test_destroyed_parts_tossed_physics_only(self):
+        """摧毁部件 → 脱附+开模拟+PhysicsOnly 抛散 (M9 同款模式); 查询关闭防残件
+        再被锁定/重复计伤; FlungParts 幂等。"""
+        s = _read(SRC)
+        body = s.split("void AFpvCombatPlatform::TossDestroyedParts")[1].split("\n}")[0]
+        assert "SetSimulatePhysics(true)" in body
+        assert "ECollisionEnabled::PhysicsOnly" in body
+        assert "DetachFromComponent" in body
+        assert "FlungParts" in body
+        assert "AddImpulse" in body
+
+    def test_patrol_motion_unit_and_obstacle(self):
+        """在局机动: 自持前向积分米→cm(×100 单位钉——首版漏乘致 8cm/2s 蠕滞);
+        前探避障带(150~400cm)+掉头冷却; 贴地拒收 >150cm 突变(楼顶误吸附实测)。"""
+        s = _read(SRC)
+        assert "PatrolSpeedMps * 100.f * DeltaSeconds" in s
+        assert "TurnCool" in s
+        assert "FMath::Abs(DZ) <= 150.f" in s
+        # 基类 PlatformTick 接管: 电源语义保留, 不再走 MoveComponent (无 MovementComponent
+        # 的 Pawn 上 sweep 实测蠕滞, 根因未定位不硬猜)
+        pt = s.split("void AFpvCombatPlatform::PlatformTick")[1].split("\n}")[0]
+        assert "UpdatePowerImpl(DeltaTime)" in pt
+        assert "IntegrateMotion" not in pt   # 基类 sweep 积分路径已断开 (注释提及不算)
+
+
+class TestBaseAssemblyWiring:
+    def test_beginplay_no_override_of_registry_params(self):
+        """§36 回归钉: BeginPlay 初始化装配体只补登缺件, 不得用写死值覆写
+        BuildFromAssetConfig 灌入的 max_damage/is_critical。"""
+        s = _read(BASE)
+        init = s[s.index("// 初始化损伤装配体"):]
+        assert "if (PlatformAssembly.GetComponent(Pair.Key)) continue;" in init
+
+    def test_root_part_wired_to_assembly(self):
+        """§36 回归钉: RootComponentId 必须从资产配置补——IsPlatformDestroyed 条件1
+        在根为空时整体短路 (hull critical 摧毁也不判整体, 实测踩坑)。"""
+        s = _read(BASE)
+        assert "PlatformAssembly.RootComponentId = PlatformAssetConfig.RootPartId;" in s
+
+
+class TestGameModeWiring:
+    def test_mission_hook_and_env_gates(self):
+        """BeginMission 接生成; FPV_PLATFORMS=0 关(回退原行为); FPV_PLATFORMS_JSON 覆写;
+        默认 manifest 缺失 ⇒ 警告+跳过。"""
+        s = _read(GM)
+        assert "SpawnPlatformsForMission(Def);" in s
+        assert 'GetEnvironmentVariable(TEXT("FPV_PLATFORMS")) == TEXT("0")' in s
+        assert 'GetEnvironmentVariable(TEXT("FPV_PLATFORMS_JSON"))' in s
+        assert "platforms_infield_default.json" in s
+
+    def test_minimalapi_bridge_via_execute(self):
+        """IFpvDamageable 是 MinimalAPI: 必须 Execute_ 桥接, 直调 _Implementation 断言
+        (实测)。打靶钩子两段制, 残骸不打。"""
+        s = _read(GM)
+        body = s.split("void AFpvWarGameMode::TestPlatformZap")[1].split("\n}")[0]
+        assert "IFpvDamageable::Execute_IsAliveFPV(C)" in body
+        assert "IFpvDamageable::Execute_ApplyFpvDamage(P, Req)" in body
+
+    def test_respawn_clears_previous_squad(self):
+        """任务重启先清旧编成, 不在局平台不跨任务堆叠。"""
+        s = _read(GM)
+        assert "for (AFpvCombatPlatform* Old : InFieldPlatforms) if (Old) Old->Destroy();" in s
+
+
+class TestManifestCrossCheck:
+    def test_manifest_ids_exist_in_registry(self):
+        """编成清单 platform_id 必须在装备台账存在 (生成时装载器按 id 抽件, 缺条=运行时警告)。"""
+        man = json.loads(_read(MANIFEST))
+        reg = json.loads(_read(REGISTRY))
+        ids = {p["platform_id"] for p in reg["platforms"]}
+        for e in man["platforms"]:
+            assert e["platform_id"] in ids, f"编成引用不存在的装备: {e['platform_id']}"
+            assert e["count"] >= 1
+            assert e["speed_mps"] > 0
+
+    def test_quadruped_gap_registered_not_silent(self):
+        """无人狗缺口显式登记: registry 至今无任何 Quadruped 词条, 编成清单也不得引
+        (资产到位前狗不上场——缺口禁止静默原则)。"""
+        reg_text = _read(REGISTRY)
+        man_text = _read(MANIFEST)
+        assert "Quadruped" not in reg_text, "registry 已补狗词条——同步更新本钉与 §36 缺口登记"
+        assert "Quadruped" not in man_text

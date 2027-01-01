@@ -94,10 +94,13 @@ void AFpvPlatformBase::BeginPlay()
 	SopContext.bStepCompleted = false;
 	SopContext.bSopFinished = false;
 
-	// 初始化损伤装配体
+	// 初始化损伤装配体: 仅补登尚未登记的部件。BuildFromAssetConfig 已按 registry 灌入
+	// max_damage/is_critical 等逐件参数, 写死值不得覆写 (§36 在局化实测: 覆写致 critical
+	// 部件摧毁仍不判整体摧毁, 孤儿层零调用故此前未暴露)。
 	PlatformAssembly.AssemblyId = PlatformId;
 	for (auto& Pair : ComponentInstances)
 	{
+		if (PlatformAssembly.GetComponent(Pair.Key)) continue;
 		FPlatformComponent Comp;
 		Comp.ComponentId = Pair.Key;
 		Comp.MaxDamage = 50.0f;
@@ -322,6 +325,13 @@ void AFpvPlatformBase::BuildFromAssetConfig()
 			Comp.bIsCritical = Part.bIsCritical;
 			PlatformAssembly.AddComponent(Comp);
 		}
+	}
+
+	// 装配体根跟随资产配置: IsPlatformDestroyed 条件1 在 RootComponentId 为空时直接返回
+	// false (critical 部件摧毁也不判整体) —— §36 在局化实测, 装载链路必须补这一笔。
+	if (!PlatformAssetConfig.RootPartId.IsEmpty())
+	{
+		PlatformAssembly.RootComponentId = PlatformAssetConfig.RootPartId;
 	}
 }
 
