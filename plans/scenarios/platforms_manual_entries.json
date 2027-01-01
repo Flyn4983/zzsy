@@ -13,7 +13,7 @@
       "upgrade_notes": [
         "replace_with_real_model: 真实四足资产到位后走 generated_rig 管线重建词条（含骨骼分体），本手工词条退位",
         "graybox_pose: 部件位姿/尺寸为典型四足 UGV 人工核定值，非任何真实型号参数",
-        "damage_tree_pending: parent_part_id 暂空——UE 毁伤树传递源为 DamageTreeNode，registry 父链接线已登记后续（§37）"
+        "damage_tree_wired: parent_part_id+damage_transfer_ratio 已接 UE DamageTreeNode(§38)；传递比为人工核定，真实数据标定后回改；树节点 MaxDamage=100 默认语义待参数化"
       ],
       "parts": [
         {
@@ -21,9 +21,21 @@
           "component_type": "Body",
           "asset_path": "",
           "parent_part_id": "",
-          "relative_location": [0.0, 0.0, 0.35],
-          "relative_rotation": [0.0, 0.0, 0.0],
-          "relative_scale": [1.0, 1.0, 1.0],
+          "relative_location": [
+            0.0,
+            0.0,
+            0.35
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.0,
+            1.0
+          ],
           "is_movable": false,
           "max_damage": 60.0,
           "is_critical": true
@@ -32,85 +44,176 @@
           "component_id": "Head",
           "component_type": "Camera",
           "asset_path": "",
-          "parent_part_id": "",
-          "relative_location": [0.0, 0.26, 0.52],
-          "relative_rotation": [0.0, 0.0, 0.0],
-          "relative_scale": [1.2, 1.0, 0.9],
+          "parent_part_id": "Body",
+          "relative_location": [
+            0.0,
+            0.26,
+            0.52
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.2,
+            1.0,
+            0.9
+          ],
           "is_movable": true,
           "max_damage": 15.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.3
         },
         {
           "component_id": "Sensor_Mast",
           "component_type": "Sensor",
           "asset_path": "",
-          "parent_part_id": "",
-          "relative_location": [0.0, -0.22, 0.62],
-          "relative_rotation": [0.0, 0.0, 0.0],
-          "relative_scale": [0.5, 0.5, 1.5],
+          "parent_part_id": "Body",
+          "relative_location": [
+            0.0,
+            -0.22,
+            0.62
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            0.5,
+            0.5,
+            1.5
+          ],
           "is_movable": true,
           "max_damage": 10.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.2
         },
         {
           "component_id": "Leg_FL",
           "component_type": "Leg",
           "asset_path": "",
-          "parent_part_id": "",
-          "relative_location": [0.17, 0.24, 0.12],
-          "relative_rotation": [0.0, 0.0, 0.0],
-          "relative_scale": [0.8, 0.8, 0.65],
+          "parent_part_id": "Body",
+          "relative_location": [
+            0.17,
+            0.24,
+            0.12
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            0.8,
+            0.8,
+            0.65
+          ],
           "is_movable": true,
           "max_damage": 12.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.3
         },
         {
           "component_id": "Leg_FR",
           "component_type": "Leg",
           "asset_path": "",
-          "parent_part_id": "",
-          "relative_location": [-0.17, 0.24, 0.12],
-          "relative_rotation": [0.0, 0.0, 0.0],
-          "relative_scale": [0.8, 0.8, 0.65],
+          "parent_part_id": "Body",
+          "relative_location": [
+            -0.17,
+            0.24,
+            0.12
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            0.8,
+            0.8,
+            0.65
+          ],
           "is_movable": true,
           "max_damage": 12.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.3
         },
         {
           "component_id": "Leg_BL",
           "component_type": "Leg",
           "asset_path": "",
-          "parent_part_id": "",
-          "relative_location": [0.17, -0.24, 0.12],
-          "relative_rotation": [0.0, 0.0, 0.0],
-          "relative_scale": [0.8, 0.8, 0.65],
+          "parent_part_id": "Body",
+          "relative_location": [
+            0.17,
+            -0.24,
+            0.12
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            0.8,
+            0.8,
+            0.65
+          ],
           "is_movable": true,
           "max_damage": 12.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.3
         },
         {
           "component_id": "Leg_BR",
           "component_type": "Leg",
           "asset_path": "",
-          "parent_part_id": "",
-          "relative_location": [-0.17, -0.24, 0.12],
-          "relative_rotation": [0.0, 0.0, 0.0],
-          "relative_scale": [0.8, 0.8, 0.65],
+          "parent_part_id": "Body",
+          "relative_location": [
+            -0.17,
+            -0.24,
+            0.12
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            0.8,
+            0.8,
+            0.65
+          ],
           "is_movable": true,
           "max_damage": 12.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.3
         },
         {
           "component_id": "Battery_Pack",
           "component_type": "Battery",
           "asset_path": "",
-          "parent_part_id": "",
-          "relative_location": [0.0, -0.05, 0.22],
-          "relative_rotation": [0.0, 0.0, 0.0],
-          "relative_scale": [1.0, 1.2, 0.5],
+          "parent_part_id": "Body",
+          "relative_location": [
+            0.0,
+            -0.05,
+            0.22
+          ],
+          "relative_rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "relative_scale": [
+            1.0,
+            1.2,
+            0.5
+          ],
           "is_movable": false,
           "max_damage": 40.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.6
         }
       ]
     }

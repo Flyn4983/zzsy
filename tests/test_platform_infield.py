@@ -185,8 +185,8 @@ class TestQuadrupedOnboarding:
             assert e["license"] and e["upgrade_notes"] and e["root_part_id"]
             assert any(n.startswith("replace_with_real_model") for n in e["upgrade_notes"]), \
                 "灰盒词条必须带真实资产替换待办"
-            assert any("damage_tree_pending" in n for n in e["upgrade_notes"]), \
-                "毁伤树父链未接线必须显式登记"
+            assert any("damage_tree" in n for n in e["upgrade_notes"]), \
+                "毁伤树状态必须在 notes 显式声明 (pending 或 wired)"
             ids = [p["component_id"] for p in e["parts"]]
             assert e["root_part_id"] in ids
             assert all(p["max_damage"] > 0 for p in e["parts"])
@@ -210,3 +210,47 @@ class TestQuadrupedOnboarding:
         body = s.split("void AFpvWarGameMode::TestPlatformZap")[1].split("\n}")[0]
         assert "EUnmannedPlatformType::Quadruped" in body
         assert "*P->GetPlatformId()" in body
+
+
+class TestDamageTreeWiring:
+    """§38: registry parent_part_id+damage_transfer_ratio → UE DamageTreeNode。
+    接线前父链是装饰 (树传递从未被装载链路灌入); 本类钉住闭环不回流。"""
+
+    TOOL = REPO / "tools" / "build_platform_asset_registry.py"
+
+    def test_loader_maps_transfer_ratio(self):
+        assert 'TryGetNumberField(TEXT("damage_transfer_ratio")' in _read(LOADER)
+
+    def test_build_from_config_creates_tree_nodes(self):
+        """仅父件真实存在才建节点 (防悬挂父引用); 父子双向挂链; 关键性权威在部件层。"""
+        s = _read(BASE)
+        seg = s[s.index("毁伤树父链接线"):]
+        assert "Node.ParentNodeId = Part.ParentPartId" in seg
+        assert "Node.DamageTransferRatio = Part.DamageTransferRatio" in seg
+        assert "ParentNode->ChildNodeIds.Add" in seg
+        assert "!PlatformAssembly.GetComponent(Part.ParentPartId)) continue" in seg
+        assert "Node.bIsCritical = false" in seg   # 条件2(部件层)为关键性唯一权威
+
+    def test_transfer_is_logged(self):
+        """传递须有运行证据面 ([PLAT] 毁伤树传递)——冒烟 grep 依赖。"""
+        s = _read(BASE)
+        assert "毁伤树传递 part=%s→%s" in s
+
+    def test_dog_parent_chain_in_registry(self):
+        """狗词条父链实装: 腿/头/桅杆/电池全部挂 Body 且 ratio∈(0,1]，Body 无父。"""
+        reg = json.loads(_read(REGISTRY))
+        dog = next(p for p in reg["platforms"] if p["platform_id"] == "dog-quad")
+        by = {p["component_id"]: p for p in dog["parts"]}
+        assert by["Body"]["parent_part_id"] == ""
+        for cid in ("Leg_FL", "Leg_FR", "Leg_BL", "Leg_BR", "Head", "Sensor_Mast", "Battery_Pack"):
+            assert by[cid]["parent_part_id"] == "Body", cid
+            assert 0.0 < by[cid]["damage_transfer_ratio"] <= 1.0, cid
+
+    def test_scanner_export_carries_ratio(self):
+        """字段贯通到导出 (全部件显式 0.0 兜底=存量语义不变, 新鲜度按构造成立)。"""
+        tool = _read(self.TOOL)
+        assert '"damage_transfer_ratio": part.damage_transfer_ratio' in tool
+        reg = json.loads(_read(REGISTRY))
+        for p in reg["platforms"]:
+            for part in p["parts"]:
+                assert "damage_transfer_ratio" in part, f"{p['platform_id']}/{part['component_id']}"

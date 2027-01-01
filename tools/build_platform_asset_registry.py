@@ -44,6 +44,7 @@ class PlatformPartConfig:
     is_movable: bool = False      # 是否可独立运动（桨叶、履带、关节等）
     max_damage: float = 50.0      # 最大承受伤害
     is_critical: bool = False     # 是否关键部件（损坏后整体失效）
+    damage_transfer_ratio: float = 0.0  # 沿 parent_part_id 向父件传递比（§38，0=不传递）
 
 
 # ---------------------------------------------------------------------------
@@ -157,6 +158,7 @@ class AssetScanner:
                     is_movable=bool(pd.get("is_movable", False)),
                     max_damage=float(pd.get("max_damage", 50.0)),
                     is_critical=bool(pd.get("is_critical", False)),
+                    damage_transfer_ratio=float(pd.get("damage_transfer_ratio", 0.0)),
                 ))
             if not parts:
                 raise ValueError(f"{pid}: manual 词条必须携带部件")
@@ -458,6 +460,7 @@ class AssetScanner:
                     "is_movable": part.is_movable,
                     "max_damage": part.max_damage,
                     "is_critical": part.is_critical,
+                    "damage_transfer_ratio": part.damage_transfer_ratio,
                 }
                 platform_data["parts"].append(part_data)
 

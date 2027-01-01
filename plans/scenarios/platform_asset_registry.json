@@ -40,7 +40,8 @@
           ],
           "is_movable": false,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_1L",
@@ -64,7 +65,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_1R",
@@ -88,7 +90,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_2L",
@@ -112,7 +115,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_2R",
@@ -136,7 +140,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_3L",
@@ -160,7 +165,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_3R",
@@ -184,7 +190,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_4L",
@@ -208,7 +215,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_4R",
@@ -232,7 +240,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Gun",
@@ -256,7 +265,8 @@
           ],
           "is_movable": false,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "hull",
@@ -280,7 +290,8 @@
           ],
           "is_movable": false,
           "max_damage": 50.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -318,7 +329,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Tail_Rotor",
@@ -342,7 +354,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "hull",
@@ -366,7 +379,8 @@
           ],
           "is_movable": false,
           "max_damage": 50.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -404,7 +418,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_BR",
@@ -428,7 +443,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_FL",
@@ -452,7 +468,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_FR",
@@ -476,7 +493,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_ML",
@@ -500,7 +518,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_MR",
@@ -524,7 +543,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "hull",
@@ -548,7 +568,8 @@
           ],
           "is_movable": false,
           "max_damage": 50.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -586,7 +607,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Rotor_FR",
@@ -610,7 +632,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Rotor_RL",
@@ -634,7 +657,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Rotor_RR",
@@ -658,7 +682,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "hull",
@@ -682,7 +707,8 @@
           ],
           "is_movable": false,
           "max_damage": 50.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -720,7 +746,8 @@
           ],
           "is_movable": false,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_BL",
@@ -744,7 +771,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_BR",
@@ -768,7 +796,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_FL",
@@ -792,7 +821,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_FR",
@@ -816,7 +846,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Gun",
@@ -840,7 +871,8 @@
           ],
           "is_movable": false,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "hull",
@@ -864,7 +896,8 @@
           ],
           "is_movable": false,
           "max_damage": 50.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -902,7 +935,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Rotor_FR",
@@ -926,7 +960,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Rotor_RL",
@@ -950,7 +985,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Rotor_RR",
@@ -974,7 +1010,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "hull",
@@ -998,7 +1035,8 @@
           ],
           "is_movable": false,
           "max_damage": 50.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -1036,7 +1074,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Track_R",
@@ -1060,7 +1099,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "TurretRing",
@@ -1084,7 +1124,8 @@
           ],
           "is_movable": false,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_FL",
@@ -1108,7 +1149,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_FR",
@@ -1132,7 +1174,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_RL",
@@ -1156,7 +1199,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Wheel_RR",
@@ -1180,7 +1224,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "BarrelPivot",
@@ -1204,7 +1249,8 @@
           ],
           "is_movable": false,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "hull",
@@ -1228,7 +1274,8 @@
           ],
           "is_movable": false,
           "max_damage": 50.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -1266,7 +1313,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Rotor_FR",
@@ -1290,7 +1338,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Rotor_Pusher",
@@ -1314,7 +1363,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Rotor_RL",
@@ -1338,7 +1388,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Rotor_RR",
@@ -1362,7 +1413,8 @@
           ],
           "is_movable": true,
           "max_damage": 30.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "hull",
@@ -1386,7 +1438,8 @@
           ],
           "is_movable": false,
           "max_damage": 50.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -1424,7 +1477,8 @@
           ],
           "is_movable": false,
           "max_damage": 100.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -1462,7 +1516,8 @@
           ],
           "is_movable": false,
           "max_damage": 100.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -1500,7 +1555,8 @@
           ],
           "is_movable": false,
           "max_damage": 100.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -1538,7 +1594,8 @@
           ],
           "is_movable": false,
           "max_damage": 100.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -1576,7 +1633,8 @@
           ],
           "is_movable": false,
           "max_damage": 100.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -1615,7 +1673,8 @@
           ],
           "is_movable": false,
           "max_damage": 100.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -1653,7 +1712,8 @@
           ],
           "is_movable": false,
           "max_damage": 100.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -1691,7 +1751,8 @@
           ],
           "is_movable": false,
           "max_damage": 100.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -1729,7 +1790,8 @@
           ],
           "is_movable": false,
           "max_damage": 100.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -1767,7 +1829,8 @@
           ],
           "is_movable": false,
           "max_damage": 100.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -1805,7 +1868,8 @@
           ],
           "is_movable": false,
           "max_damage": 100.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -1843,7 +1907,8 @@
           ],
           "is_movable": false,
           "max_damage": 100.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -1882,7 +1947,8 @@
           ],
           "is_movable": false,
           "max_damage": 100.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         }
       ]
     },
@@ -1897,7 +1963,7 @@
       "upgrade_notes": [
         "replace_with_real_model: 真实四足资产到位后走 generated_rig 管线重建词条（含骨骼分体），本手工词条退位",
         "graybox_pose: 部件位姿/尺寸为典型四足 UGV 人工核定值，非任何真实型号参数",
-        "damage_tree_pending: parent_part_id 暂空——UE 毁伤树传递源为 DamageTreeNode，registry 父链接线已登记后续（§37）"
+        "damage_tree_wired: parent_part_id+damage_transfer_ratio 已接 UE DamageTreeNode(§38)；传递比为人工核定，真实数据标定后回改；树节点 MaxDamage=100 默认语义待参数化"
       ],
       "parts": [
         {
@@ -1922,13 +1988,14 @@
           ],
           "is_movable": false,
           "max_damage": 60.0,
-          "is_critical": true
+          "is_critical": true,
+          "damage_transfer_ratio": 0.0
         },
         {
           "component_id": "Head",
           "component_type": "Camera",
           "asset_path": "",
-          "parent_part_id": "",
+          "parent_part_id": "Body",
           "relative_location": [
             0.0,
             0.26,
@@ -1946,13 +2013,14 @@
           ],
           "is_movable": true,
           "max_damage": 15.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.3
         },
         {
           "component_id": "Sensor_Mast",
           "component_type": "Sensor",
           "asset_path": "",
-          "parent_part_id": "",
+          "parent_part_id": "Body",
           "relative_location": [
             0.0,
             -0.22,
@@ -1970,13 +2038,14 @@
           ],
           "is_movable": true,
           "max_damage": 10.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.2
         },
         {
           "component_id": "Leg_FL",
           "component_type": "Leg",
           "asset_path": "",
-          "parent_part_id": "",
+          "parent_part_id": "Body",
           "relative_location": [
             0.17,
             0.24,
@@ -1994,13 +2063,14 @@
           ],
           "is_movable": true,
           "max_damage": 12.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.3
         },
         {
           "component_id": "Leg_FR",
           "component_type": "Leg",
           "asset_path": "",
-          "parent_part_id": "",
+          "parent_part_id": "Body",
           "relative_location": [
             -0.17,
             0.24,
@@ -2018,13 +2088,14 @@
           ],
           "is_movable": true,
           "max_damage": 12.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.3
         },
         {
           "component_id": "Leg_BL",
           "component_type": "Leg",
           "asset_path": "",
-          "parent_part_id": "",
+          "parent_part_id": "Body",
           "relative_location": [
             0.17,
             -0.24,
@@ -2042,13 +2113,14 @@
           ],
           "is_movable": true,
           "max_damage": 12.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.3
         },
         {
           "component_id": "Leg_BR",
           "component_type": "Leg",
           "asset_path": "",
-          "parent_part_id": "",
+          "parent_part_id": "Body",
           "relative_location": [
             -0.17,
             -0.24,
@@ -2066,13 +2138,14 @@
           ],
           "is_movable": true,
           "max_damage": 12.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.3
         },
         {
           "component_id": "Battery_Pack",
           "component_type": "Battery",
           "asset_path": "",
-          "parent_part_id": "",
+          "parent_part_id": "Body",
           "relative_location": [
             0.0,
             -0.05,
@@ -2090,7 +2163,8 @@
           ],
           "is_movable": false,
           "max_damage": 40.0,
-          "is_critical": false
+          "is_critical": false,
+          "damage_transfer_ratio": 0.6
         }
       ]
     }

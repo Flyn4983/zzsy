@@ -32,6 +32,9 @@ struct FPVWAR_API FPlatformPartConfig
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Component")
 	FVector RelativeScale = FVector(1.f, 1.f, 1.f);
+	// registry parent_part_id → DamageTreeNode 传递比 (§38 接线; 0=不传递,
+	// 与既有 FDamageTreeNode 默认语义区分: 只有显式配置才建树节点)
+	float DamageTransferRatio = 0.f;
 
 	// 该部件是否可独立运动（如桨叶转动、履带滚动）
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Component")

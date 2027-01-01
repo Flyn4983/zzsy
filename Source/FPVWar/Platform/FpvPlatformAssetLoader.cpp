@@ -84,6 +84,7 @@ bool FpvPlatformAssetLoader::LoadPlatform(const FString& RegistryPath, const FSt
 				(*Pjo)->TryGetBoolField(TEXT("is_movable"), C.bIsMovable);
 				double D = 0.0;
 				if ((*Pjo)->TryGetNumberField(TEXT("max_damage"), D)) C.MaxDamage = static_cast<float>(D);
+				if ((*Pjo)->TryGetNumberField(TEXT("damage_transfer_ratio"), D)) C.DamageTransferRatio = static_cast<float>(D);   // §38
 				(*Pjo)->TryGetBoolField(TEXT("is_critical"), C.bIsCritical);
 				Cfg.Parts.Add(MoveTemp(C));
 			}

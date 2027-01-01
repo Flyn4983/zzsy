@@ -1091,7 +1091,7 @@ void AFpvWarGameMode::TestPlatformZap()
 		return;
 	}
 	FFpvDamageRequest Req;
-	Req.Amount = (ZapPhase == 1) ? 150.f : (ZapPhase == 2) ? 600.f : 12.f;   // phase3=狗腿伤透不致死
+	Req.Amount = (ZapPhase == 1) ? 150.f : (ZapPhase == 2) ? 600.f : 50.f;   // phase3=狗腿毁+树传递(50×0.3→Body)
 	Req.Type = EFpvDamageType::Explosive;
 	Req.HitLocation = P->GetActorLocation();
 	Req.Instigator = this;

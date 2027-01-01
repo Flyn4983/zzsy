@@ -870,3 +870,26 @@
   →UE 毁伤树（DamageTreeNode）未接线——树传递语义存在但 registry 父链是
   装饰（词条 upgrade_notes `damage_tree_pending` + 本条双登记）；③狗步态
   动画/关节自由度（`EGaitMode` 枚举已在，未接渲染层）
+
+### 38. 毁伤树父链接线：registry parent_part_id → UE DamageTreeNode（消解 §37 残留②）
+- §37 登记的装饰性父链转正：`FPlatformPartConfig` 新增 `DamageTransferRatio`
+  （装载器映射 `damage_transfer_ratio`，缺省 0=不传递，存量词条语义不变）；
+  `BuildFromAssetConfig` 遍历部件，**仅父件真实存在**才建 `DamageTreeNode`
+  （防悬挂父引用），父子双向挂链（`ParentNodeId`/`ChildNodeIds`）；
+  树节点 `bIsCritical` 恒 false——关键性唯一权威在部件层（条件2），
+  树不另立判据（避免双重标准）
+- 传递实跑加运行证据面：`[PLAT] 毁伤树传递 part=%s→%s ratio= amount=`
+  （基类 `ApplyDamageToComponentImpl` 递归点，仅有树即打——现只狗词条有树）
+- 工具链贯通：scanner dataclass/`scan_manual`/`export_config` 三处补
+  `damage_transfer_ratio`，**全部 22 词条显式导出**（自动词条 0.0 兜底=
+  旧行为），registry 重生成新鲜度按构造成立；狗词条父链实装：腿×4(0.3)/
+  Head(0.3)/Sensor_Mast(0.2)/Battery_Pack(0.6) → Body；notes 由
+  `damage_tree_pending` 改 `damage_tree_wired`（传递比人工核定，真实数据
+  标定后回改；树节点 MaxDamage=100 默认语义待参数化——继续挂账）
+- ZAP phase3 弹药量 12→50（专验"腿毁+树传递"两段效应）
+- 冒烟实证（BUILD_EXIT=0，rc=124，零 Fatal）：`[PLAT] 毁伤树传递
+  part=Leg_FL→Body ratio=0.3 amount=15.0` + `Leg_FL dmg=12/12 摧毁抛散` +
+  平台不误判整体摧毁（Body 15/60）
+- 机检 +5（`test_platform_infield.py::TestDamageTreeWiring`：装载器映射/
+  建树防悬挂/关键性单一权威/传递日志面/狗父链实装+全词条字段贯通）。
+  全量 **1178 passed**

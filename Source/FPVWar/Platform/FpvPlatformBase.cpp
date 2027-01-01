@@ -327,6 +327,26 @@ void AFpvPlatformBase::BuildFromAssetConfig()
 		}
 	}
 
+	// 毁伤树父链接线 (§38): registry parent_part_id+damage_transfer_ratio →
+	// DamageTreeNode。此前 registry 父链是装饰 (树传递源 DamageTreeNode 从未被
+	// 装载链路灌入, 已登记)。仅父件真实存在才建节点, 防悬挂父引用。
+	for (const auto& Part : PlatformAssetConfig.Parts)
+	{
+		if (Part.ParentPartId.IsEmpty() || !PlatformAssembly.GetComponent(Part.PartId)
+		    || !PlatformAssembly.GetComponent(Part.ParentPartId)) continue;
+		FDamageTreeNode Node;
+		Node.NodeId = Part.PartId;
+		Node.ComponentId = Part.PartId;
+		Node.ParentNodeId = Part.ParentPartId;
+		Node.DamageTransferRatio = Part.DamageTransferRatio;
+		Node.bIsCritical = false;   // 关键性权威在部件层 (条件2); 树节点不另立关键判据
+		PlatformAssembly.AddDamageTreeNode(Node);
+		if (FDamageTreeNode* ParentNode = PlatformAssembly.GetMutableDamageTreeNode(Part.ParentPartId))
+		{
+			ParentNode->ChildNodeIds.Add(Node.NodeId);
+		}
+	}
+
 	// 装配体根跟随资产配置: IsPlatformDestroyed 条件1 在 RootComponentId 为空时直接返回
 	// false (critical 部件摧毁也不判整体) —— §36 在局化实测, 装载链路必须补这一笔。
 	if (!PlatformAssetConfig.RootPartId.IsEmpty())
@@ -387,6 +407,8 @@ float AFpvPlatformBase::ApplyDamageToComponentImpl(const FString& ComponentId, f
 	if (Node && Node->DamageTransferRatio > 0.f && !Node->ParentNodeId.IsEmpty())
 	{
 		float TransferredDamage = DamageAmount * Node->DamageTransferRatio;
+		UE_LOG(LogTemp, Display, TEXT("[PLAT] 毁伤树传递 part=%s→%s ratio=%.1f amount=%.1f"),
+			*ComponentId, *Node->ParentNodeId, Node->DamageTransferRatio, TransferredDamage);
 		ApplyDamageToComponentImpl(Node->ParentNodeId, TransferredDamage);
 	}
 
