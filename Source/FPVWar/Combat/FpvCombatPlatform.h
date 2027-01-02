@@ -42,6 +42,9 @@ public:
 	// ---- §43 告警网通信依赖: registry comms_part_id 部件毁 → 收发双断 (入网静默)
 	bool CommsAlive() const;
 
+	// ---- §45 声学传播 (物理波, 不走电台→通信毁仍听得): 枪声 heard_radius 内 → 搜索枪声点
+	void ConfigureHearing(float HearRadiusM) { HearRadiusCm = HearRadiusM * 100.f; }
+
 	// ---- IFpvDamageable (桥接 FPlatformAssembly 毁伤树: 逐件结算+父链传递在基类)
 	virtual FFpvDamageResult ApplyFpvDamage_Implementation(const FFpvDamageRequest& Request) override;
 	virtual float GetHealthFraction_Implementation() const override;
@@ -106,6 +109,13 @@ private:
 	void ReceiveAlert(const FString& FromId, const FString& Reason, float DistM);
 	void PropagateAlert(const FString& Reason, bool bForce = false);
 	void LogCommsSilenceOnce();                  // §43 静默边沿日志 (收发任一路径触发)
+	// ---- §45 声学状态 (枪声=物理波: 不受 §43 通信毁影响, 只按几何距离衰减)
+	float HearRadiusCm = 50000.f;                // manifest hear_radius_m (默认 500m)
+	float GunfireTxCooldown = 0.f;               // 枪声广播节流 (连射不逐发吼; 接收端窗口刷新)
+	float SearchTimer = 0.f;                     // 搜索窗口剩余秒 (期内朝枪声点转向疾行)
+	FVector SearchAnchor = FVector::ZeroVector;  // 最近一次枪声点 (连射时刷新目标)
+	void PropagateGunfire();                     // 开火方广播枪声 (几何, 无通信 gate)
+	void HearGunfire(const FString& FromId, const FVector& SoundLoc, float DistM);
 	static constexpr float ProjSpeedCmS = 9000.f;  // 弹速 90m/s (高炮同量级; 无弹种表, 弹默认判距)
 	void  EngagementTick(float Dt);
 };

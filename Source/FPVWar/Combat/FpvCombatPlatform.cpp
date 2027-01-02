@@ -347,6 +347,7 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	Tr->Init(Muzzle, Dir * ProjSpeedCmS, Best, ShotDamage);
 	UE_LOG(LogTemp, Display, TEXT("[PLAT-FIRE] %s → 无人机 距=%.0fm 单发=%.0f 飞行=%.0fms"),
 		*PlatformId, BestD / 100.f, ShotDamage, T * 1000.f);
+	PropagateGunfire();   // §45 枪声外传 (开火不再静默)
 }
 
 // ---- §43 通信依赖: registry comms_part_id 指到部件 (狗=Sensor_Mast 人工核定);
@@ -365,6 +366,43 @@ void AFpvCombatPlatform::LogCommsSilenceOnce()
 	bCommsSilenceLogged = true;
 	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 通信件 %s 已毁, 告警网入网静默 (收发双断)"),
 		*PlatformId, *GetPlatformAssetConfig().CommsPartId);
+}
+
+// ---- §45 声学传播: 开火=暴露。枪声按几何半径外传 (与 §43 电台告警的本质区别:
+// 物理波不经通信件——通信静默的平台照样听得, 听得但发不出报)。节流 3s 防连射逐发吼。
+void AFpvCombatPlatform::PropagateGunfire()
+{
+	if (GunfireTxCooldown > 0.f) return;
+	GunfireTxCooldown = 3.f;
+	UWorld* W = GetWorld();
+	if (!W) return;
+	int32 Heard = 0;
+	for (TActorIterator<AFpvCombatPlatform> It(W); It; ++It)
+	{
+		AFpvCombatPlatform* N = *It;
+		if (!N || N == this || !N->IsAliveFPV_Implementation()) continue;   // 残骸听不见(整机没了)
+		const float D = static_cast<float>(FVector::Dist2D(N->GetActorLocation(), GetActorLocation()));
+		if (D > HearRadiusCm) continue;
+		N->HearGunfire(PlatformId, GetActorLocation(), D / 100.f);
+		++Heard;
+	}
+	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 枪声外传 听径=%.0fm 闻声=%d"),
+		*PlatformId, HearRadiusCm / 100.f, Heard);
+}
+
+void AFpvCombatPlatform::HearGunfire(const FString& FromId, const FVector& SoundLoc, float DistM)
+{
+	if (bEngagingNow) return;   // 交战中不被枪声牵着走 (口径同 §42 告警)
+	if (bDestroyedPlatform) return;
+	const bool bWasSearching = SearchTimer > 0.f;
+	SearchTimer = 5.f;          // 连射逐次刷新窗口+锚点 = 搜索随枪声推进
+	SearchAnchor = SoundLoc;
+	if (!bWasSearching)
+	{
+		EvadeTimer = 0.f;       // 搜索压过规避 (主动机动优先于被动游走)
+		UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 闻枪声: %s @%.0fm → 搜索: 朝向枪声点疾行"),
+			*PlatformId, *FromId, DistM);
+	}
 }
 
 // ---- §42 邻域告警传播 (局部战术网): 受击/被毁向半径内友邻发报。行为分档——
@@ -427,12 +465,20 @@ void AFpvCombatPlatform::Tick(float DeltaSeconds)
 		if (EvadeTimer <= 0.f)
 			UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 规避结束, 恢复常态巡逻"), *PlatformId);
 	}
+	// §45 声学状态衰减: 枪声广播节流 + 搜索窗口 (枪声在期内会被刷新, 到期才恢复)
+	GunfireTxCooldown = FMath::Max(0.f, GunfireTxCooldown - DeltaSeconds);
+	if (SearchTimer > 0.f)
+	{
+		SearchTimer = FMath::Max(0.f, SearchTimer - DeltaSeconds);
+		if (SearchTimer <= 0.f)
+			UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 搜索结束 (枪声止), 恢复常态巡逻"), *PlatformId);
+	}
 
 	// 自持前向积分 (在局机动): 确定性步进 + 前探避障 + 贴地。与 Python 镜像"沿朝向按
 	// m/s 平移"语义一致; sweep 移动在无 MovementComponent 的 Pawn 上不可靠 (实测)。
 	if (PatrolSpeedMps > 0.f)
 	{
-		const float EffSpeed = PatrolSpeedMps * (EvadeTimer > 0.f ? 1.5f : 1.f);   // §42 规避疾行 1.5×
+		const float EffSpeed = PatrolSpeedMps * ((EvadeTimer > 0.f || SearchTimer > 0.f) ? 1.5f : 1.f);   // §42 规避 / §45 搜索 疾行 1.5×
 		// 单位换算显式注明: SpeedMps 是 m/s, Actor 坐标是 cm ⇒ ×100 (首版漏乘致 8cm/2s 蠕滞)
 		const FVector NewLoc = GetActorLocation() + GetActorForwardVector() * (EffSpeed * 100.f * DeltaSeconds);
 		SetActorLocation(NewLoc, /*bSweep*/ false, nullptr, ETeleportType::TeleportPhysics);
@@ -460,12 +506,26 @@ void AFpvCombatPlatform::Tick(float DeltaSeconds)
 		}
 	}
 
-	// 匀速偏航 → 绕出生点的圆巡逻 (半径=speed/yaw_rate); §42 规避期反向 (圆弧掉头游走)
-	if (PatrolSpeedMps > 0.f && PatrolRadiusM > 0.f)
+	// 匀速偏航 → 绕出生点的圆巡逻 (半径=speed/yaw_rate); §42 规避期反向 (圆弧掉头游走);
+	// §45 搜索期接管: 限速 90°/s 转向枪声点 (疾行逼近, 窗口刷新则持续跟踪)
+	if (PatrolSpeedMps > 0.f)
 	{
-		const float EffSpeed = PatrolSpeedMps * (EvadeTimer > 0.f ? 1.5f : 1.f);
-		const float YawSign = EvadeTimer > 0.f ? -1.f : 1.f;
-		AddActorWorldRotation(FRotator(0.f, YawSign * FMath::RadiansToDegrees(EffSpeed / PatrolRadiusM) * DeltaSeconds, 0.f));
+		if (SearchTimer > 0.f)
+		{
+			const FVector To = SearchAnchor - GetActorLocation();
+			if (!To.IsNearlyZero())
+			{
+				const float WantYaw = FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X));
+				const float Diff = FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, WantYaw);
+				AddActorWorldRotation(FRotator(0.f, FMath::Clamp(Diff, -90.f * DeltaSeconds, 90.f * DeltaSeconds), 0.f));
+			}
+		}
+		else if (PatrolRadiusM > 0.f)
+		{
+			const float EffSpeed = PatrolSpeedMps * (EvadeTimer > 0.f ? 1.5f : 1.f);
+			const float YawSign = EvadeTimer > 0.f ? -1.f : 1.f;
+			AddActorWorldRotation(FRotator(0.f, YawSign * FMath::RadiansToDegrees(EffSpeed / PatrolRadiusM) * DeltaSeconds, 0.f));
+		}
 	}
 
 	// 贴地 + 障碍规避: 向下 WorldStatic 射线 (L_Gen 真实地形/程序地形通用), 半高间隙。
