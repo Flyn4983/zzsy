@@ -36,7 +36,8 @@ class TestEmitter:
         body = c.split("void AFpvCombatPlatform::PropagateAlert")[1].split("\n}")[0]
         assert "if (!bForce && AlertTxCooldown > 0.f) return;" in body
         assert "AlertTxCooldown = 2.5f;" in body
-        # 自己/残骸/超距不报
+        # 自己/残骸/超距不报 (§59: 广播体抽成 BroadcastAlert, 发/中继共用同一过滤)
+        body += c.split("int32 AFpvCombatPlatform::BroadcastAlert")[1].split("\n}")[0]
         assert "N == this" in body and "IsAliveFPV_Implementation" in body
         assert "D > AlertRadiusCm" in body
 

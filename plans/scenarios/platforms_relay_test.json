@@ -1,0 +1,32 @@
+{
+  "_comment": "§59 通信中继组网冒烟编成: 三台钉位 az90 一轴等距链 (apc 150 / tank 330 / dog 510) → 相邻 180m < 默认告警半径 300m, 首末 360m > 300m 直路不通。apc 挂 relay_hops=1 (§59 键, 缺省 0=单跳存量): ZAP phase1/2 打 apc → tank 直收+中继, dog 只在组网开时经 tank 知讯。对照 platforms_relay_off_test.json (relay_hops 不设=单跳, dog 全程无知)。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "apc-8x8",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 150,
+      "speed_mps": 2.0,
+      "patrol_radius_m": 0,
+      "score_value": 200,
+      "relay_hops": 1
+    },
+    {
+      "platform_id": "tank_pivot",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 330,
+      "speed_mps": 2.0,
+      "patrol_radius_m": 0
+    },
+    {
+      "platform_id": "dog-quad",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 510,
+      "speed_mps": 1.8,
+      "patrol_radius_m": 0
+    }
+  ]
+}

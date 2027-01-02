@@ -40,9 +40,11 @@ class TestJamLayer:
 class TestGatesUpgraded:
     def test_all_three_gates(self):
         c = _read(PLAT)
+        # §59: 滤静默友邻 (`!N->CommsOperational()`) 随广播体抽进 BroadcastAlert, 发/中继共用
         tx = c.split("void AFpvCombatPlatform::PropagateAlert")[1].split("\n}\n")[0]
+        tx += c.split("int32 AFpvCombatPlatform::BroadcastAlert")[1].split("\n}\n")[0]
         rx = c.split("void AFpvCombatPlatform::ReceiveAlert")[1].split("\n}")[0]
-        assert tx.count("CommsOperational()") == 2      # 发端自检 + 滤静默友邻
+        assert tx.count("CommsOperational()") == 2      # 发端自检 + 滤静默友邻 (广播体)
         assert "if (!CommsOperational()) { LogCommsSilenceOnce(); return; }" in rx
 
     def test_silence_text_layers(self):

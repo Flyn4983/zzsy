@@ -552,13 +552,13 @@ void AFpvCombatPlatform::HearGunfire(const FString& FromId, const FVector& Sound
 
 // ---- §42 邻域告警传播 (局部战术网): 受击/被毁向半径内友邻发报。行为分档——
 // 交战中保持攻击姿态不跑 (否则全队被一发弹钓走), 未交战者规避机动 (反向巡逻+疾行)。
-void AFpvCombatPlatform::PropagateAlert(const FString& Reason, bool bForce)
+// §59 通信中继组网: 报文随源台 relay_hops (manifest) 带跳数预算, 中继点 TTL 递减
+// 转发 (默认 0=单跳, 存量语义零变)。去重按 源|事由 键——同事件重转静默丢;
+// "被毁"是新事由, 不被"被击"窗口压掉 (§42 死讯强发语义保持)。
+int32 AFpvCombatPlatform::BroadcastAlert(const FString& Origin, const FString& Reason, const FVector& OriginLoc, int32 HopsLeft)
 {
-	if (!CommsOperational()) { LogCommsSilenceOnce(); return; }   // §43 电台断/§48 受扰: 死讯也不发 (从严)
-	if (!bForce && AlertTxCooldown > 0.f) return;   // 逐发受击只报首发; "被毁"强发
-	AlertTxCooldown = 2.5f;
 	UWorld* W = GetWorld();
-	if (!W) return;
+	if (!W) return 0;
 	int32 Notified = 0;
 	for (TActorIterator<AFpvCombatPlatform> It(W); It; ++It)
 	{
@@ -567,25 +567,52 @@ void AFpvCombatPlatform::PropagateAlert(const FString& Reason, bool bForce)
 		if (!N->CommsOperational()) { N->LogCommsSilenceOnce(); continue; }   // §43 静默/§48 受扰友邻不计数
 		const float D = static_cast<float>(FVector::Dist2D(N->GetActorLocation(), GetActorLocation()));
 		if (D > AlertRadiusCm) continue;
-		N->ReceiveAlert(PlatformId, Reason, D / 100.f);
+		N->ReceiveAlert(Origin, PlatformId, Reason, OriginLoc, HopsLeft);
 		++Notified;
 	}
+	return Notified;
+}
+
+void AFpvCombatPlatform::PropagateAlert(const FString& Reason, bool bForce)
+{
+	if (!CommsOperational()) { LogCommsSilenceOnce(); return; }   // §43 电台断/§48 受扰: 死讯也不发 (从严)
+	if (!bForce && AlertTxCooldown > 0.f) return;   // 逐发受击只报首发; "被毁"强发
+	AlertTxCooldown = 2.5f;
+	const int32 Notified = BroadcastAlert(PlatformId, Reason, GetActorLocation(), RelayHops);
 	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 告警传播(%s) 半径=%.0fm 友邻知会=%d"),
 		*PlatformId, *Reason, AlertRadiusCm / 100.f, Notified);
 }
 
-void AFpvCombatPlatform::ReceiveAlert(const FString& FromId, const FString& Reason, float DistM)
+// §59 中继转发: 不受本台 AlertTxCooldown 约束——那是"自身事件"的节流, 转发是电台
+// 的路由职责; 中继能力只问电台活 (受扰/断件节点不可中继, 干扰区绕行=组网题中之义)。
+void AFpvCombatPlatform::PropagateRelay(const FString& Origin, const FString& Reason, const FVector& OriginLoc, int32 HopsLeft)
+{
+	if (!CommsOperational()) { LogCommsSilenceOnce(); return; }
+	const int32 Notified = BroadcastAlert(Origin, Reason, OriginLoc, HopsLeft);
+	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 告警中继(%s): %s 剩跳=%d 知会=%d"),
+		*PlatformId, *Reason, *Origin, HopsLeft, Notified);
+}
+
+void AFpvCombatPlatform::ReceiveAlert(const FString& Origin, const FString& FromId, const FString& Reason, const FVector& OriginLoc, int32 HopsLeft)
 {
 	if (!CommsOperational()) { LogCommsSilenceOnce(); return; }   // §43 收端自检 (Propagate 已滤, 双保险; §48 含受扰)
+	if (Origin == PlatformId) return;   // §59 源台不响应自己转回来的新闻 (中继网回边; 自家事自家知)
+	// §59 去重: 同源同由 6s 窗口内重转静默丢 (组网环路防护); 不同事由=新事件
+	const FString Key = Origin + TEXT("|") + Reason;
+	if (Key == RelayRxKey && RelayRxTtl > 0.f) return;
+	RelayRxKey = Key; RelayRxTtl = 6.f;
+	if (HopsLeft > 0 && !bDestroyedPlatform) PropagateRelay(Origin, Reason, OriginLoc, HopsLeft - 1);   // 电台中继不受交战姿态限
+	const float DistM = static_cast<float>(FVector::Dist2D(GetActorLocation(), OriginLoc)) / 100.f;
+	const FString Via = (FromId == Origin) ? FString() : FString::Printf(TEXT(" (经%s中继)"), *FromId);
 	if (bEngagingNow)
 	{
-		UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 告警: %s %s (%.0fm) 保持交战"),
-			*PlatformId, *FromId, *Reason, DistM);
+		UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 告警: %s %s (%.0fm)%s 保持交战"),
+			*PlatformId, *Origin, *Reason, DistM, *Via);
 		return;   // 咬上无人机的不跑: 告警只入日志, 攻击姿态不动
 	}
 	EvadeTimer = 6.f;
-	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 告警: %s %s (%.0fm) → 规避: 巡逻反转 1.5×疾行 6s"),
-		*PlatformId, *FromId, *Reason, DistM);
+	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 告警: %s %s (%.0fm)%s → 规避: 巡逻反转 1.5×疾行 6s"),
+		*PlatformId, *Origin, *Reason, DistM, *Via);
 }
 
 // ════════════════════════ 巡逻 + 贴地 ════════════════════════
@@ -604,6 +631,7 @@ void AFpvCombatPlatform::Tick(float DeltaSeconds)
 
 	// §42 告警网状态衰减: 发报节流 + 规避窗口 (到期边沿打一行恢复日志)
 	AlertTxCooldown = FMath::Max(0.f, AlertTxCooldown - DeltaSeconds);
+	if (RelayRxTtl > 0.f) RelayRxTtl = FMath::Max(0.f, RelayRxTtl - DeltaSeconds);   // §59 去重窗衰减
 	if (EvadeTimer > 0.f)
 	{
 		EvadeTimer = FMath::Max(0.f, EvadeTimer - DeltaSeconds);

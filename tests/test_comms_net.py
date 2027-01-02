@@ -82,9 +82,12 @@ class TestCppThread:
 
 class TestGates:
     def test_tx_side_gated(self):
-        body = _read(PLAT).split("void AFpvCombatPlatform::PropagateAlert")[1].split("\n}\n")[0]
+        c = _read(PLAT)
+        body = c.split("void AFpvCombatPlatform::PropagateAlert")[1].split("\n}\n")[0]
         assert "if (!CommsOperational()) { LogCommsSilenceOnce(); return; }" in body   # §48 gate 升双层
-        # 静默友邻被滤且不入知会计数 (过滤在 ++Notified 之前)
+        # 静默友邻被滤且不入知会计数 (过滤在 ++Notified 之前)。§59: 单跳广播体
+        # 抽成 BroadcastAlert (发报/中继共用), 滤项随之外移
+        body += c.split("int32 AFpvCombatPlatform::BroadcastAlert")[1].split("\n}\n")[0]
         assert body.index("!N->CommsOperational()") < body.index("++Notified")
 
     def test_rx_side_gated(self):

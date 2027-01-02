@@ -39,6 +39,7 @@ public:
 
 	// ---- §42 邻域告警传播 (局部战术网): 半径内友邻受击/被毁 → 告警; 未交战者规避机动
 	void ConfigureAlertNetwork(float RadiusM) { AlertRadiusCm = RadiusM * 100.f; }
+	void ConfigureRelayHops(int32 N) { RelayHops = N; }   // §59 告警网中继跳数 (0=单跳存量语义)
 
 	// ---- §43 告警网通信依赖: registry comms_part_id 部件毁 → 收发双断 (入网静默)
 	bool CommsAlive() const;
@@ -127,9 +128,15 @@ private:
 	float AlertTxCooldown = 0.f;                 // 本台发报节流 (逐发受击不连环告警; "被毁"强发)
 	float EvadeTimer = 0.f;                      // 规避剩余秒 (期内: 巡逻反转 + 1.5× 疾行)
 	bool bCommsSilenceLogged = false;            // §43 "入网静默"边沿日志只打一次
-	void ReceiveAlert(const FString& FromId, const FString& Reason, float DistM);
+	void ReceiveAlert(const FString& Origin, const FString& FromId, const FString& Reason, const FVector& OriginLoc, int32 HopsLeft);
 	void PropagateAlert(const FString& Reason, bool bForce = false);
+	int32 BroadcastAlert(const FString& Origin, const FString& Reason, const FVector& OriginLoc, int32 HopsLeft);   // §59 单跳广播 (发/中继共用; FromId=广播者本台)
+	void PropagateRelay(const FString& Origin, const FString& Reason, const FVector& OriginLoc, int32 HopsLeft);    // §59 中继转发 (不受自身节流)
 	void LogCommsSilenceOnce();                  // §43 静默边沿日志 (收发任一路径触发)
+	// ---- §59 通信中继组网 (relay_hops=manifest 带跳预算; 默认 0=单跳存量语义)
+	int32 RelayHops = 0;                         // 源台带出的 TTL (报文逐中继点递减, 0=止泛洪)
+	FString RelayRxKey;                          // §59 去重键 "源|事由" (不同事由=新事件, 死讯不被被击压)
+	float RelayRxTtl = 0.f;                      // 去重窗剩余秒 (6s, Tick 衰减)
 	// ---- §45 声学状态 (枪声=物理波: 不受 §43 通信毁影响, 只按几何距离衰减)
 	float HearRadiusCm = 50000.f;                // manifest hear_radius_m (默认 500m)
 	float HearAccurateCm = 25000.f;              // §47 近距精听半径: 内=枪声点精确, 外=方位+距离低估

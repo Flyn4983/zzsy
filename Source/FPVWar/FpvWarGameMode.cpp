@@ -1132,6 +1132,8 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 		if ((*Eo)->TryGetNumberField(TEXT("hear_accurate_m"), D)) HearAccurateM = static_cast<float>(D);
 		float JammerRadiusM = 0.f;   // §48 电磁干扰光环 (压他台告警网; 0=无, 声学/火控免疫)
 		if ((*Eo)->TryGetNumberField(TEXT("jammer_radius_m"), D)) JammerRadiusM = static_cast<float>(D);
+		int32 RelayHops = 0;   // §59 告警网中继跳数 (0=单跳存量; >0=组网绕行, 报文 TTL 逐点递减)
+		if ((*Eo)->TryGetNumberField(TEXT("relay_hops"), D)) RelayHops = static_cast<int32>(D);
 		// §40 火力段 (可选): "engages": {range_m, interval_s, shot_damage, fov_deg} → 缺省=不武装。
 		// 新装备武装与否纯配置, 零 C++ 改动 (tank 直射/apc 速射/狗无武装侦察 同一清单表达)
 		bool bEngEntry = false;
@@ -1203,6 +1205,12 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 			P->OnPlatformDestroyed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleTargetDestroyed);
 			P->ConfigureAlertNetwork(AlertRadiusM);   // §42 邻域告警网 (受击/被毁发报半径)
 			P->ConfigureHearing(HearRadiusM, HearAccurateM);   // §45 听觉半径 / §47 精听分级
+			if (RelayHops > 0)
+			{
+				P->ConfigureRelayHops(RelayHops);   // §59 告警网中继跳数 (>0 才开组网, 0=单跳存量)
+				UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 告警中继=%d 跳 (报文中继转发, 跨环带组网)"),
+					*P->GetPlatformId(), RelayHops);
+			}
 			if (JammerRadiusM > 0.f)
 			{
 				P->ConfigureJammer(JammerRadiusM);   // §48 干扰光环 (仅登记在配置面时开)
