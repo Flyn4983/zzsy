@@ -1453,6 +1453,12 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 			if ((*Eo)->TryGetNumberField(TEXT("hover_alt_m"), D)) HoverAltM = static_cast<float>(D);
 			FString Mode = TEXT("hover");   // hover=钉位静态靶 (§71 存量) | attack=自主接敌 ( subsystem 0b 驱动)
 			(*Eo)->TryGetStringField(TEXT("mode"), Mode);
+			// §77 攻击剖面 (全缺省=§72 直线零变): 速度/巡航高/规避摆频摆幅 (米/Hz)
+			float AtkSpeed = 45.f, CruiseAltM = 0.f, WobHz = 0.f, WobAmpM = 0.f;
+			if ((*Eo)->TryGetNumberField(TEXT("speed_mps"), D)) AtkSpeed = static_cast<float>(D);
+			if ((*Eo)->TryGetNumberField(TEXT("cruise_alt_m"), D)) CruiseAltM = static_cast<float>(D);
+			if ((*Eo)->TryGetNumberField(TEXT("wobble_hz"), D)) WobHz = static_cast<float>(D);
+			if ((*Eo)->TryGetNumberField(TEXT("wobble_amp_m"), D)) WobAmpM = static_cast<float>(D);
 			for (int32 i = 0; i < Count; ++i)
 			{
 				const float Ang = AzDeg + 3.f * i;   // 多台防重叠 (+3°/台, 钉位口径 §51 同源)
@@ -1473,6 +1479,11 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 					Q->Sim.pos = fpv::V3(Loc.X * 0.01, -Loc.Y * 0.01, Loc.Z * 0.01);
 					Q->Sim.vel = fpv::V3(0.0, 0.0, 0.0);
 					Q->In.armed = true;
+					// §77 攻击剖面灌参: 巡航高转绝对 Z (防逐帧爬升); 相位=方位角 (多机蛇形错相)
+					if (UFpvEngagementSubsystem* EngRed = W->GetSubsystem<UFpvEngagementSubsystem>())
+						EngRed->SetRedAttackCfg(Q, AtkSpeed,
+							CruiseAltM > 0.f ? Loc.Z + CruiseAltM * 100.f : 0.f,
+							WobHz, WobAmpM, Ang);
 				}
 				// §71 悬停钉位: 战场图无训练场, 等待态 Tick 早退挡住 TestPin (quadpawn.cpp:1559)
 				// → SUICIDE 同款配方: 先 ReleaseToStart (其 ResetToStart 清 bTestPin, 故先放行后钉),
@@ -1486,8 +1497,8 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 					Q->Sim.vel = fpv::V3(0.0, 0.0, 0.0);
 					Q->In.armed = true;   // 零油门 → QuadSim 自动持平, 状态像真悬停
 				}
-				UE_LOG(LogTemp, Display, TEXT("[RED] 红机入场 faction=%d az=%.0f° r=%.0fm mode=%s hover=%.0fm name=%s (不占我方生命周期)"),
-					RedFaction, Ang, RadM, *Mode, HoverAltM, *GetNameSafe(Q));
+				UE_LOG(LogTemp, Display, TEXT("[RED] 红机入场 faction=%d az=%.0f° r=%.0fm mode=%s hover=%.0fm spd=%.0f alt=%.0f wob=%.1fHz/%.0fm name=%s (不占我方生命周期)"),
+					RedFaction, Ang, RadM, *Mode, HoverAltM, AtkSpeed, CruiseAltM, WobHz, WobAmpM, *GetNameSafe(Q));
 			}
 		}
 	}

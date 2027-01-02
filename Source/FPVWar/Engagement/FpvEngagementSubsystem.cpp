@@ -107,6 +107,14 @@ static AActor* PickEngageTarget(UWorld* W, const FVector& From, int32 FromFactio
 	return Best;
 }
 
+void UFpvEngagementSubsystem::SetRedAttackCfg(AActor* Quad, float SpeedMps, float CruiseZCm,
+	float WobbleHz, float WobbleAmpM, float PhaseSeed)
+{
+	if (!Quad) return;
+	RedCfg.Add(TWeakObjectPtr<AActor>(Quad),
+		FRedAttackCfg{ SpeedMps, CruiseZCm, WobbleHz, WobbleAmpM, PhaseSeed });
+}
+
 void UFpvEngagementSubsystem::Tick(float Dt)
 {
 	UWorld* W = GetWorld();
@@ -211,7 +219,25 @@ void UFpvEngagementSubsystem::Tick(float Dt)
 			Sticky.Reset();
 			continue;
 		}
-		Q->SetAutoEngage(true, Aim, 45.f, Aim);   // FlyTo=Aim 直飞 (玩家演示的高空走廊为相机 seam 而设, 红机不需要)
+		// §77 攻击剖面: 缺省 (cfg 未注册/全零) = §72 FlyTo=Aim 直线零变。
+		// 巡航: 距靶 >40m 时引导点=朝靶 200m 前视@巡航高 (拉远防插件终端减速带 120m);
+		// 规避: 引导点侧向正弦横摆 (转向滞后→航迹蛇形), 末段 15m 冻结回靶——否则摆幅
+		// 盖过 ≤8m 自爆阈值永远咬不上。速度走 cfg (缺省 45)。
+		FRedAttackCfg Cfg;   // 未注册=缺省 (find 空则留默认构造)
+		if (const FRedAttackCfg* C = RedCfg.Find(Q)) Cfg = *C;
+		const FVector Loc = Q->GetActorLocation();
+		const float DistCm = static_cast<float>((Aim - Loc).Size());
+		FVector FlyTo = Aim;
+		FVector Dir2D = Aim - Loc; Dir2D.Z = 0.f; Dir2D = Dir2D.GetSafeNormal();
+		if (Cfg.CruiseZCm > 0.f && DistCm > 4000.f)
+			FlyTo = Loc + Dir2D * 20000.f + FVector(0.f, 0.f, Cfg.CruiseZCm - Loc.Z);
+		if (Cfg.WobbleHz > 0.f && Cfg.WobbleAmpM > 0.f && DistCm > 1500.f)
+		{
+			const FVector Lat(-Dir2D.Y, Dir2D.X, 0.f);
+			const float Tsec = static_cast<float>(W->GetTimeSeconds());
+			FlyTo += Lat * (Cfg.WobbleAmpM * 100.f * FMath::Sin(Tsec * Cfg.WobbleHz * 2.f * PI + Cfg.PhaseSeed));
+		}
+		Q->SetAutoEngage(true, Aim, Cfg.SpeedMps, FlyTo);
 	}
 
 	// 2) 锁定状态机 (None/Acquiring/Locked) — commit 先于 broadcast

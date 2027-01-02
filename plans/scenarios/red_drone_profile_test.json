@@ -1,0 +1,9 @@
+{
+  "_comment": "§77 红机攻击剖面冒烟: mode=attack + speed_mps=25 + cruise_alt_m=30 + wobble_hz/amp=0.5/8。取证链: ①入场行 spd/alt/wob 参数回显; ②索敌→咬上/终态的日志时间戳跨度显著大于 §74/§75 直线跑 (爬升+蛇形+慢速=滞空拉长); ③[AAA] acquire dist 数值随时间起伏=蛇形在飞 (直线=单调逼近); ④高炮 HIT 次数上升=更长的暴露窗真换来更多互猎消耗。对照组=§74 跑 (直线 45m/s 无摆, m74red.log)。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [],
+  "red_drones": [
+    { "count": 3, "faction": 3, "spawn_azimuth_deg": 100, "spawn_radius_m": 150, "mode": "attack",
+      "speed_mps": 25.0, "cruise_alt_m": 30.0, "wobble_hz": 0.5, "wobble_amp_m": 8.0 }
+  ]
+}

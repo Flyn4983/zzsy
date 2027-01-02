@@ -90,6 +90,16 @@ private:
 	TWeakObjectPtr<AActor> DemoTarget;   // 演示黏性单目标 (候选按构造皆 Actor; §39 泛型=目标∪平台) 每出击一个, 不中途换靶→消除 180° 翻转失控螺旋
 	// §72 红机自主接敌: 键=红机体 (阵营≠0), 值=黏性单目标 (对**它**敌对的最近威胁, 类序同玩家)
 	TMap<TWeakObjectPtr<AActor>, TWeakObjectPtr<AActor>> RedTargets;
+	// §77 攻击剖面参数 (manifest 直灌): 缺省值=§72 直线 45m/s 语义零变。
+	// CruiseZCm=巡航绝对高度 cm (0=关; 生成块换算 spawn Z+alt, 逐帧目标点用绝对值防无限爬)
+	struct FRedAttackCfg { float SpeedMps = 45.f; float CruiseZCm = 0.f; float WobbleHz = 0.f;
+		float WobbleAmpM = 0.f; float PhaseSeed = 0.f; };
+	TMap<TWeakObjectPtr<AActor>, FRedAttackCfg> RedCfg;
+public:
+	/** §77 生成块灌参 (GameMode 解析 manifest 后逐机调用; 未注册的机走缺省) */
+	void SetRedAttackCfg(AActor* Quad, float SpeedMps, float CruiseZCm, float WobbleHz,
+		float WobbleAmpM, float PhaseSeed);
+private:
 	IConsoleVariable* CVarLockProfile = nullptr;  // FPV.LockProfile (与 GUI 下拉同步)
 
 	TSet<TWeakObjectPtr<AActor>> ThreatHolders;

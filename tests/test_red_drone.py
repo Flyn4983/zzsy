@@ -157,8 +157,9 @@ class TestRedAutopilot:
         assert "TMap<TWeakObjectPtr<AActor>, TWeakObjectPtr<AActor>> RedTargets;" in _read(SUBH)
 
     def test_kinematic_no_possess(self):
-        """运动学平推复用 SetAutoEngage (kinematicDriven), 不占 Possess 不吃输入"""
-        assert "Q->SetAutoEngage(true, Aim, 45.f, Aim);" in self._drv()
+        """运动学平推复用 SetAutoEngage (kinematicDriven), 不占 Possess 不吃输入;
+        §77 起速度/引导点走 cfg (缺省 45/Aim=直线零变)"""
+        assert "SetAutoEngage(true, Aim, Cfg.SpeedMps, FlyTo);" in self._drv()
 
 
 class TestHudFallbackGate:
@@ -241,3 +242,41 @@ class TestQuadLedger:
         """AAR 阵营行零改动——账进天然带出机体项, 差值剔往轮语义复用 (§68)"""
         emit = _read(GM).split("void AFpvWarGameMode::EmitAar")[1].split("\n}\n")[0]
         assert "LedgerK0.FindRef(F)" in emit and "LedgerL0.FindRef(F)" in emit
+
+
+class TestAttackProfile:
+    """§77 攻击剖面参数化: manifest 直灌 speed/cruise/wobble, 缺省=§72 直线零变"""
+
+    def _seg(self):
+        return _read(GM).split('TEXT("red_drones")')[1].split("FPV_TEST_ENGAGE")[0]
+
+    def _drv(self):
+        return _read(SUB).split("0b) §72 红机自主接敌")[1].split("// 2) 锁定状态机")[0]
+
+    def test_manifest_keys(self):
+        s = self._seg()
+        for k in ('"speed_mps"', '"cruise_alt_m"', '"wobble_hz"', '"wobble_amp_m"'):
+            assert k in s
+
+    def test_cfg_wired_in_attack_branch(self):
+        """灌参只在 attack 支 (hover 靶无剖面); 巡航高生成块转绝对 Z 防逐帧爬升"""
+        atk = self._seg().split('Mode == TEXT("attack")')[1].split("else if (HoverAltM")[0]
+        assert "SetRedAttackCfg(Q, AtkSpeed," in atk
+        assert "Loc.Z + CruiseAltM * 100.f" in atk
+
+    def test_struct_defaults_equal_seven2(self):
+        """未注册/缺省 = 直线 45m/s FlyTo=Aim —— §72 存量语义零变的根"""
+        assert "SpeedMps = 45.f; float CruiseZCm = 0.f; float WobbleHz = 0.f" in _read(SUBH)
+
+    def test_cruise_lookahead_beyond_slowzone(self):
+        """巡航前视点 200m: 插件引导 <120m 会降 11m/s 终端速——前视必须拉过减速带"""
+        d = self._drv()
+        assert "Cfg.CruiseZCm > 0.f && DistCm > 4000.f" in d
+        assert "Dir2D * 20000.f" in d
+
+    def test_wobble_formula_and_terminal_freeze(self):
+        """侧向正弦摆 + 末段 15m 冻结 (不冻则摆幅盖过 ≤8m 自爆阈值永远咬不上)"""
+        d = self._drv()
+        assert "Cfg.WobbleHz > 0.f && Cfg.WobbleAmpM > 0.f && DistCm > 1500.f" in d
+        assert "FMath::Sin(Tsec * Cfg.WobbleHz" in d
+        assert "Cfg.PhaseSeed" in d
