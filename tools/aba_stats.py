@@ -87,18 +87,19 @@ def agg(vals):
     return f"{m:.2f}±{s:.2f}"
 
 
-def run_one(scenario: Path, seed: int, outdir: Path, timeout: int) -> Path:
-    out = outdir / f"{scenario.stem}_s{seed}.log"
+def run_one(scenario: Path, seed: int, outdir: Path, timeout: int, extra: str = "") -> Path:
+    out = outdir / f"{scenario.stem}_s{seed}{('_' + extra.replace('-', '_').replace('=', '')) if extra else ''}.log"
     cmd = [f"rm -f Saved/SaveGames/FPVSave*; FPV_PLATFORMS_JSON='{scenario}' "
            f"timeout {timeout} {ENGINE} '{REPO / 'FPVWar.uproject'}' -game -nullrhi "
-           f"-unattended -nopause -nosplash -no-p4 -stdout -FCSeed={seed} > {out} 2>&1"]
+           f"-unattended -nopause -nosplash -no-p4 -stdout -FCSeed={seed} {extra} > {out} 2>&1"]
     subprocess.run(["bash", "-c", cmd[0]], cwd=REPO, check=False)
     return out
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--group", action="append", required=True, metavar="LABEL=SCENARIO.json")
+    ap.add_argument("--group", action="append", required=True,
+                    metavar="LABEL=SCENARIO.json[|-FCAmmo=HE_35MM ...]")
     ap.add_argument("--seeds", default="1,2,3")
     ap.add_argument("--timeout", type=int, default=100)
     ap.add_argument("--outdir", default="/tmp/opencode/aba")
@@ -108,11 +109,12 @@ def main():
     seeds = [int(s) for s in a.seeds.split(",")]
     rows = {}
     for spec in a.group:
-        label, sc = spec.split("=", 1)
+        label, rest = spec.split("=", 1)
+        sc, _, extra = rest.partition("|")
         scen = (REPO / sc).resolve()
         per = []
         for sd in seeds:
-            log = run_one(scen, sd, outdir, a.timeout)
+            log = run_one(scen, sd, outdir, a.timeout, extra.strip())
             r = parse_log(log.read_text(encoding="utf-8", errors="ignore"))
             r["seed"] = sd
             per.append(r)

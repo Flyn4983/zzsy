@@ -76,3 +76,10 @@ class TestRunnerWiring:
         """串行真跑 (subprocess.run 顺序循环, 无并发原语) — 同 CPU 时序一致是 A/B 前提"""
         s = (REPO / "tools" / "aba_stats.py").read_text(encoding="utf-8")
         assert "subprocess.run" in s and "Popen" not in s and "threading" not in s
+
+    def test_extra_flags_channel(self):
+        """§80 group 语法 `label=想定|-FLAG=值` 尾段透传命令行 (弹种 -FCAmmo 成可扫维度)"""
+        s = (REPO / "tools" / "aba_stats.py").read_text(encoding="utf-8")
+        assert 'rest.partition("|")' in s
+        assert "run_one(scen, sd, outdir, a.timeout, extra.strip())" in s
+        assert "-FCSeed={seed} {extra}" in s   # extra 与种子同串, 缺省空不伤存量
