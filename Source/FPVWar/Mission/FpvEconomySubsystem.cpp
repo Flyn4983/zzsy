@@ -22,15 +22,28 @@ void UFpvEconomySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 				Stock.Add(FName(*S->StockKeys[i]), S->StockCounts[i]);
 			Credits = S->Credits;
 			SavedMissionIndex = S->MissionIndex;
-			// §67 战役账本读档: 键值平行数组 → 缓存 (长度不齐按短边, 沿 Stock 惯例)
+			// §76 版本闸: 0=v0 (带版本前, 布局同 v1 照载) | ≤现值照载 | >现值=降级跑"未来档"
+			// → 账本语义未知拒载 (禁止静默吞), 库存/credits 布局恒久照载。版本注钩仅冒烟用。
+			int32 EffVersion = S->SaveVersion;
+			const FString FakeV = FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_SAVE_VERSION"));
+			if (!FakeV.IsEmpty()) EffVersion = FCString::Atoi(*FakeV);
 			LedgerKills.Reset();
-			for (int32 i = 0; i < S->FacKillKeys.Num() && i < S->FacKillVals.Num(); ++i)
-				LedgerKills.Add(S->FacKillKeys[i], S->FacKillVals[i]);
 			LedgerLosses.Reset();
-			for (int32 i = 0; i < S->FacLossKeys.Num() && i < S->FacLossVals.Num(); ++i)
-				LedgerLosses.Add(S->FacLossKeys[i], S->FacLossVals[i]);
-			UE_LOG(LogTemp, Display, TEXT("[ECON] loaded save mission=%d credits=%d ledger_k=%d档 ledger_l=%d档"),
-				SavedMissionIndex, Credits, LedgerKills.Num(), LedgerLosses.Num());
+			if (EffVersion <= FpvEconSaveVersion)
+			{
+				// §67 战役账本读档: 键值平行数组 → 缓存 (长度不齐按短边, 沿 Stock 惯例)
+				for (int32 i = 0; i < S->FacKillKeys.Num() && i < S->FacKillVals.Num(); ++i)
+					LedgerKills.Add(S->FacKillKeys[i], S->FacKillVals[i]);
+				for (int32 i = 0; i < S->FacLossKeys.Num() && i < S->FacLossVals.Num(); ++i)
+					LedgerLosses.Add(S->FacLossKeys[i], S->FacLossVals[i]);
+			}
+			else
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[ECON] save 版本=%d > 已知=%d → 账本拒载 (语义未知禁止静默), 库存/credits 照载"),
+					EffVersion, FpvEconSaveVersion);
+			}
+			UE_LOG(LogTemp, Display, TEXT("[ECON] loaded save mission=%d credits=%d 版本=%d ledger_k=%d档 ledger_l=%d档"),
+				SavedMissionIndex, Credits, EffVersion, LedgerKills.Num(), LedgerLosses.Num());
 		}
 	}
 	UE_LOG(LogTemp, Display, TEXT("[ECON] economy subsystem ready (slot %s)"), EconSlot);
@@ -123,9 +136,11 @@ void UFpvEconomySubsystem::Save(int32 MissionIndex)
 		S->FacLossKeys.Add(P.Key);
 		S->FacLossVals.Add(P.Value);
 	}
+	// §76 版本戳: 与数组序列化同纪律, 恒随盘写
+	S->SaveVersion = FpvEconSaveVersion;
 	const bool bOk = UGameplayStatics::SaveGameToSlot(S, EconSlot, EconUser);
-	UE_LOG(LogTemp, Display, TEXT("[ECON] save slot=%s mission=%d ok=%d 账本_k=%d档 账本_l=%d档"),
-		EconSlot, MissionIndex, bOk ? 1 : 0, S->FacKillKeys.Num(), S->FacLossKeys.Num());
+	UE_LOG(LogTemp, Display, TEXT("[ECON] save slot=%s mission=%d ok=%d 版本=%d 账本_k=%d档 账本_l=%d档"),
+		EconSlot, MissionIndex, bOk ? 1 : 0, S->SaveVersion, S->FacKillKeys.Num(), S->FacLossKeys.Num());
 }
 
 // ---- §67 战役账本持久化 (§63-① 挂账闭环)

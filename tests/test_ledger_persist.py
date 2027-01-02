@@ -125,3 +125,35 @@ class TestLedgerReset:
         else_seg = self._on_block().split("else")[1]
         assert "EconLedger->LoadFactionLedger(FactionKills, FactionLosses);" in else_seg
         assert "ON 恢复 杀档=%d 损档=%d" in else_seg
+
+
+class TestSaveVersion:
+    """§76 槽位账版本号 (§67-②): 写盘恒打戳, 未来档账本拒载——格式漂移禁止静默吞"""
+
+    def _cpp(self):
+        return _read(ECON)
+
+    def test_constant_and_field(self):
+        h = _read(ECON_H)
+        assert "inline constexpr int32 FpvEconSaveVersion = 1;" in h
+        assert "UPROPERTY() int32 SaveVersion = 0;" in h   # 0=v0 带版本前, 布局同 v1
+
+    def test_stamp_before_serialize(self):
+        """与数组序列化同纪律: 戳必须在真调用前 (§67 空账教训同款; 锚收紧到调用行,
+        文件头注释里的 "SaveGameToSlot" 字样会截胡 index)"""
+        c = self._cpp()
+        assert c.index("S->SaveVersion = FpvEconSaveVersion;") < c.index(
+            "UGameplayStatics::SaveGameToSlot(S,")
+
+    def test_gate_rejects_future_ledger(self):
+        c = self._cpp()
+        assert "EffVersion <= FpvEconSaveVersion" in c
+        assert "账本拒载 (语义未知禁止静默)" in c
+
+    def test_injection_hook(self):
+        """冒烟注钩: 未来档拒载路唯一真跑入口 (读档侧覆版本)"""
+        assert "FPV_TEST_SAVE_VERSION" in self._cpp()
+
+    def test_log_carries_version(self):
+        c = self._cpp()
+        assert "版本=%d" in c and "loaded save mission=%d credits=%d 版本=%d" in c

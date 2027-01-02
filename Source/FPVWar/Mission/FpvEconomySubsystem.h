@@ -10,7 +10,11 @@
 #include "FpvEconomySubsystem.generated.h"
 
 /** P4 存档数据 (槽位 FPVSave): 库存/credits/当前任务号 — 全部引擎支持属性类型
- *  §67 战役账本 (§63-①): 逐阵营杀/损双边数组 (键值平行, 沿 StockKeys/Counts 惯例) */
+ *  §67 战役账本 (§63-①): 逐阵营杀/损双边数组 (键值平行, 沿 StockKeys/Counts 惯例)
+ *  §76 版本闸 (§67-②): SaveVersion 0=带版本号之前的 v0 (布局同 v1 照载), 1=现格式;
+ *  盘上版本 > 代码已知 = 降级跑"未来档", 账本语义未知拒载——格式再变时抬常量+写迁移 */
+inline constexpr int32 FpvEconSaveVersion = 1;
+
 UCLASS()
 class UFpvEconSave : public USaveGame
 {
@@ -19,6 +23,7 @@ class UFpvEconSave : public USaveGame
 public:
 	UPROPERTY() int32 MissionIndex = 0;
 	UPROPERTY() int32 Credits = 0;
+	UPROPERTY() int32 SaveVersion = 0;   // §76 写盘恒=FpvEconSaveVersion; 读档做闸
 	UPROPERTY() TArray<FString> StockKeys;
 	UPROPERTY() TArray<int32> StockCounts;
 	UPROPERTY() TArray<int32> FacKillKeys;
