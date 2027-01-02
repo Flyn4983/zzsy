@@ -10,6 +10,7 @@
 #include "FpvAntiAirGun.generated.h"
 
 class AFpvQuadPawn;
+class AFpvCombatPlatform;
 class UFpvTrackManager;
 class UStaticMeshComponent;
 class UPointLightComponent;
@@ -24,8 +25,9 @@ class AFpvTracerProjectile : public AActor
 public:
 	AFpvTracerProjectile();
 	/** 发射初始化: 速度 cm/s, 伤害对象 (一般是 AFpvQuadPawn), 命中伤害 25/Kinetic;
-	 *  Ammo 非空 → 存命时长与两个判定半径都按弹药行走 (null = 用本类默认, 保持旧调用点行为) */
-	void Init(const FVector& Start, const FVector& VelCmS, AActor* InTarget, float InDamage, const FFpvAmmoRow* Ammo = nullptr);
+	 *  Ammo 非空 → 存命时长与两个判定半径都按弹药行走 (null = 用本类默认, 保持旧调用点行为);
+	 *  §50 InTargetRadiusOverrideCm>0 → 覆盖目标解析球 (装甲车体量 ≠ 无人机 25cm 口径) */
+	void Init(const FVector& Start, const FVector& VelCmS, AActor* InTarget, float InDamage, const FFpvAmmoRow* Ammo = nullptr, float InTargetRadiusOverrideCm = 0.f);
 	virtual void Tick(float Dt) override;
 
 protected:
@@ -77,6 +79,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float FireErrorDeg = 1.2f;     // 指向误差阈值
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float ConeHalfAngleDeg = 0.8f; // 束间散布锥基准半角
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA") float HitDamage = 25.f;        // 单发命中伤害
+	/** §50 三向对抗·对地搜猎视距 (0=只打空·存量零变): 空域无敌目标时转猎在局敌方平台。
+	 *  口径: 防空炮使命是反空, 空中目标永远优先 (获空即让位); 三向无敌我识别由部署方拍定 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA|Surface") float SurfaceSightCm = 0.f;
 
 	// ---- Pass2·步骤3 弹药数据驱动: 上面 ProjSpeedCmS/FireRateHz/… 只是"未接表时"的默认值,
 	//      真正生效值来自 BeginPlay 解析出的 Ammo 行 (资产表 → 内置兜底 → 都失败才保留上面的默认)。
@@ -102,7 +107,18 @@ protected:
 	virtual void Tick(float Dt) override;
 
 private:
-	void ScanAndAcquire();          // 自身感知: 视距 + LOS 找存活无人机
+	void ScanAndAcquire();          // 自身感知: 视距 + LOS 找存活无人机 (§50: 空靶落空且开对地视距 → 转 ScanAndAcquireSurface)
+
+	// ---- §50 三向对抗·对地搜猎 (空中优先的次级目标链; SurfaceSightCm=0 整链休眠) ----
+	void ScanAndAcquireSurface();   // 视距+LOS 找最近存活在局平台 (阵地无友军识别, 部署方负责编成)
+	void AdvanceSurfaceTracking(float Dt);   // 转到平台预测点 + LOS 看护 (3s 阻塞弃猎, 与空猎口径对等)
+	void SurfaceFireTick(float Dt);          // 独立点射/换弹节拍 (空地互不串束; 冷却计时器与空猎复用=安全, 两条路径互斥)
+	FVector PredictedAimSurface(float& OutFlightTime) const;   // 单次提前 + ½gt² (平台 ≤~6m/s, 不动 Kalman)
+	float SurfaceAimErrorDeg() const;        // AimErrorDeg 的地靶版 (后者写死空中 Target)
+	UPROPERTY() TObjectPtr<AFpvCombatPlatform> SurfaceTarget;   // 与空中 Target 互斥 (空中赢, 获空即让位)
+	int32 SurfBurstLeft = 0;
+	float SurfReloadLeft = 0.f;
+	float SurfLosTimer = 0.f;
 	/** 解析弹种行 (AmmoTable→内置兜底→保留原默认) 并写回 ProjSpeedCmS/FireRateHz/… 与散布/伤害;
 	 *  BeginPlay 调一次。命令行 -FCAmmo=NAME 优先级最高 (数字试验场要能在不改资产的前提下扫弹种) */
 	void ApplyAmmoRow();

@@ -671,6 +671,16 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 		AFpvAntiAirGun* Gun = W->SpawnActor<AFpvAntiAirGun>(Loc, Xf.Rotator(), SP);
 		if (Gun) UE_LOG(LogTemp, Display, TEXT("[AAA] gun #%d deployed @ %.0fm bearing %.0f°"), g,
 			295.f, 90.f + 20.f * (g + 1));
+		// §50 三向对抗配置面: FPV_AAA_SURFACE_M=<米> → 阵地对地搜猎视距 (默认不设=只打空, 存量零变;
+		//  阵地参数进数据面 (scenario/DataTable) 登记后续)
+		{
+			static const float SurfAAA = FCString::Atof(*FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_AAA_SURFACE_M")));
+			if (Gun && SurfAAA > 0.f)
+			{
+				Gun->SurfaceSightCm = SurfAAA * 100.f;
+				UE_LOG(LogTemp, Display, TEXT("[AAA] gun #%d surface-hunt=%.0fm (三向: 猎在局平台, 无我识别由编成负责)"), g, SurfAAA);
+			}
+		}
 	}
 
 	UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: targets=%d"), Targets.Num());

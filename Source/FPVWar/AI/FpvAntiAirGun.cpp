@@ -14,6 +14,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "../Engagement/FpvEngagementSubsystem.h"
 #include "../Tracking/FpvTrackManager.h"
+#include "../Combat/FpvCombatPlatform.h"   // §50 三向对抗: 曳光弹识别在局平台 (残骸豁免/流弹判伤)
 #include "HAL/IConsoleManager.h"
 
 // ── Pass2·步骤2 火控/航迹 CVar (进程级, 跨世界注册一次) ──────────────────────
@@ -111,7 +112,7 @@ AFpvTracerProjectile::AFpvTracerProjectile()
 	Light->SetLightColor(FLinearColor(1.f, 0.75f, 0.3f));
 }
 
-void AFpvTracerProjectile::Init(const FVector& Start, const FVector& VelCmS, AActor* InTarget, float InDamage, const FFpvAmmoRow* Ammo)
+void AFpvTracerProjectile::Init(const FVector& Start, const FVector& VelCmS, AActor* InTarget, float InDamage, const FFpvAmmoRow* Ammo, float InTargetRadiusOverrideCm)
 {
 	SetActorLocation(Start);
 	Velocity = VelCmS;
@@ -124,6 +125,7 @@ void AFpvTracerProjectile::Init(const FVector& Start, const FVector& VelCmS, AAc
 		HitRadiusCm = Ammo->HitRadiusCm;
 		TargetRadiusCm = Ammo->TargetRadiusCm;
 	}
+	if (InTargetRadiusOverrideCm > 0.f) TargetRadiusCm = InTargetRadiusOverrideCm;   // §50 装甲目标判径 (无人机 25cm 口径套不上 3m 车体)
 	if (InTarget) StartRangeCm = float((InTarget->GetActorLocation() - Start).Size());   // 起射斜距 (A/B 统计归因)
 }
 
@@ -168,6 +170,10 @@ void AFpvTracerProjectile::Tick(float Dt)
 		{
 			if (Q->IsQuadDestroyed()) { Destroy(); return; }
 		}
+		else if (const AFpvCombatPlatform* P = Cast<AFpvCombatPlatform>(Target))
+		{
+			if (!P->IsAliveFPV_Implementation()) { Destroy(); return; }   // §50 平台中途被毁 → 在途弹回收 (与四旋口径对等)
+		}
 		const FVector T = Target->GetActorLocation();
 		const FVector Seg = To - From;
 		const float Len2 = Seg.SizeSquared();
@@ -177,7 +183,9 @@ void AFpvTracerProjectile::Tick(float Dt)
 		if (ApproachCm < BestApproachCm) { BestApproachCm = ApproachCm; }   // A/B 分级: 记录全程最近接近
 		if (ApproachCm <= HitRadiusCm + TargetRadiusCm)
 		{
-			UE_LOG(LogTemp, Display, TEXT("[AAA] HIT %s"), *GetNameSafe(Target));
+			// §50 平台目标打 PlatformId (actor 名 FpvCombatPlatform_N 与 acquire/承伤行对不上号)
+			const AFpvCombatPlatform* PHit = Cast<AFpvCombatPlatform>(Target);
+			UE_LOG(LogTemp, Display, TEXT("[AAA] HIT %s"), PHit ? *PHit->GetPlatformId() : *GetNameSafe(Target));
 			FFpvDamageRequest Req;
 			Req.Amount = Damage;
 			Req.Type = EFpvDamageType::Kinetic;
@@ -199,6 +207,24 @@ void AFpvTracerProjectile::Tick(float Dt)
 	if (W->SweepSingleByChannel(Hit, From, To, FQuat::Identity, ECC_Visibility,
 		FCollisionShape::MakeSphere(HitRadiusCm), Params) && Hit.bBlockingHit)
 	{
+		// §50 流弹擦装甲: 打空瞄的弹道物理扫到活平台也结算 (不经火控; 三向对抗的物理面)
+		if (AFpvCombatPlatform* P = Cast<AFpvCombatPlatform>(Hit.GetActor()))
+		{
+			if (P->IsAliveFPV_Implementation())
+			{
+				FFpvDamageRequest Req;
+				Req.Amount = Damage;
+				Req.Type = EFpvDamageType::Kinetic;
+				Req.HitLocation = Hit.ImpactPoint;
+				Req.HitDirection = Velocity.GetSafeNormal();
+				Req.Instigator = this;
+				IFpvDamageable::Execute_ApplyFpvDamage(P, Req);
+				// 弹的 Target 就是被打的这台 → 对地直射 (物理面判中); 否则才是打空瞄顺路擦着的流弹
+				UE_LOG(LogTemp, Display, TEXT("[AAA] HIT %s%s"), *P->GetPlatformId(),
+					P == Target ? TEXT(" (对地直击)") : TEXT(" (流弹)"));
+				UFpvCombatAudioSubsystem::PlayImpactAt(W, Hit.ImpactPoint, true);
+			}
+		}
 		SetActorLocation(Hit.ImpactPoint);
 		if (Light) Light->SetIntensity(0.f);
 		PrimaryActorTick.bCanEverTick = false;
@@ -424,6 +450,8 @@ void AFpvAntiAirGun::ScanAndAcquire()
 		State = EFpvAaaState::Acquired;
 		UE_LOG(LogTemp, Display, TEXT("[AAA] acquire quad=%s src=self dist=%.0fm"), *Best->GetName(), BestDist / 100.f);
 	}
+	// §50 空靶落空 → 对地搜猎; 默认 0=关存量零变; 已有猎物不重扫 (否则 0.3s 节拍反复重置点射束, 实测)
+	if (!Best && !SurfaceTarget && SurfaceSightCm > 0.f) ScanAndAcquireSurface();
 }
 
 FVector AFpvAntiAirGun::FireOrigin() const
@@ -635,6 +663,153 @@ void AFpvAntiAirGun::FireBurstTick(float Dt)
 	}
 }
 
+// ══════════════════════════════════════════════════ §50 三向对抗·对地搜猎 ══════════════════════════════════════════════════
+// 口径: 防空炮使命是反空——空中目标在场则对地链整条休眠; 空域空了才转猎在局平台。
+// 无我识别: 在局平台一律视为敌 (部署方编成责任, 与 §40 平台"反猎我方无人机"对偶,
+// 三向闭环)。火控走 Mode0 同款单次提前 (平台 ≤~6m/s, 380m/s 弹下提前量 <5m, 不配 Kalman)。
+
+void AFpvAntiAirGun::ScanAndAcquireSurface()
+{
+	UWorld* W = GetWorld();
+	if (!W) return;
+	const FVector Base = FireOrigin();
+	AFpvCombatPlatform* Best = nullptr;
+	float BestDist = SurfaceSightCm;
+	for (TActorIterator<AFpvCombatPlatform> It(W); It; ++It)
+	{
+		AFpvCombatPlatform* P = *It;
+		if (!P || !P->IsAliveFPV_Implementation()) continue;
+		const FVector T = P->GetActorLocation();
+		const float Dist = float((T - Base).Size());
+		if (Dist > BestDist) continue;
+		// LOS: 命中目标自身或完全无阻挡都算通视 (平台 BlockAll 碰撞体天然可挡)
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(FpvAaaSurfLos), false, this);
+		for (TActorIterator<AFpvFlightField> FIt(W); FIt; ++FIt) Params.AddIgnoredActor(*FIt);
+		FHitResult Hit;
+		if (W->LineTraceSingleByChannel(Hit, Base, T, ECC_Visibility, Params) && Hit.GetActor() != P) continue;
+		Best = P; BestDist = Dist;
+	}
+	if (Best)
+	{
+		SurfaceTarget = Best; SurfBurstLeft = BurstRounds; SurfLosTimer = 0.f;
+		UE_LOG(LogTemp, Display, TEXT("[AAA] acquire plat=%s src=self dist=%.0fm (空域无敌目标, 转猎地面)"),
+			*Best->GetPlatformId(), BestDist / 100.f);
+	}
+}
+
+FVector AFpvAntiAirGun::PredictedAimSurface(float& OutFlightTime) const
+{
+	const FVector Base = FireOrigin();
+	const float GravityCm = 981.f;
+	const FVector T = SurfaceTarget->GetActorLocation();
+	// 平台自持积分不走 MovementComponent (GetVelocity 恒 0) → 取自家 MotionState (m/s → ×100)
+	const FVector V = SurfaceTarget->GetMotionState().Velocity * 100.f;
+	const float Dist = float((T - Base).Size());
+	OutFlightTime = Dist / FMath::Max(ProjSpeedCmS, 1.f);
+	return T + V * OutFlightTime + FVector(0.f, 0.f, 0.5f * GravityCm * OutFlightTime * OutFlightTime);
+}
+
+void AFpvAntiAirGun::AdvanceSurfaceTracking(float Dt)
+{
+	if (!Turret || !PitchArm) return;
+	if (!IsValid(SurfaceTarget) || !SurfaceTarget->IsAliveFPV_Implementation())
+	{
+		UE_LOG(LogTemp, Display, TEXT("[AAA] lose plat=%s (dead)"), SurfaceTarget ? *SurfaceTarget->GetPlatformId() : TEXT("?"));
+		SurfaceTarget = nullptr; SurfBurstLeft = 0; return;
+	}
+	// LOS 看护: 连续阻塞 >3s → 弃猎 (与空猎 radar-fed 口径对等)
+	{
+		const FVector Base = FireOrigin();
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(FpvAaaSurfLos2), false, this);
+		for (TActorIterator<AFpvFlightField> FIt(GetWorld()); FIt; ++FIt) Params.AddIgnoredActor(*FIt);
+		FHitResult Hit;
+		if (GetWorld()->LineTraceSingleByChannel(Hit, Base, SurfaceTarget->GetActorLocation(), ECC_Visibility, Params)
+			&& Hit.GetActor() != SurfaceTarget)
+			SurfLosTimer += Dt;
+		else
+			SurfLosTimer = 0.f;
+		if (SurfLosTimer > 3.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("[AAA] lose plat=%s (los blocked)"), SurfaceTarget ? *SurfaceTarget->GetPlatformId() : TEXT("?"));
+			SurfaceTarget = nullptr; SurfBurstLeft = 0; return;
+		}
+	}
+
+	float Tf = 0.f;
+	const FVector Aim = PredictedAimSurface(Tf);
+	const FVector D = Aim - FireOrigin();
+	if (D.IsNearlyZero()) return;
+	const float WantYaw = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
+	const float WantPitch = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(D.Z / D.Size(), -1.f, 1.f)));
+
+	const float MaxStep = TraversalDps * Dt;
+	const FRotator Cur = Turret->GetRelativeRotation();
+	const FRotator Arm = PitchArm->GetRelativeRotation();
+	const float DYaw = FMath::FindDeltaAngleDegrees(Cur.Yaw, WantYaw);
+	const float StepYaw = FMath::Clamp(DYaw, -MaxStep, MaxStep);
+	const float DPitch = WantPitch - Arm.Pitch;
+	const float StepPitch = FMath::Clamp(DPitch, -MaxStep, MaxStep);
+	SlewDegPerS = FMath::Lerp(SlewDegPerS, (FMath::Abs(StepYaw) + FMath::Abs(StepPitch)) / FMath::Max(Dt, 1e-4f), 0.2f);
+	Turret->SetRelativeRotation(FRotator(0.f, Cur.Yaw + StepYaw, 0.f));
+	PitchArm->SetRelativeRotation(FRotator(FMath::Clamp(Arm.Pitch + StepPitch, -5.f, 88.f), 0.f, 0.f));
+}
+
+float AFpvAntiAirGun::SurfaceAimErrorDeg() const
+{
+	if (!PitchArm || !SurfaceTarget) return 360.f;
+	float Tf = 0.f;
+	const FVector Aim = PredictedAimSurface(Tf);
+	const FVector D = (Aim - FireOrigin()).GetSafeNormal();
+	const float CurYaw = Turret->GetRelativeRotation().Yaw;
+	const float CurPitch = PitchArm->GetRelativeRotation().Pitch;
+	const FVector CurFwd = FRotator(CurPitch, CurYaw, 0.f).Vector();
+	return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(CurFwd, D), -1.f, 1.f)));
+}
+
+void AFpvAntiAirGun::SurfaceFireTick(float Dt)
+{
+	if (!SurfaceTarget) return;
+
+	if (SurfReloadLeft > 0.f)
+	{
+		SurfReloadLeft -= Dt;
+		if (SurfReloadLeft <= 0.f) SurfBurstLeft = BurstRounds;
+		return;
+	}
+	if (SurfaceAimErrorDeg() > FireErrorDeg) return;
+	if (SurfBurstLeft <= 0) { SurfReloadLeft = ReloadSec; return; }
+	FireCooldown -= Dt;   // 与空猎复用计时器安全: 两条路径互斥 (Target 空才走到这里)
+	if (FireCooldown > 0.f) return;
+	FireCooldown = 1.f / FMath::Max(FireRateHz, 0.1f);
+	--SurfBurstLeft;
+
+	UWorld* W = GetWorld();
+	if (!W) return;
+
+	// 束内交替左右管 + 散布锥: 与空猎同款 (FireRng 流共用, 对地开火会推进散布序列——仅 war 世界, 无重放钉)
+	const FVector AimDir = FRotator(PitchArm->GetRelativeRotation().Pitch, Turret->GetRelativeRotation().Yaw, 0.f).Vector();
+	const float SpreadDeg = ConeHalfAngleDeg * FMath::Clamp(SlewDegPerS / FMath::Max(TraversalDps, 1.f), 0.1f, 1.5f);
+	const FVector P = FVector::CrossProduct(AimDir, FVector::UpVector).GetSafeNormal();
+	const FVector Perp = P.IsNearlyZero() ? FVector::RightVector : P;
+	const FVector T2 = FVector::CrossProduct(AimDir, Perp).GetSafeNormal();
+	const bool bUseL = (SurfBurstLeft % 2) == 0;
+	const USceneComponent* Muzzle = bUseL ? MuzzleL : MuzzleR;
+	const FVector MuzzleLoc = Muzzle ? Muzzle->GetComponentLocation() : PitchArm->GetComponentLocation();
+	const float A = FireRng.FRand() * 2.f * PI;
+	const float R = FMath::Sqrt(FireRng.FRand()) * FMath::DegreesToRadians(SpreadDeg);
+	const FVector Dir = (AimDir + (Perp * FMath::Cos(A) + T2 * FMath::Sin(A)) * FMath::Tan(R)).GetSafeNormal();
+
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	SP.Owner = this;
+	AFpvTracerProjectile* Tr = W->SpawnActor<AFpvTracerProjectile>(MuzzleLoc, FRotator::ZeroRotator, SP);
+	if (!Tr) return;
+	// 150cm 装甲判径: 平台有实体碰撞体, 无人机 25cm 解析球口径套不上 3m 级车体
+	Tr->Init(MuzzleLoc, Dir * ProjSpeedCmS, SurfaceTarget, HitDamage, &Ammo, 150.f);
+	UE_LOG(LogTemp, Display, TEXT("[AAA] surf-fire muzzle=%c burst_left=%d err=%.1f"),
+		bUseL ? 'L' : 'R', SurfBurstLeft, SurfaceAimErrorDeg());
+}
+
 void AFpvAntiAirGun::Tick(float Dt)
 {
 	Super::Tick(Dt);
@@ -667,12 +842,24 @@ void AFpvAntiAirGun::Tick(float Dt)
 		TrackMgr->ReportDetection(Target, Meas, Sig);
 	}
 
-	// 感知节拍: 无目标时每 0.3s 自扫一轮
+	// 感知节拍: 无目标时每 0.3s 自扫一轮 (§50: 空靶落空且开对地视距 → 扫猎地面, 交战期逐帧转管)
 	if (!Target)
 	{
 		ScanCooldown -= Dt;
 		if (ScanCooldown <= 0.f) { ScanCooldown = 0.3f; ScanAndAcquire(); }
+		if (SurfaceTarget)
+		{
+			AdvanceSurfaceTracking(Dt);
+			if (SurfaceTarget) SurfaceFireTick(Dt);
+		}
 		return;
+	}
+
+	// §50 防空=反空优先: 空中目标一出现立即让位地面猎物 (转管由 AdvanceTracking 接管)
+	if (SurfaceTarget)
+	{
+		UE_LOG(LogTemp, Display, TEXT("[AAA] surface-hunt yield → 重获空靶 %s"), *GetNameSafe(Target));
+		SurfaceTarget = nullptr; SurfBurstLeft = 0; SurfLosTimer = 0.f;
 	}
 
 	AdvanceTracking(Dt);
