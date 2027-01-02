@@ -3,6 +3,7 @@
 #include "FpvWarHud.h"
 #include "../FpvWarGameMode.h"
 #include "../Combat/FpvTargetActor.h"
+#include "../Engagement/FpvEngageTarget.h"   // §39 统一目标访问器 (框/标签/血/锁定点 两类通吃)
 #include "../Mission/FpvEconomySubsystem.h"
 #include "../Engagement/FpvEngagementSubsystem.h"
 #include "FpvQuadPawn.h"
@@ -154,7 +155,7 @@ void AFpvWarHud::DrawLocks(float Sc)
 
 	// 权威锁定态来自交战子系统 (HUD 是纯消费者): 锁定目标 = 子系统玩家武器航向锥选出的 PlayerTrack
 	UFpvEngagementSubsystem* Eng = W->GetSubsystem<UFpvEngagementSubsystem>();
-	AFpvTargetActor* KeyT = Eng ? Eng->GetPlayerTrack() : nullptr;
+	UObject* KeyT = Eng ? Eng->GetPlayerTrack() : nullptr;   // §39: 泛型 (目标 或 在局平台)
 	const EFpvLockState LockSt = Eng ? Eng->GetPlayerLockState() : EFpvLockState::None;
 	const float LockProg = Eng ? Eng->GetPlayerLockProgress() : 0.f;
 	const bool bTerm = Eng ? Eng->IsTerminal() : false;
@@ -166,24 +167,25 @@ void AFpvWarHud::DrawLocks(float Sc)
 			if (!(*It)->IsQuadDestroyed()) { QP = *It; break; }
 	const FVector PawnVel = QP ? QP->GetWorldVelocityUe() : FVector::ZeroVector;
 
-	// ---- 第一遍: 投影收集可见目标, 记录最近者
-	struct FVis { AFpvTargetActor* T; FVector2D S; float Half; float Dist; };
+	// ---- 第一遍: 投影收集可见候选 (§39: 固定靶 ∪ 在局平台), 记录最近者
+	struct FVis { UObject* T; FVector LP; FString Label; float Health0; FVector2D S; float Half; float Dist; };
 	TArray<FVis> Vis;
 	int32 Nearest = -1;
-	for (TActorIterator<AFpvTargetActor> It(W); It; ++It)
+	auto FeedVis = [&](AActor* A)
 	{
-		AFpvTargetActor* T = *It;
-		if (!T || !T->IsAliveFPV_Implementation()) continue;
-		const FVector LP = T->GetLockPoint();
+		if (!FpvEngage::Alive(A)) return;
+		const FVector LP = FpvEngage::LockPoint(A);
 		const float Dist = float((LP - CamLoc).Size());
 		FVector2D S = FVector2D::ZeroVector;
-		if (!PC->ProjectWorldLocationToScreen(LP, S, false) || S.ContainsNaN()) continue;   // 5.9 HUD 投影 API: APlayerController::ProjectWorldLocationToScreen
+		if (!PC->ProjectWorldLocationToScreen(LP, S, false) || S.ContainsNaN()) return;   // 5.9 HUD 投影 API: APlayerController::ProjectWorldLocationToScreen
 		// 尺寸: 包围盒外接球在该距离的投影半径 (像素)
-		const float Rad = float(T->GetComponentsBoundingBox().GetExtent().Size());
+		const float Rad = float(A->GetComponentsBoundingBox().GetExtent().Size());
 		const float Half = FMath::Clamp(Rad / FMath::Max(Dist, 1.f) * Focal, 16.f * Sc, 0.45f * Hp);
-		Vis.Add({ T, S, Half, Dist });
+		Vis.Add({ A, LP, FpvEngage::Label(A), FpvEngage::Health(A), S, Half, Dist });
 		if (Nearest < 0 || Dist < Vis[Nearest].Dist) Nearest = int32(Vis.Num()) - 1;
-	}
+	};
+	for (TActorIterator<AFpvTargetActor> It(W); It; ++It) FeedVis(*It);
+	for (TActorIterator<AFpvCombatPlatform> It(W); It; ++It) FeedVis(*It);
 
 	// ---- 第二遍: 四角括号框; 最近目标红框 + kind/距离/血条
 	auto Corners = [&](const FVector2D& S, float Half, const FLinearColor& C, float Th)
@@ -234,13 +236,13 @@ void AFpvWarHud::DrawLocks(float Sc)
 			DrawLine(V.S.X - D * 1.8f, V.S.Y, V.S.X - D * 1.2f, V.S.Y, KeyC, 1.5f);
 			DrawLine(V.S.X + D * 1.2f, V.S.Y, V.S.X + D * 1.8f, V.S.Y, KeyC, 1.5f);
 			// 接近率/TTC: 机速在"指向目标"方向的分量 (cm/s→m/s)
-			const FVector DirT = (V.T->GetLockPoint() - CamLoc).GetSafeNormal();
+			const FVector DirT = (V.LP - CamLoc).GetSafeNormal();
 			const float Clos = FVector::DotProduct(PawnVel, DirT) / 100.f;
 			const float Ttc = Clos > 0.5f ? (V.Dist / 100.f) / Clos : -1.f;
 			const FString StTag = bTerm ? TEXT("TERMINAL")
 				: (LockSt == EFpvLockState::Locked ? TEXT("LOCKED") : FString::Printf(TEXT("LOCKING %d%%"), int32(FMath::Clamp(LockProg, 0.f, 1.f) * 100.f)));
-			const float Hp0 = V.T->GetHealthFraction_Implementation();
-			TxtLocal(Canvas, FString::Printf(TEXT("%s  %.0fm  %s"), *V.T->TargetKind.ToString().ToUpper(), V.Dist / 100.f, *StTag),
+			const float Hp0 = V.Health0;   // §39: 接口桥接血比 (两类候选统一口径)
+			TxtLocal(Canvas, FString::Printf(TEXT("%s  %.0fm  %s"), *V.Label.ToUpper(), V.Dist / 100.f, *StTag),
 				V.S.X, V.S.Y - V.Half - 30.f * Sc, Base, 0.8f, true);
 			// 画序: 提前线/FIXED 放在 CL·TTC 文字与血条**之前** → 向下指提前时会从文字底下经过, 不会盖掉读数 (P8 会有移动目标, 届时必现)
 			// P6 拟真·目标航向提前线: AFpvTargetActor 无速度 API (灰盒固定) → 锁定点相邻帧差分+TargetVelSmooth
@@ -250,7 +252,7 @@ void AFpvWarHud::DrawLocks(float Sc)
 			// 跟随 N 键攻击 HUD 开关; 死亡横幅 (bAirframeLost) 期不叠画。
 			if (bAttackHud && !(WarGM.IsValid() && WarGM->bAirframeLost))
 			{
-				const FVector Lp = V.T->GetLockPoint();
+				const FVector Lp = V.LP;
 				const double NowTL = W->GetRealTimeSeconds();
 				if (LeaderPrevTgt.Get() != V.T)   // 换目标: 重置差分 (首帧速度=0 → 暂判静态, 无 NaN 无尖峰)
 				{
@@ -314,25 +316,24 @@ void AFpvWarHud::DrawLocks(float Sc)
 		}
 	}
 
-	// ---- 第三遍: 屏幕外目标 → 边缘指向箭头 (相机基向量手工投影, 含背后目标)
+	// ---- 第三遍: 屏幕外候选 → 边缘指向箭头 (相机基向量手工投影, 含背后目标; §39 含在局平台)
 	const FRotator CamRot = CM->GetCameraRotation();
 	const FRotationMatrix CamMat(CamRot);
 	const FVector RV = CamMat.GetUnitAxis(EAxis::Y), UV = CamMat.GetUnitAxis(EAxis::Z), FV = CamMat.GetUnitAxis(EAxis::X);
-	for (TActorIterator<AFpvTargetActor> It(W); It; ++It)
+	auto FeedOff = [&](AActor* A)
 	{
-		AFpvTargetActor* T = *It;
-		if (!T || !T->IsAliveFPV_Implementation()) continue;
+		if (!FpvEngage::Alive(A)) return;
 		bool bAlready = false;
-		for (const FVis& V : Vis) if (V.T == T) { bAlready = true; break; }
-		if (bAlready) continue;
-		const FVector LP = T->GetLockPoint();
+		for (const FVis& V : Vis) if (V.T == A) { bAlready = true; break; }
+		if (bAlready) return;
+		const FVector LP = FpvEngage::LockPoint(A);
 		const FVector Dir = LP - CamLoc;
 		const float Dist = float(Dir.Size());
-		if (Dist < 1.f) continue;
+		if (Dist < 1.f) return;
 		const float Z = FVector::DotProduct(Dir, FV);
 		FVector2D D(FVector::DotProduct(Dir, RV), -FVector::DotProduct(Dir, UV));
 		if (Z <= 0.f) D = -D;   // 目标在身后: 透视投影翻转
-		if (D.IsNearlyZero()) continue;
+		if (D.IsNearlyZero()) return;
 		D.Normalize();
 		// 与内缩 70px 的屏幕矩形求交
 		const float MX = Cx - 70.f * Sc, MY = Cy - 70.f * Sc;
@@ -344,7 +345,9 @@ void AFpvWarHud::DrawLocks(float Sc)
 		DrawLine(P.X, P.Y, P.X - (D.X * 16.f - Perp.X * 8.f) * Sc, P.Y - (D.Y * 16.f + Perp.Y * 8.f) * Sc, Dim, 2.f);
 		DrawLine(P.X, P.Y, P.X - (D.X * 16.f + Perp.X * 8.f) * Sc, P.Y - (D.Y * 16.f - Perp.Y * 8.f) * Sc, Dim, 2.f);
 		TxtLocal(Canvas, FString::Printf(TEXT("%.0fm"), Dist / 100.f), P.X - D.X * 26.f * Sc, P.Y - D.Y * 26.f * Sc, Dim, 0.7f, true);
-	}
+	};
+	for (TActorIterator<AFpvTargetActor> It(W); It; ++It) FeedOff(*It);
+	for (TActorIterator<AFpvCombatPlatform> It(W); It; ++It) FeedOff(*It);
 }
 
 void AFpvWarHud::HandleKill(FName Kind, int32 ScoreValue)

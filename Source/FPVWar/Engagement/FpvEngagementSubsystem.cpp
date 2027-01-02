@@ -1,6 +1,7 @@
 // FPV War — P7 交战/锁定权威状态实现. 见头文件设计说明.
 #include "FpvEngagementSubsystem.h"
 #include "../Combat/FpvTargetActor.h"
+#include "FpvEngageTarget.h"   // §39 统一目标访问器 (选靶候选 = 目标 ∪ 在局平台)
 #include "../Combat/FpvDetonationComponent.h"
 #include "FpvQuadPawn.h"
 #include "GameFramework/PlayerController.h"
@@ -81,20 +82,22 @@ void UFpvEngagementSubsystem::ReportThreatClear(AActor* Holder)
 }
 
 // ------------------------------------------------------------------------------------------------ 主 Tick
-// FPV_AUTO_ENGAGE 演示: 选一个交战目标喂机体自动平推 (优先雷达站, 逼近中顺带触发敌方 THREAT 锁; 否则最近存活目标)
-static AFpvTargetActor* PickDemoTarget(UWorld* W, const FVector& From)
+// FPV_AUTO_ENGAGE 演示: 选一个交战候选喂机体自动平推 (威胁类序: 雷达(任务既定)>在局作战平台>其它固定目标, 类内取最近)。
+// §39: 候选面扩至在局平台 (AFpvCombatPlatform) —— "主动索敌"接入我方交战 AI 的实装点。
+static AActor* PickEngageTarget(UWorld* W, const FVector& From)
 {
-	AFpvTargetActor* Radar = nullptr; float RadarD = 1e18f;
-	AFpvTargetActor* Near  = nullptr; float NearD  = 1e18f;
-	for (TActorIterator<AFpvTargetActor> It(W); It; ++It)
+	AActor* Best = nullptr; int32 BestCls = 100; float BestD = 1e18f;
+	auto Feed = [&](AActor* A)
 	{
-		AFpvTargetActor* T = *It;
-		if (!T || !T->IsAliveFPV_Implementation()) continue;
-		const float D = static_cast<float>((T->GetLockPoint() - From).Size());
-		if (D < NearD) { NearD = D; Near = T; }
-		if (T->TargetKind == TEXT("radar") && D < RadarD) { RadarD = D; Radar = T; }
-	}
-	return Radar ? Radar : Near;
+		if (!FpvEngage::Alive(A)) return;
+		const int32 C = FpvEngage::ThreatClass(A);
+		const float D = static_cast<float>((FpvEngage::LockPoint(A) - From).Size());
+		if (C < BestCls || (C == BestCls && D < BestD)) { BestCls = C; BestD = D; Best = A; }
+	};
+	for (TActorIterator<AFpvTargetActor> It(W); It; ++It) Feed(*It);
+	for (TActorIterator<AFpvCombatPlatform> It(W); It; ++It) Feed(*It);
+	if (Best) UE_LOG(LogTemp, Display, TEXT("[ENG] ▶ 出击目标 = %s (类=%d 距=%.0fm)"), *FpvEngage::Label(Best), BestCls, BestD / 100.f);
+	return Best;
 }
 
 void UFpvEngagementSubsystem::Tick(float Dt)
@@ -118,10 +121,11 @@ void UFpvEngagementSubsystem::Tick(float Dt)
 			if (AFpvQuadPawn* Q = Cast<AFpvQuadPawn>(P))
 			{
 				// 黏性单目标: 一出击只咬一个靶, 不中途换靶 → 消除相机/机体 180° 反复翻转的"失控螺旋"观感
-				if (!DemoTarget.IsValid()) DemoTarget = PickDemoTarget(W, Q->GetActorLocation());
-				if (AFpvTargetActor* T = DemoTarget.Get())
+				if (!DemoTarget.IsValid()) DemoTarget = PickEngageTarget(W, Q->GetActorLocation());
+				if (AActor* T = DemoTarget.Get())
 				{
-					const FVector Aim = T->GetLockPoint();
+					const bool bPlatform = T->IsA<AFpvCombatPlatform>();   // §39: 在局平台=实弹结算, 靶场固定靶=纯特效留场循环
+					const FVector Aim = FpvEngage::LockPoint(T);
 					const FVector Here = Q->GetActorLocation();
 					const float D3 = static_cast<float>((Aim - Here).Size());
 					const float Dxy = static_cast<float>(FVector(Aim.X - Here.X, Aim.Y - Here.Y, 0.f).Size());
@@ -129,12 +133,13 @@ void UFpvEngagementSubsystem::Tick(float Dt)
 					{
 						if (UFpvDetonationComponent* FX = NewObject<UFpvDetonationComponent>(Q))
 						{
-							FX->DamageRadiusCm = 500.f; FX->MaxDamage = 0.f;   // 纯特效, 靶留场可循环演示
+							FX->DamageRadiusCm = 500.f; FX->MaxDamage = bPlatform ? 120.f : 0.f;   // §39: 平台吃 M9 毁伤结算 (部件/树传递全活)
 							FX->RegisterComponent();
 							FX->TriggerDetonation(Aim, Q);
 							FX->DestroyComponent();
 						}
-						UE_LOG(LogTemp, Display, TEXT("[ENG] 💥 演示命中 %s → 复位下一出击"), *T->TargetKind.ToString());
+						UE_LOG(LogTemp, Display, TEXT("[ENG] 💥 演示命中 %s%s → 复位下一出击"),
+							bPlatform ? TEXT("在局平台 ") : TEXT(""), *FpvEngage::Label(T));   // §39: 平台走上方 120 实伤结算, 固定靶纯特效
 						Q->ResetToStart();
 						DemoTarget.Reset();
 					}
@@ -150,8 +155,8 @@ void UFpvEngagementSubsystem::Tick(float Dt)
 			}
 	}
 
-	// 1) 玩家武器锁定: 相机前向 + 距离选最近-in-锥目标 (无 viewport)
-	AFpvTargetActor* Best = nullptr;
+	// 1) 玩家武器锁定: 相机前向 + 距离选最近-in-锥候选 (目标 ∪ 在局平台; 无 viewport)
+	AActor* Best = nullptr;
 	if (const APlayerController* PC = W->GetFirstPlayerController())
 		if (const APlayerCameraManager* Cam = PC->PlayerCameraManager)
 		{
@@ -161,7 +166,7 @@ void UFpvEngagementSubsystem::Tick(float Dt)
 		}
 
 	// 2) 锁定状态机 (None/Acquiring/Locked) — commit 先于 broadcast
-	const AFpvTargetActor* Prev = PlayerTrack.Get();
+	const UObject* Prev = PlayerTrack.Get();
 	if (Best)
 	{
 		LostTimer = 0.f;
@@ -170,7 +175,7 @@ void UFpvEngagementSubsystem::Tick(float Dt)
 			if (PlayerLockState == EFpvLockState::Acquiring)
 			{
 				PlayerProgress += Dt / FMath::Max(LockHoldSec, 0.01f);
-				if (PlayerProgress >= 1.f) { PlayerProgress = 1.f; PlayerLockState = EFpvLockState::Locked; OnPlayerLockAcquired.Broadcast(Best); UE_LOG(LogTemp, Display, TEXT("[ENG] LOCK ✓ 锁定 %s (锥内保持 %.1fs)"), *Best->TargetKind.ToString(), LockHoldSec); }
+				if (PlayerProgress >= 1.f) { PlayerProgress = 1.f; PlayerLockState = EFpvLockState::Locked; OnPlayerLockAcquired.Broadcast(Best); UE_LOG(LogTemp, Display, TEXT("[ENG] LOCK ✓ 锁定 %s (锥内保持 %.1fs)"), *FpvEngage::Label(Best), LockHoldSec); }
 			}
 		}
 		else
@@ -178,7 +183,7 @@ void UFpvEngagementSubsystem::Tick(float Dt)
 			// 新目标(或首次): 重新捕获; 若原为锁定态视为破锁→重捕 (终端退出在下方统一处理)
 			const bool bNewAcq = (PlayerLockState != EFpvLockState::Acquiring);
 			PlayerTrack = Best; PlayerLockState = EFpvLockState::Acquiring; PlayerProgress = Dt / FMath::Max(LockHoldSec, 0.01f);
-			if (bNewAcq) UE_LOG(LogTemp, Display, TEXT("[ENG] 捕获中… 候选 %s (前向锥内, ≤%.0fm)"), *Best->TargetKind.ToString(), MaxLockRangeCm / 100.f);
+			if (bNewAcq) UE_LOG(LogTemp, Display, TEXT("[ENG] 捕获中… 候选 %s (前向锥内, ≤%.0fm)"), *FpvEngage::Label(Best), MaxLockRangeCm / 100.f);
 		}
 	}
 	else if (PlayerLockState != EFpvLockState::None)
@@ -195,7 +200,7 @@ void UFpvEngagementSubsystem::Tick(float Dt)
 	}
 
 	// 3) 终端攻击 (滞回: 锁定+接近+距离内进; 距离>进×margin 或 非锁定 退). 世界空间, 与 HUD 缩放无关.
-	if (AFpvTargetActor* T = PlayerTrack.Get())
+	if (AActor* T = Cast<AActor>(PlayerTrack.Get()))   // §39: 候选泛型后按 Actor 用 (候选按构造皆 Actor)
 	{
 		if (const APawn* Pawn = W->GetFirstPlayerController() ? W->GetFirstPlayerController()->GetPawn() : nullptr)
 		{
@@ -203,7 +208,7 @@ void UFpvEngagementSubsystem::Tick(float Dt)
 			// 取仿真真速度 GetWorldVelocityUe() (=Sim.vel×100, cm/s)。非 QuadSim pawn 兜底用 GetVelocity()(同为 cm/s)。
 			FVector PawnVel = Pawn->GetVelocity();
 			if (const AFpvQuadPawn* Q = Cast<AFpvQuadPawn>(Pawn)) PawnVel = Q->GetWorldVelocityUe();
-			const FVector ToT = T->GetLockPoint() - Pawn->GetActorLocation();
+			const FVector ToT = FpvEngage::LockPoint(T) - Pawn->GetActorLocation();
 			const float Range = ToT.Size();
 			const float Closing = FVector::DotProduct(PawnVel, ToT.GetSafeNormal());   // cm/s, >0 接近
 			const float CloseNeed = TerminalClosingMps * 100.f;   // 阈值 m/s→cm/s, 与 PawnVel 同单位
@@ -226,23 +231,57 @@ void UFpvEngagementSubsystem::Tick(float Dt)
 	if (bPruned && ThreatHolders.Num() == 0) OnThreatCleared.Broadcast();
 }
 
-// ------------------------------------------------------------------------------------------------ 最近最居中候选
-AFpvTargetActor* UFpvEngagementSubsystem::SelectBest(const FVector& CamLoc, const FVector& CamFwd) const
+// ------------------------------------------------------------------------------------------------ 最近最居中候选 (§39: 目标 ∪ 在局平台)
+AActor* UFpvEngagementSubsystem::SelectBest(const FVector& CamLoc, const FVector& CamFwd) const
 {
 	const float CosCone = FMath::Cos(FMath::DegreesToRadians(LockConeHalfDeg));
-	AFpvTargetActor* Best = nullptr;
+	AActor* Best = nullptr;
 	float BestScore = TNumericLimits<float>::Max();
-	for (TActorIterator<AFpvTargetActor> It(GetWorld()); It; ++It)
+	auto Feed = [&](AActor* A)
 	{
-		AFpvTargetActor* T = *It;
-		if (!T || !T->IsAliveFPV_Implementation()) continue;
-		const FVector To = T->GetLockPoint() - CamLoc;
+		if (!FpvEngage::Alive(A)) return;
+		const FVector To = FpvEngage::LockPoint(A) - CamLoc;
 		const float Dist = To.Size();
-		if (Dist < 200.f || Dist > MaxLockRangeCm) continue;
+		if (Dist < 200.f || Dist > MaxLockRangeCm) return;
 		const float CosAng = FVector::DotProduct(CamFwd, To / Dist);
-		if (CosAng < CosCone) continue;   // 不在锁定前向锥内
+		if (CosAng < CosCone) return;   // 不在锁定前向锥内
 		const float Score = Dist / FMath::Max(CosAng, 0.2f);   // 更居中且更近者胜
-		if (Score < BestScore) { BestScore = Score; Best = T; }
-	}
+		if (Score < BestScore) { BestScore = Score; Best = A; }
+	};
+	for (TActorIterator<AFpvTargetActor> It(GetWorld()); It; ++It) Feed(*It);
+	for (TActorIterator<AFpvCombatPlatform> It(GetWorld()); It; ++It) Feed(*It);
 	return Best;
+}
+
+// ------------------------------------------------------------------------------------------------ §39 冒烟钩子 (env FPV_TEST_ENGAGE)
+// 实跑真实选靶权威面 (SelectBest/PickEngageTarget 同款逻辑直调), 只打日志零副作用。
+// 期望证据: ①候选面含在局平台 (在局平台数>0); ②平台近距正对锥内 → 候选=该平台 (平台已入锁定管线)。
+void UFpvEngagementSubsystem::TestEngageScan()
+{
+	UWorld* W = GetWorld();
+	if (!W) return;
+
+	int32 nTargets = 0, nPlatforms = 0;
+	AFpvCombatPlatform* Probe = nullptr;
+	for (TActorIterator<AFpvTargetActor> It(W); It; ++It) if (FpvEngage::Alive(*It)) ++nTargets;
+	for (TActorIterator<AFpvCombatPlatform> It(W); It; ++It)
+		if (FpvEngage::Alive(*It)) { ++nPlatforms; if (!Probe) Probe = *It; }
+	UE_LOG(LogTemp, Display, TEXT("[ENG-TEST] 候选面: 固定靶=%d 在局平台=%d"), nTargets, nPlatforms);
+
+	if (Probe)
+	{
+		const FVector LP = FpvEngage::LockPoint(Probe);
+		const FVector From = LP + FVector(1000.f, 0.f, 800.f);   // ~12.8m (绕开 <2m 近距剔除), 正对平台
+		const AActor* C = SelectBest(From, (LP - From).GetSafeNormal());
+		const bool bHit = (C == Probe);
+		UE_LOG(LogTemp, Display, TEXT("[ENG-TEST] 锥内选择=%s 类=%d 距离=%.1fm 命中平台=%d %s"),
+			C ? *FpvEngage::Label(C) : TEXT("null"),
+			C ? FpvEngage::ThreatClass(C) : -1,
+			C ? static_cast<float>((FpvEngage::LockPoint(C) - From).Size()) / 100.f : -1.f,
+			bHit ? 1 : 0, bHit ? TEXT("→ 在局平台已入我方交战锁定管线") : TEXT("→ ⚠ 平台未入候选(检查选靶器)"));
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[ENG-TEST] 无在局平台可探 (检查 manifest/FPV_PLATFORMS)"));
+	}
 }

@@ -8,6 +8,7 @@
 #include "Tracking/FpvTrackManager.h"
 #include "Mission/FpvEconomySubsystem.h"
 #include "Engagement/FpvCombatAudioSubsystem.h"
+#include "Engagement/FpvEngagementSubsystem.h"   // §39 选靶冒烟钩子 TestEngageScan
 #include "Hud/FpvWarHud.h"
 #include "FpvQuadPawn.h"
 #include "FpvFlightField.h"
@@ -1072,6 +1073,11 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 	}
 	UE_LOG(LogTemp, Display, TEXT("[PLAT] 任务#%d 在局平台生成 %d 台 (manifest=%s)"),
 		MissionIndex, Spawned, *FPaths::GetCleanFilename(ManifestPath));
+
+	// §39 冒烟钩子: 平台已在场 → 实跑交战选靶权威面打证据日志 (零副作用)
+	if (!FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_ENGAGE")).IsEmpty())
+		if (UFpvEngagementSubsystem* Eng = GetWorld()->GetSubsystem<UFpvEngagementSubsystem>())
+			Eng->TestEngageScan();
 }
 
 void AFpvWarGameMode::TestPlatformZap()

@@ -19,7 +19,9 @@ enum class EFpvLockState : uint8 { None = 0, Acquiring = 1, Locked = 2 };
 UENUM(BlueprintType)
 enum class EFpvLockProfile : uint8 { Relaxed = 0, Normal = 1, Tactical = 2 };
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnFpvPlayerLock,  class AFpvTargetActor*, Target);   // →Locked (锁成立, 带目标)
+// §39: 目标泛型化 UObject* (AFpvTargetActor ∪ AFpvCombatPlatform, 皆 IFpvDamageable)。
+// 消费方需要具体类信息 (标签/血) 走 FpvEngageTarget.h 访问器, 不依赖静态类型。
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnFpvPlayerLock,  UObject*, Target);   // →Locked (锁成立, 带目标)
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnFpvPlayerUnlock);                                           // Locked→None (断裂)
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnFpvTerminalEnter);                                          // 进终端攻击 (循环告警起)
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnFpvTerminalExit);                                           // 退终端 (循环告警止; 滞回退出或破锁)
@@ -36,7 +38,8 @@ public:
 	virtual void Tick(float DeltaTime) override;
 
 	// ---- 玩家武器锁定 (HUD 符号 / 音频读) ----
-	AFpvTargetActor* GetPlayerTrack() const { return PlayerTrack.Get(); }
+	/** §39 泛型: 返回 AFpvTargetActor 或 AFpvCombatPlatform (皆 IFpvDamageable), 判型/读取走 FpvEngage 访问器 */
+	UObject* GetPlayerTrack() const { return PlayerTrack.Get(); }
 	EFpvLockState GetPlayerLockState() const { return PlayerLockState; }
 	float GetPlayerLockProgress() const { return PlayerProgress; }   // 0..1 捕获进度
 	bool IsTerminal() const { return bTerminal; }
@@ -75,15 +78,16 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "FPV|Engagement") FOnFpvThreatCleared  OnThreatCleared;
 
 private:
-	TWeakObjectPtr<AFpvTargetActor> PlayerTrack;
 	EFpvLockState PlayerLockState = EFpvLockState::None;
 	float PlayerProgress = 0.f;     // 0..1
 	float LostTimer = 0.f;          // 候选丢失累计 (容差)
 	bool  bTerminal = false;        // 终端攻击滞回态
 
+	// §39: 玩家武器候选含 AFpvTargetActor 与 AFpvCombatPlatform (在局平台) → 弱指针泛型化
 	bool  bAutoDemo = false;        // FPV_AUTO_ENGAGE: 演示自动接战驱动开 (env 首帧解析一次)
 	bool  bAutoDemoResolved = false;
-	TWeakObjectPtr<AFpvTargetActor> DemoTarget;   // 演示黏性单目标 (每出击锁一个, 不中途换靶→消除 180° 翻转失控螺旋)
+	TWeakObjectPtr<UObject> PlayerTrack;   // §39 泛型 (原 AFpvTargetActor)
+	TWeakObjectPtr<AActor> DemoTarget;   // 演示黏性单目标 (候选按构造皆 Actor; §39 泛型=目标∪平台) 每出击一个, 不中途换靶→消除 180° 翻转失控螺旋
 	IConsoleVariable* CVarLockProfile = nullptr;  // FPV.LockProfile (与 GUI 下拉同步)
 
 	TSet<TWeakObjectPtr<AActor>> ThreatHolders;
@@ -91,6 +95,10 @@ private:
 	/** 按 LockProfile 写 LockConeHalfDeg/LockHoldSec/LockBreakSec (Relaxed/Normal/Tactical) */
 	void ApplyLockProfile();
 
-	/** 相机前向锥内、范围内、活的目标 → 最近最居中者 (打分=距离/cos角); 无则 null */
-	AFpvTargetActor* SelectBest(const FVector& CamLoc, const FVector& CamFwd) const;
+	/** 相机前向锥内、范围内、活的候选 (目标 ∪ 在局平台, §39) → 最近最居中者 (打分=距离/cos角); 无则 null */
+	AActor* SelectBest(const FVector& CamLoc, const FVector& CamFwd) const;
+
+public:
+	/** §39 冒烟钩子 (env FPV_TEST_ENGAGE): 实跑真实选靶权威面并打 [ENG-TEST] 证据日志, 无副作用 */
+	void TestEngageScan();
 };

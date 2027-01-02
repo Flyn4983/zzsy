@@ -839,7 +839,8 @@
   缺失不上场（机检钉死：补词条时强制同步更新登记）**→ §37 以 manual_configured
   灰盒词条入场兑现**；②灰盒为灰盒级占位，
   真实资产到位后按 asset_path 替换（灰盒尺寸启发段随之下线）；③在局平台
-  暂不参与我方交战 AI 目标选择（爆点/高炮被动可击已通，主动索敌登记后续）
+  暂不参与我方交战 AI 目标选择（爆点/高炮被动可击已通，主动索敌登记后续）**→ §39 选靶/
+  锁定/HUD 三路候选面泛型化兑现**
 
 ### 37. 无人狗灰盒入场：manual_configured 词条管线开线（新装备只改配置端到端验证）
 - §36 登记缺口①兑现：真实四足资产缺失不变，但**部件树/毁伤参数不再缺席**——
@@ -893,3 +894,36 @@
 - 机检 +5（`test_platform_infield.py::TestDamageTreeWiring`：装载器映射/
   建树防悬挂/关键性单一权威/传递日志面/狗父链实装+全词条字段贯通）。
   全量 **1178 passed**
+
+### 39. 在局平台接入我方交战 AI 目标选择（消解 §36 缺口③：主动索敌）
+- **候选面泛型化**：选靶/锁定/HUD 三路从 `AFpvTargetActor` 单类扩为
+  `目标 ∪ 在局平台`（皆 `IFpvDamageable`）。统一访问器新头
+  `Engagement/FpvEngageTarget.h`：威胁类序（雷达 0=任务既定 > 在局平台 1 >
+  其它固定靶 2；保留雷达优先旧演示语义）/存活/锁定点（TargetActor 用其 hull
+  偏置点，平台兜底 根+0.6m）/展示名（TargetKind vs PlatformId）/血比——
+  全部 `Execute_` 桥接读接口（§36 教训②），新增可伤害类=只加分支
+- **锁定权威**（子系统）：`PlayerTrack→TWeakObjectPtr<UObject>`、
+  `DemoTarget→TWeakObjectPtr<AActor>`（候选按构造皆 Actor）、
+  `FOnFpvPlayerLock(UObject*)`、`SelectBest` 双 `TActorIterator` 扫描；
+  音频槽 `HandlePlayerLockAcquired(UObject*)` 同步改签（该槽只吹锁音不读目标）。
+  `PickDemoTarget` 重写为 `PickEngageTarget`（类序+类内最近打分，每次出击打
+  `[ENG] ▶ 出击目标=…(类=… 距=…)` 证据面）
+- **演示接战实伤分支**：命中在局平台 `MaxDamage=120` 走 M9 毁伤结算
+  （部件/树传递全活），固定靶维持纯特效留场循环（旧语义不动）
+- **HUD 泛型**：`FVis{UObject* T; LP; Label; Health0;…}` 预取字段，投影收集
+  与屏外边缘箭头两遍皆双类扫描；键框差分测速成员 `LeaderPrevTgt` 泛型化；
+  具体类指针调用（`V.T->`/`IsAliveFPV_Implementation`）在 HUD 清零
+- **冒烟钩子** `FPV_TEST_ENGAGE=1`→`TestEngageScan()`：实跑真实 SelectBest
+  零副作用，打 `[ENG-TEST]` 候选面计数 + 近距正对锥内选择断言
+- 冒烟实证（rc=124，零 Fatal）：`[ENG-TEST] 候选面: 固定靶=5 在局平台=4` +
+  `锥内选择=apc-8x8 类=1 命中平台=1 → 在局平台已入我方交战锁定管线`；
+  **更有自然端到端**：启动相机前向锥自行 `捕获中… 候选 apc-8x8` →
+  `LOCK ✓ 锁定 apc-8x8`（无任何测试强制，真实玩家锁定管线咬住在局装甲车）；
+  ZAP 三拍/毁伤树传递照旧全活
+- 机检 +13（`tests/test_engage_infield.py`：访问器桥接/类序/锁定点分发/
+  权威类型泛型化不回流/双类扫描/实伤分支/消费方改签/HUD 具体类调用清零/
+  env 闸）。全量 **1191 passed**
+- 残留登记：①在局平台暂不为**敌方**（高炮/雷达）所猎——敌索敌仍只对我方机体，
+  双向阵营对抗登记后续；②平台锁定点兜底 根+0.6m 系灰盒常数，真实资产到位后
+  可改读包围盒；③演示对平台实伤 120 为拍定值（无真实弹药数据——平台本身即
+  试验场，参数入调参面即可）

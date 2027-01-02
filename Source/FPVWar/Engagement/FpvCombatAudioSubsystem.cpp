@@ -79,7 +79,7 @@ void UFpvCombatAudioSubsystem::Deinitialize()
 
 // ------------------------------------------------------------------------------------------------ 六个回调 (边沿 → 起停)
 
-void UFpvCombatAudioSubsystem::HandlePlayerLockAcquired(AFpvTargetActor* /*LockedTarget*/)
+void UFpvCombatAudioSubsystem::HandlePlayerLockAcquired(UObject* /*LockedTarget*/)   // §39 委托泛型化; 本槽只吹锁音不读目标
 {
 	StartCue(SoundLockBeep, bTriedLockBeep, GLockBeepAsset, LockHandle, LockBeepPeriodSec);
 }

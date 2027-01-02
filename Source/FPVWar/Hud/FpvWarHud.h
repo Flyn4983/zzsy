@@ -82,7 +82,7 @@ private:
 	float GPitchRateRadS = 0.f;                     // 平滑后俯仰角速率 (rad/s)
 
 	// P6 拟真·目标速度估计状态: AFpvTargetActor 无速度 API → 锁定点帧间差分+平滑; 换目标即重置
-	TWeakObjectPtr<AFpvTargetActor> LeaderPrevTgt;  // 上一帧键定目标 (变化→重置差分)
+	TWeakObjectPtr<UObject> LeaderPrevTgt;  // 上一帧键定目标 (§39 泛型: 目标 或 在局平台; 变化→重置差分)
 	FVector LeaderPrevLockPos = FVector::ZeroVector; // 上一帧锁定点 (世界 cm)
 	double  LeaderPrevT = 0.0;                      // 上一帧时刻 (RealTimeSeconds)
 	FVector LeaderVelCmS = FVector::ZeroVector;     // 平滑后锁定点速度 (cm/s, UE 世界系)

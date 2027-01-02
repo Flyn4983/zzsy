@@ -46,7 +46,7 @@ public:
 
 private:
 	// ---- 六个委托回调 (必须 UFUNCTION 才能 AddDynamic; 签名逐字对上 FpvEngagementSubsystem.h 的委托声明) ----
-	UFUNCTION() void HandlePlayerLockAcquired(AFpvTargetActor* LockedTarget);
+	UFUNCTION() void HandlePlayerLockAcquired(UObject* LockedTarget);   // §39: 委托参数泛型化 (原 AFpvTargetActor*)
 	UFUNCTION() void HandlePlayerLockBroken();
 	UFUNCTION() void HandlePlayerTerminalEnter();
 	UFUNCTION() void HandlePlayerTerminalExit();
