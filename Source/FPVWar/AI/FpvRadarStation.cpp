@@ -8,6 +8,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "../Combat/FpvCombatPlatform.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "../Engagement/FpvEngagementSubsystem.h"
 
@@ -90,6 +91,34 @@ AFpvQuadPawn* AFpvRadarStation::FindCandidate() const
 	return Best;
 }
 
+AFpvCombatPlatform* AFpvRadarStation::FindCandidateSurface() const
+{
+	UWorld* W = GetWorld();
+	if (!W) return nullptr;
+	const FVector Eye = GetActorLocation() + FVector(0.f, 0.f, 300.f);   // 同空中链: 桅杆顶
+
+	AFpvCombatPlatform* Best = nullptr;
+	float BestDist = SurfaceDetectRangeCm;
+	for (TActorIterator<AFpvCombatPlatform> It(W); It; ++It)
+	{
+		AFpvCombatPlatform* P = *It;
+		if (!P || !P->IsAliveFPV_Implementation()) continue;
+		const FVector T = P->GetActorLocation();
+		const float Dist = float((T - GetActorLocation()).Size());
+		if (Dist > BestDist) continue;
+		// LOS 同空中链口径 (场地豁免随 bLosIgnoreTerrain); 平台有 BlockAll 碰撞体,
+		// 射线终点命中目标自身算通视 (AAA 自家对地 LOS 同款判定)
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(FpvRadarSurfLos), false, this);
+		Params.AddIgnoredActor(this);
+		if (bLosIgnoreTerrain)
+			for (TActorIterator<AFpvFlightField> FIt(W); FIt; ++FIt) Params.AddIgnoredActor(*FIt);
+		FHitResult Hit;
+		if (W->LineTraceSingleByChannel(Hit, Eye, T, ECC_Visibility, Params) && Hit.GetActor() != P) continue;
+		Best = P; BestDist = Dist;
+	}
+	return Best;
+}
+
 void AFpvRadarStation::ShareToGuns()
 {
 	UWorld* W = GetWorld();
@@ -167,4 +196,32 @@ void AFpvRadarStation::Tick(float Dt)
 	}
 
 	ShareToGuns();
+
+	// §52 地面探测链: 发现即通报 600m 预警网 (与空中共享同网同半径口径); 默认 0=休眠
+	// 存量零变。通报最近一台 (与空中链同款单目标喂法), 高炮四道门自裁 (§50 主开关仍在)
+	if (SurfaceDetectRangeCm > 0.f)
+	{
+		AFpvCombatPlatform* Surf = FindCandidateSurface();
+		if (Surf != SurfaceNotified)
+		{
+			if (Surf)
+			{
+				UE_LOG(LogTemp, Display, TEXT("[RADAR] detect plat=%s dist=%.0fm → 预警网通报"),
+					*Surf->GetPlatformId(), float((Surf->GetActorLocation() - GetActorLocation()).Size()) / 100.f);
+			}
+			else
+			{
+				UE_LOG(LogTemp, Display, TEXT("[RADAR] surface lost (无可探地面平台)"));
+			}
+			SurfaceNotified = Surf;
+		}
+		if (Surf)
+		{
+			for (TActorIterator<AFpvAntiAirGun> It(W); It; ++It)
+			{
+				if (float((It->GetActorLocation() - GetActorLocation()).Size()) > 60000.f) continue;
+				IFpvAntiAirAware::Execute_NotifyRadarSurface(*It, Surf);
+			}
+		}
+	}
 }

@@ -105,6 +105,9 @@ public:
 
 	/** 雷达预警网: 共享目标 (优先级高于自身感知; null → 撤销) */
 	virtual void NotifyRadarTarget_Implementation(AFpvQuadPawn* Quad) override;
+	/** §52 雷达喂地靶: 空中优先/对地链休眠时不理; 已有猎物不抢; 距离不受自家 SurfaceSightCm
+	 *  限制 (预警网=看得远, 弹道够不够由物理面裁) */
+	virtual void NotifyRadarSurface_Implementation(AFpvCombatPlatform* Plat) override;
 
 protected:
 	virtual void BeginPlay() override;

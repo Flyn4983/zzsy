@@ -411,6 +411,22 @@ void AFpvAntiAirGun::NotifyRadarTarget_Implementation(AFpvQuadPawn* Quad)
 	RadarFeedAge = 0.f;   // 每次共享刷新保鲜计时
 }
 
+void AFpvAntiAirGun::NotifyRadarSurface_Implementation(AFpvCombatPlatform* Plat)
+{
+	// §52 雷达地面通报 → 接管为对地猎物。四道门:
+	// ① 猎物有效且活; ② 空中优先 (Target 非空则对地链整体休眠, §50 同款原则);
+	// ③ 对地交战总开关 SurfaceSightCm>0 (env 不设=雷达喂了也不打, §50 语义保持);
+	// ④ 已有猎物不抢 (雷达每拍都喂, 抢会造成猎物抖动)。
+	// 距离不复查自家视距——预警网的意义就是看得远, 弹道够不够由物理面裁 (登记口径)。
+	if (!Plat || !Plat->IsAliveFPV_Implementation()) return;
+	if (Target || SurfaceTarget || SurfaceSightCm <= 0.f) return;
+	SurfaceTarget = Plat;
+	SurfBurstLeft = BurstRounds;
+	SurfLosTimer = 0.f;
+	UE_LOG(LogTemp, Display, TEXT("[AAA] acquire plat=%s src=radar dist=%.0fm (预警网喂地靶, 自家视距外也咬)"),
+		*Plat->GetPlatformId(), float((Plat->GetActorLocation() - FireOrigin()).Size()) / 100.f);
+}
+
 void AFpvAntiAirGun::ApplyAmmoRow()
 {
 	// 优先级: CVar/命令行 -FCAmmo= > 枪上 UPROPERTY AmmoRowName (后者是编辑器/蓝图入口, 前者是试验场入口)。

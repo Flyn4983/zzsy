@@ -655,6 +655,16 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 		UGameplayStatics::FinishSpawningActor(R, Xf);
 		R->OnTargetDestroyed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleTargetDestroyed);
 		Targets.Add(R);
+		// §52 配置面: FPV_RADAR_SURFACE_M=<米> → 雷达地面探测视距 (默认不设=只盯空, 存量零变;
+		//  与 §50 FPV_AAA_SURFACE_M 高炮开关正交: 雷达可探而高炮不打=只听不打)
+		{
+			static const float SurfRadar = FCString::Atof(*FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_RADAR_SURFACE_M")));
+			if (SurfRadar > 0.f)
+			{
+				R->SurfaceDetectRangeCm = SurfRadar * 100.f;
+				UE_LOG(LogTemp, Display, TEXT("[RADAR] #%d surface-detect=%.0fm (猎在局平台, 发现即通报预警网)"), i, SurfRadar);
+			}
+		}
 	}
 
 	// ---- 高炮群: 方位 = 首雷达方位 + 20°(g+1), 半径 295m — 对原点 ≤350m 自身可视,

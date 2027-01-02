@@ -7,6 +7,7 @@
 #include "FpvAntiAirAware.generated.h"
 
 class AFpvQuadPawn;
+class AFpvCombatPlatform;
 
 UINTERFACE(MinimalAPI)
 class UFpvAntiAirAware : public UInterface
@@ -22,4 +23,8 @@ public:
 	/** 雷达共享目标 (Quad=null → 撤销共享, 回到自身感知) */
 	UFUNCTION(BlueprintNativeEvent, Category = "FPV|AAA")
 	void NotifyRadarTarget(AFpvQuadPawn* Quad);
+
+	/** §52 雷达地面探测通报 (在局平台; 只喂"发现", 不走锁定/威胁注册语义) */
+	UFUNCTION(BlueprintNativeEvent, Category = "FPV|AAA")
+	void NotifyRadarSurface(AFpvCombatPlatform* Plat);
 };

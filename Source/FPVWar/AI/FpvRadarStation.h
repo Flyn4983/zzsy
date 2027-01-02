@@ -28,6 +28,10 @@ public:
 	float LockTimeSec = 2.f;              // 持续满足条件 2s → LOCK
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Radar", meta = (ClampMin = "0.0"))
 	float LosBreakSec = 1.5f;             // 超距/LOS 断 1.5s → LOST
+	// §52 地面探测视距 (0=休眠存量零变): 在局平台是"发现即通报高炮"的电子目标,
+	//      不走锁定链/威胁注册 (那是反空威胁语义, §50 口径)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|Radar", meta = (ClampMin = "0.0"))
+	float SurfaceDetectRangeCm = 0.f;
 
 protected:
 	virtual void BeginPlay() override;
@@ -36,6 +40,8 @@ protected:
 private:
 	/** 当前可锁定的候选无人机 (存活 + 半径内 + LOS) */
 	AFpvQuadPawn* FindCandidate() const;
+	/** §52 最近可探地面平台 (存活 + SurfaceDetectRangeCm 内 + LOS; 只通报不锁定) */
+	class AFpvCombatPlatform* FindCandidateSurface() const;
 	/** 把锁定目标广播给半径 600m 内的所有高炮 (预警网) */
 	void ShareToGuns();
 
@@ -43,6 +49,7 @@ private:
 	float DishAngle = 0.f;
 
 	UPROPERTY() TObjectPtr<AFpvQuadPawn> LockedQuad;     // 当前锁定 (nullptr=未锁)
+	UPROPERTY() TObjectPtr<class AFpvCombatPlatform> SurfaceNotified;   // §52 上次通报的地面平台 (仅日志去重)
 	float LockProgress = 0.f;                            // 锁定累计 (s)
 	float LostTimer = 0.f;                               // 丢失计时 (s)
 	float ScanCooldown = 0.f;                            // 感知节拍
