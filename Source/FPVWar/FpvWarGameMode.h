@@ -120,4 +120,5 @@ private:
 	int32 ZapPhase = 0;
 	bool bSuicideHook = false, bSuicideDone = false;
 	bool bKillAllHook = false, bKillAllDone = false;
+	bool bPlatFireHook = false, bPlatFireDone = false;   // §40: 钉无人机入武装平台射程 → 平台开火实证
 };

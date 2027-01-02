@@ -23,6 +23,12 @@ public:
 	bool SetupFromRegistry(const FString& RegistryPath, const FString& InPlatformId,
 	                       float InSpeedMps, float InPatrolRadiusM);
 
+	// ---- §40 地面火力: manifest engages 开关注我对我方无人机的交战 (曳光弹复用
+	//      高炮 AFpvTracerProjectile, 弹道同款简化; 枪文件零改动)。新装备是否武装
+	//      纯配置, 零 C++ 改动。
+	void ConfigureEngagement(bool bEnable, float RangeM = 150.f, float IntervalS = 2.5f, float InShotDamage = 6.f);
+	bool IsEngagementEnabled() const { return bEngages; }
+
 	// ---- IFpvDamageable (桥接 FPlatformAssembly 毁伤树: 逐件结算+父链传递在基类)
 	virtual FFpvDamageResult ApplyFpvDamage_Implementation(const FFpvDamageRequest& Request) override;
 	virtual float GetHealthFraction_Implementation() const override;
@@ -66,4 +72,14 @@ private:
 	int32 MoveFailCount = 0;                     // 遥测: SetActorLocation 后位置未生效次数
 	FVector PrevPost = FVector::ZeroVector;      // 上一 Tick 末位置 (外部复位检测基准)
 	bool  bPrevPostValid = false;
+
+	// ---- §40 地面火力状态 (ConfigureEngagement 写入; 交战环见 EngagementTick)
+	bool  bEngages = false;
+	float EngagementRangeCm = 15000.f;
+	float FireIntervalS = 2.5f;
+	float ShotDamage = 6.f;
+	float FireCooldown = 0.f;
+	bool  bEngagingNow = false;                  // 咬上无人机边沿 → 威胁注册/解除 (THREAT 横幅同源)
+	static constexpr float ProjSpeedCmS = 9000.f;  // 弹速 90m/s (高炮同量级; 无弹种表, 弹默认判距)
+	void  EngagementTick(float Dt);
 };

@@ -99,9 +99,11 @@ void AFpvWarGameMode::BeginPlay()
 	// P4 冒烟钩子: FPV_TEST_AAA_SUICIDE / FPV_TEST_KILL_ALL → 0.2s 节拍脚本
 	bSuicideHook = !FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_AAA_SUICIDE")).IsEmpty();
 	bKillAllHook = !FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_KILL_ALL")).IsEmpty();
-	if (bSuicideHook || bKillAllHook)
+	bPlatFireHook = !FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_PLAT_FIRE")).IsEmpty();   // §40
+	if (bSuicideHook || bKillAllHook || bPlatFireHook)
 	{
-		UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: 测试钩子 on (suicide=%d kill_all=%d)"), bSuicideHook ? 1 : 0, bKillAllHook ? 1 : 0);
+		UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: 测试钩子 on (suicide=%d kill_all=%d plat_fire=%d)"),
+			bSuicideHook ? 1 : 0, bKillAllHook ? 1 : 0, bPlatFireHook ? 1 : 0);
 		GetWorldTimerManager().SetTimer(TestTimer, this, &AFpvWarGameMode::TestTick, 0.2f, true);
 	}
 
@@ -1043,6 +1045,19 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 		if ((*Eo)->TryGetNumberField(TEXT("patrol_radius_m"), D)) PatrolR = static_cast<float>(D);
 		if ((*Eo)->TryGetNumberField(TEXT("ring_min_m"), D))      RingMinM = static_cast<float>(D);
 		if ((*Eo)->TryGetNumberField(TEXT("ring_max_m"), D))      RingMaxM = static_cast<float>(D);
+		// §40 火力段 (可选): "engages": {range_m, interval_s, shot_damage} → 缺省=不武装。
+		// 新装备武装与否纯配置, 零 C++ 改动 (tank 直射/apc 速射/狗无武装侦察 同一清单表达)
+		bool bEngEntry = false;
+		float EngRangeM = 150.f, EngIntS = 2.5f, EngDmg = 6.f;
+		const TSharedPtr<FJsonObject>* Engo = nullptr;
+		if ((*Eo)->TryGetObjectField(TEXT("engages"), Engo))
+		{
+			bEngEntry = true;
+			double ED = 0.0;
+			if ((*Engo)->TryGetNumberField(TEXT("range_m"), ED))     EngRangeM = static_cast<float>(ED);
+			if ((*Engo)->TryGetNumberField(TEXT("interval_s"), ED))  EngIntS = static_cast<float>(ED);
+			if ((*Engo)->TryGetNumberField(TEXT("shot_damage"), ED)) EngDmg = static_cast<float>(ED);
+		}
 
 		for (int32 i = 0; i < Count; ++i)
 		{
@@ -1067,6 +1082,7 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 				continue;
 			}
 			UGameplayStatics::FinishSpawningActor(P, Xf);
+			if (bEngEntry) P->ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg);   // §40 火力入配置面 (置后: BeginPlay 后 PlatformId 已定, 日志带名)
 			InFieldPlatforms.Add(P);
 			++Spawned;
 		}
@@ -1174,7 +1190,31 @@ void AFpvWarGameMode::TestTick()
 		}
 	}
 
+	// FPV_TEST_PLAT_FIRE (§40): 把活无人机钉到首个武装平台 80m 前上方悬停 →
+	// 平台自持交战环开火实证 (曳光/威胁注册/掉血全走真实管线, 与高炮 suicide 钉法同款)
+	if (bPlatFireHook && !bPlatFireDone)
+	{
+		AFpvQuadPawn* Q = GetLiveQuad();
+		AFpvCombatPlatform* P = nullptr;
+		for (const TObjectPtr<AFpvCombatPlatform>& Cand : InFieldPlatforms)
+			if (Cand && Cand->IsEngagementEnabled() && Cand->IsAliveFPV_Implementation()) { P = Cand; break; }
+		if (Q && P)
+		{
+			bPlatFireDone = true;
+			FVector Flat(P->GetActorLocation().X, P->GetActorLocation().Y, 0.f);
+			const FVector TowardOrigin = Flat.IsNearlyZero() ? FVector(-1.f, 0.f, 0.f) : -Flat.GetSafeNormal();
+			const FVector Pin = P->GetActorLocation() + TowardOrigin * 8000.f + FVector(0.f, 0.f, 700.f);
+			Q->TeleportTo(Pin, Q->GetActorRotation());
+			Q->SetTestPin(true, Pin);
+			Q->Sim.pos = fpv::V3(Pin.X * 0.01, -Pin.Y * 0.01, Pin.Z * 0.01);
+			Q->Sim.vel = fpv::V3(0.0, 0.0, 0.0);
+			Q->In.armed = true;   // 悬停姿态自持 (同 suicide 钉: 否则自由落体贴出射程)
+			UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: FPV_TEST_PLAT_FIRE — 无人机钉入 %s 射程 80m, 看 [PLAT-FIRE]"),
+				*P->GetPlatformId());
+		}
+	}
+
 	// 钩子全部完成 → 关定时器省资源
-	if ((!bSuicideHook || bSuicideDone) && (!bKillAllHook || bKillAllDone))
+	if ((!bSuicideHook || bSuicideDone) && (!bKillAllHook || bKillAllDone) && (!bPlatFireHook || bPlatFireDone))
 		GetWorldTimerManager().ClearTimer(TestTimer);
 }

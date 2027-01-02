@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "_comment": "§36 平台在局化默认编成。GameMode 每任务读取生成; env FPV_PLATFORMS_JSON 覆写路径, FPV_PLATFORMS=0 关闭。装备形态字段(部件/毁伤树)只进 platform_asset_registry.json, 本清单只管在局编成(数量/环带/速度/巡逻), 新装备不改代码。",
+  "_comment": "§36 平台在局化默认编成。GameMode 每任务读取生成; env FPV_PLATFORMS_JSON 覆写路径, FPV_PLATFORMS=0 关闭。装备形态字段(部件/毁伤树)只进 platform_asset_registry.json, 本清单只管在局编成(数量/环带/速度/巡逻), 新装备不改代码。§40 起支持可选 engages 火力段(range_m/interval_s/shot_damage)→ 对我方无人机开火(曳光弹复用高炮弹道); 无该段=不武装(如侦察狗), 武装与否纯配置。",
   "registry": "plans/scenarios/platform_asset_registry.json",
   "platforms": [
     {
@@ -9,7 +9,8 @@
       "ring_min_m": 160,
       "ring_max_m": 260,
       "speed_mps": 4.0,
-      "patrol_radius_m": 40
+      "patrol_radius_m": 40,
+      "engages": { "range_m": 150, "interval_s": 1.2, "shot_damage": 6 }
     },
     {
       "platform_id": "tank_pivot",
@@ -17,7 +18,8 @@
       "ring_min_m": 200,
       "ring_max_m": 300,
       "speed_mps": 2.5,
-      "patrol_radius_m": 35
+      "patrol_radius_m": 35,
+      "engages": { "range_m": 180, "interval_s": 4.0, "shot_damage": 25 }
     },
     {
       "platform_id": "dog-quad",

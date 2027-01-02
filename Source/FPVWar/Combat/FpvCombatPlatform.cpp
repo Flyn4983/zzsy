@@ -1,6 +1,11 @@
 // FPV War — 在局平台 Actor 实现 (§36)
 #include "FpvCombatPlatform.h"
 #include "Platform/FpvPlatformAssetLoader.h"
+#include "../AI/FpvAntiAirGun.h"                 // §40 曳光弹复用 (枪本体零改动)
+#include "../Engagement/FpvEngageTarget.h"       // §40 存活/展示名统一口径
+#include "../Engagement/FpvEngagementSubsystem.h" // §40 威胁注册 (THREAT 横幅/告警音同源)
+#include "FpvQuadPawn.h"                          // §40 目标速度 (预测命中点)
+#include "EngineUtils.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -214,6 +219,13 @@ void AFpvCombatPlatform::DestroyPlatform()
 	TossDestroyedParts();         // 未抛尽的部件全部离体
 	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 整体摧毁 overall=%.0f%% parts_flung=%d 残骸存留 5s"),
 		*PlatformId, GetOverallDamageRatio() * 100.f, FlungParts.Num());
+	// 残骸期不再开火; 咬上态立即解除威胁注册 (不等 5s 回收的惰性剪枝, THREAT 横幅即刻退)
+	if (bEngagingNow)
+	{
+		bEngagingNow = false;
+		if (UFpvEngagementSubsystem* Eng = GetWorld() ? GetWorld()->GetSubsystem<UFpvEngagementSubsystem>() : nullptr)
+			Eng->ReportThreatClear(this);
+	}
 	SetLifeSpan(5.f);
 }
 
@@ -225,6 +237,75 @@ float AFpvCombatPlatform::GetHealthFraction_Implementation() const
 bool AFpvCombatPlatform::IsAliveFPV_Implementation() const
 {
 	return !bDestroyedPlatform;
+}
+
+// ---- §40 地面火力: manifest engages 开关注我对我方无人机的交战。曳光弹/命中判定
+// 整体复用高炮 AFpvTracerProjectile (线-球解析命中, 无人机无碰撞体口径一致), 枪文件
+// 零改动; 威胁注册走我方告警同一子系统 → 玩家 THREAT 横幅与告警音天然联动。
+void AFpvCombatPlatform::ConfigureEngagement(bool bEnable, float RangeM, float IntervalS, float InShotDamage)
+{
+	bEngages = bEnable;
+	EngagementRangeCm = RangeM * 100.f;   // 清单口径米 → 世界 cm
+	FireIntervalS = FMath::Max(0.2f, IntervalS);
+	ShotDamage = InShotDamage;
+	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 地面火力=%s 射程=%.0fm 射速=%.1fs/发 单发伤=%.0f"),
+		*PlatformId, bEnable ? TEXT("开") : TEXT("关"), RangeM, FireIntervalS, ShotDamage);
+}
+
+void AFpvCombatPlatform::EngagementTick(float Dt)
+{
+	if (!bEngages || bDestroyedPlatform) return;
+	UWorld* W = GetWorld();
+	if (!W) return;
+	UFpvEngagementSubsystem* Eng = W->GetSubsystem<UFpvEngagementSubsystem>();
+	FireCooldown -= Dt;
+
+	// 获靶: 视距内存活无人机取最近 (存活口径与高炮 ScanAndAcquire 一致)
+	AFpvQuadPawn* Best = nullptr;
+	float BestD = EngagementRangeCm;
+	for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)
+	{
+		AFpvQuadPawn* Q = *It;
+		if (!Q || Q->IsQuadDestroyed() || !FpvEngage::Alive(Q)) continue;
+		const float D = static_cast<float>(FVector::Dist(Q->GetActorLocation(), GetActorLocation()));
+		if (D <= BestD) { BestD = D; Best = Q; }
+	}
+
+	// 咬上/脱离边沿 → 威胁注册/解除 (与玩家 THREAT 告警同源; 摧毁路径在 DestroyPlatform 兜底)
+	if (!!Best != bEngagingNow)
+	{
+		bEngagingNow = (Best != nullptr);
+		if (Eng)
+		{
+			if (bEngagingNow) Eng->ReportThreatLock(this);
+			else Eng->ReportThreatClear(this);
+		}
+		UE_LOG(LogTemp, Display, TEXT("[PLAT] %s %s我方无人机 (威胁%s注册)"),
+			*PlatformId, bEngagingNow ? TEXT("咬上") : TEXT("脱离"), bEngagingNow ? TEXT("") : TEXT("解除"));
+	}
+	if (!Best || FireCooldown > 0.f) return;
+	FireCooldown = FireIntervalS;
+
+	// 简易火控: 一阶提前量 (Sim.vel 米/s → 世界 cm/s, y 镜像与高炮取证换算同款) + ½gt²
+	// 抬高 (曳光弹 Tick 自带重力下坠, 不抬必亏)。无 LOS 遮挡/视野锥判定 — 灰盒已登记。
+	const FVector Muzzle = GetActorLocation() + FVector(0.f, 0.f, 110.f);
+	const FVector TP = Best->GetActorLocation();
+	const FVector TVel(static_cast<float>(Best->Sim.vel.x) * 100.f,
+	                   -static_cast<float>(Best->Sim.vel.y) * 100.f,
+	                   static_cast<float>(Best->Sim.vel.z) * 100.f);
+	const float T = static_cast<float>(FVector::Dist(TP, Muzzle)) / ProjSpeedCmS;
+	const FVector Aim = TP + TVel * T + FVector(0.f, 0.f, 490.5f * T * T);
+	const FVector Dir = (Aim - Muzzle).GetSafeNormal();
+	if (Dir.IsNearlyZero()) return;
+
+	FActorSpawnParameters SP;
+	SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	SP.Owner = this;
+	AFpvTracerProjectile* Tr = W->SpawnActor<AFpvTracerProjectile>(Muzzle, FRotator::ZeroRotator, SP);
+	if (!Tr) return;
+	Tr->Init(Muzzle, Dir * ProjSpeedCmS, Best, ShotDamage);
+	UE_LOG(LogTemp, Display, TEXT("[PLAT-FIRE] %s → 无人机 距=%.0fm 单发=%.0f 飞行=%.0fms"),
+		*PlatformId, BestD / 100.f, ShotDamage, T * 1000.f);
 }
 
 // ════════════════════════ 巡逻 + 贴地 ════════════════════════
@@ -314,4 +395,6 @@ void AFpvCombatPlatform::Tick(float DeltaSeconds)
 		}
 		MotionState.AltitudeM = (Loc.Z - Hit.ImpactPoint.Z) * 0.01f;
 	}
+
+	EngagementTick(DeltaSeconds);   // §40 地面火力 (manifest engages 门控, 默认静默)
 }

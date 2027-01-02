@@ -71,7 +71,7 @@ void UFpvEngagementSubsystem::ReportThreatLock(AActor* Holder)
 	if (!Holder) return;
 	const bool bWasEmpty = (ThreatHolders.Num() == 0);
 	ThreatHolders.Add(Holder);
-	if (bWasEmpty && ThreatHolders.Num() > 0) { OnThreatAcquired.Broadcast(); UE_LOG(LogTemp, Display, TEXT("[ENG] ⚠ THREAT 我被 %s 锁定 → 告警"), *Holder->GetName()); }
+	if (bWasEmpty && ThreatHolders.Num() > 0) { OnThreatAcquired.Broadcast(); UE_LOG(LogTemp, Display, TEXT("[ENG] ⚠ THREAT 我被 %s 锁定 → 告警"), *FpvEngage::Label(Holder)); }   // §40: 展示名与 HUD 标签同源 (雷达=kind / 平台=platform_id)
 }
 
 void UFpvEngagementSubsystem::ReportThreatClear(AActor* Holder)
