@@ -33,7 +33,8 @@ def _read(p):
 class TestFactionAnchor:
     def test_mapping(self):
         h = _read(HELP)
-        assert "if (A->IsA<AFpvQuadPawn>()) return 0;" in h
+        # §71: quad 阵营改读机体字段 (缺省 0=我方, 存量零变; 红机=生成方覆写)
+        assert "Cast<AFpvQuadPawn>(A)) return Q->GetFaction();" in h
         assert "Cast<AFpvCombatPlatform>(A)) return P->GetFaction();" in h
         assert "if (A->IsA<AFpvAntiAirGun>()) return 2;" in h
         # 雷达靶=守备同阵营, 固定靶=在野敌对散户 (§52 雷达自家靶不探自家逻辑外置)

@@ -21,7 +21,7 @@ namespace FpvEngage
 	inline int32 FactionOf(const AActor* A)
 	{
 		if (!A) return -1;
-		if (A->IsA<AFpvQuadPawn>()) return 0;
+		if (const AFpvQuadPawn* Q = Cast<AFpvQuadPawn>(A)) return Q->GetFaction();   // §71 quad 阵营不再焊死 0 (缺省 0=存量零变; 红机=生成方覆写)
 		if (const AFpvCombatPlatform* P = Cast<AFpvCombatPlatform>(A)) return P->GetFaction();
 		if (A->IsA<AFpvAntiAirGun>()) return 2;
 		if (const AFpvTargetActor* T = Cast<AFpvTargetActor>(A))

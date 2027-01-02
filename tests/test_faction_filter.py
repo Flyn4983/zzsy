@@ -27,7 +27,8 @@ class TestFactionSemantics:
 
     def test_factionof_map(self):
         e = _read(ENG)
-        assert "if (A->IsA<AFpvQuadPawn>()) return 0;" in e
+        # §71: quad 阵营改读机体字段 (缺省 0=我方, 存量零变; 红机=生成方覆写)
+        assert "Cast<AFpvQuadPawn>(A)) return Q->GetFaction();" in e
         assert "if (A->IsA<AFpvAntiAirGun>()) return 2;" in e
         assert 'T->TargetKind == TEXT("radar") ? 2 : 1' in e   # 固定靶=敌对散户; 雷达站=守备
 

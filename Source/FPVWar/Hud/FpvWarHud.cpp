@@ -165,8 +165,9 @@ void AFpvWarHud::DrawLocks(float Sc)
 	// 接近率/TTC 用机体真实速度 (与锁定态无关, 仅给锁定目标标注)
 	AFpvQuadPawn* QP = PC ? Cast<AFpvQuadPawn>(PC->GetPawn()) : nullptr;
 	if (!QP)
+		// §71 HUD 兜底只认我方机: 红机在场不得劫持信号条/武器相机/飞行表 (四处兜底同闸)
 		for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)
-			if (!(*It)->IsQuadDestroyed()) { QP = *It; break; }
+			if (!(*It)->IsQuadDestroyed() && (*It)->GetFaction() == 0) { QP = *It; break; }
 	const FVector PawnVel = QP ? QP->GetWorldVelocityUe() : FVector::ZeroVector;
 
 	// ---- 第一遍: 投影收集可见候选 (§39: 固定靶 ∪ 在局平台), 记录最近者
@@ -514,7 +515,7 @@ void AFpvWarHud::DrawSignalBar(float Sc)
 	AFpvQuadPawn* Q = PC ? Cast<AFpvQuadPawn>(PC->GetPawn()) : nullptr;
 	if (!Q)
 		for (TActorIterator<AFpvQuadPawn> It(GetWorld()); It; ++It)
-			if (!(*It)->IsQuadDestroyed()) { Q = *It; break; }   // 兜底: 占有切换瞬间取活机体
+			if (!(*It)->IsQuadDestroyed() && (*It)->GetFaction() == 0) { Q = *It; break; }   // 兜底: 占有切换瞬间取活机体
 	const float Link = Q ? Q->GetLinkQuality() : 0.f;
 
 	const float Bw = 180.f * Sc, X1 = Canvas->SizeX - 40.f * Sc - Bw, Y = 40.f * Sc;
@@ -561,7 +562,7 @@ void AFpvWarHud::DrawAttackHud(float Sc)
 	AFpvQuadPawn* Q = PC ? Cast<AFpvQuadPawn>(PC->GetPawn()) : nullptr;
 	if (!Q)
 		for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)
-			if (!(*It)->IsQuadDestroyed()) { Q = *It; break; }
+			if (!(*It)->IsQuadDestroyed() && (*It)->GetFaction() == 0) { Q = *It; break; }
 	if (!PC || !CM || !Q) return;
 
 	const float Wp = Canvas->SizeX, Hp = Canvas->SizeY, Cx = Wp * 0.5f, Cy = Hp * 0.5f;
@@ -1003,7 +1004,7 @@ void AFpvWarHud::DrawGunCamOverlay(float Sc)
 	AFpvQuadPawn* Q = PC ? Cast<AFpvQuadPawn>(PC->GetPawn()) : nullptr;
 	if (!Q)
 		for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)
-			if (!(*It)->IsQuadDestroyed()) { Q = *It; break; }
+			if (!(*It)->IsQuadDestroyed() && (*It)->GetFaction() == 0) { Q = *It; break; }
 	if (!Q || Q->CamMode != AFpvQuadPawn::CamWpn) return;
 
 	const float Wp = Canvas->SizeX, Hp = Canvas->SizeY, M = 40.f * Sc;

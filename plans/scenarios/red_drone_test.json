@@ -1,0 +1,18 @@
+{
+  "_comment": "§71 红无人机入场冒烟: manifest 新增 red_drones 段 → QuadPawn 直生 (不 Possess 不占库存), 阵营经 FactionOf 单点翻转自动进全谱感知。取证三链: ①敌对识别——蓝 apc-8x8(faction 0, engages 开) 与红机(faction 3) 互为敌 → '[PLAT-FIRE] apc → 无人机' 点名红机 (几何钉: apc az140/r220 ↔ 红机 az100/103/r240, 弦长≈2·230·sin20°≈157m < 250m 射程; 红机 25m 悬停经 ReleaseToStart+SetTestPin, SUICIDE 同款配方)。②生命周期隔绝——配 FPV_TEST_AAA_SUICIDE=1 同场跑: 我方机 (faction 0) 之死走 [ECON] quad lost + 自动出击 + 终至 FAILED, 红机之死零 GameMode 行 (ScanQuads 阵营闸不绑事件 → 自爆战斗部/库存/出击链全盲), 故 'quad lost' 计数须恰等于我方机损数 (2) 而非场上总机损数。③HUD/任务面——GetLiveQuad 只认 faction 0 (红机在场不撑活任务判定)。对照面: 本想定不带 red_drones 时 apc 零'→ 无人机'行 (§69 蓝化友军语义, 上批已证)。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "apc-8x8",
+      "spawn_azimuth_deg": 140,
+      "spawn_radius_m": 220,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "faction": 0,
+      "engages": { "range_m": 250, "interval_s": 2.0, "shot_damage": 8, "engage_platforms": true }
+    }
+  ],
+  "red_drones": [
+    { "count": 2, "faction": 3, "spawn_azimuth_deg": 100, "spawn_radius_m": 240, "hover_alt_m": 25 }
+  ]
+}

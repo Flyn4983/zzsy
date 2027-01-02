@@ -1823,3 +1823,32 @@
 - 残留登记：①清零即毁无备份——"存档新战役"式归档（旧账另存槽）待战役概念产品化；
   ②清零与持久化共用 env 族无 manifest 键（§67-① 同款口径未收窄）；③未竟路仅"库存
   耗尽"单一失败态（任务系统 §60-⑤ 后或增时限/目标失守态，届时 AAR 文案分叉）
+
+## §71 红无人机入场（阵营面从"平台专属"扩到"机体"）
+
+- **动机**：阵营系统至今只对 `AFpvCombatPlatform` 可配置，quad 硬编码阵营 0——世界里没有
+  "敌方无人机"这一存在形态。本批打通数据面+生成面+隔离面，感知/交战全谱零改动受益。
+- **数据面**：插件 `FpvQuadPawn.h` 加 `Faction`（缺省 0=存量零变）；`FpvEngage::FactionOf`
+  单点翻转 `IsA→return 0` → `Cast→GetFaction()`——AAA/雷达/平台猎空/告警反闸/玩家选靶
+  全部经 `HostileTo` 取值，消费端一行不改自动分流（§60 预留的单点支点兑现）。
+- **生成面**：manifest 新段 `red_drones`（count/faction/az/r/hover_alt_m），GameMode
+  `SetFaction` 早于 `FinishSpawning`（BeginPlay 起感知链即见正确阵营）。悬停钉位踩中两坑并
+  钉死顺序：等待态 Tick 早退挡 TestPin（quadpawn.cpp:1559）+ `ResetToStart` 清 `bTestPin`
+  （:472）→ 必 **ReleaseToStart→SetTestPin** 后置 Sim.pos/vel/armed（SUICIDE 配方）。
+- **隔离面**（真闸收敛两处）：`ScanQuads` 阵营≠0 不绑事件=坠毁自爆战斗部/库存扣减/自动出击
+  整链对红机不可见；`GetLiveQuad` 只认我方（红机不撑任务存活判定）；HUD 四处兜底同闸
+  （红机不劫持信号条/武器相机/飞行表）。
+- **冒烟**（`red_drone_test.json` + SUICIDE 同场对照，Fatal=0）：
+  - 敌对识别：`[RED]` 入场×2（faction=3, 25m 悬停）→ AAA `acquire/HIT×4/lose(dead)` 点名
+    红机；蓝 apc(faction 0) `[PLAT-FIRE] → 无人机 距=149m` 连射**只**咬红机（对同阵营我方机
+    零行，§69 友军闸联动）
+  - 生命周期隔绝（同 run A/B）：我方 FP_0/3/4 三死→`quad lost`×3+自动出击+stock 2→0+
+    FAILED+AAR 未竟；**红机 FP_1/2 两死→GameMode 零行**（无库存/出击/自爆）。5 机 AAA 待遇
+    对称（各 HIT=4/lose=1）——红蓝同权重被猎。
+- 机检 +13（`test_red_drone.py`：字段缺省/FactionOf 翻转+硬编码消亡/闸先于绑定/生成时序两钉/
+  配方三件/HUD 四闸计数）；存量 2 断言更新（`test_faction`/`test_faction_filter` 钉住旧
+  quad→0 硬编码，随语义翻转改钉读字段面）。全量 **1439 passed**
+- 残留登记：①红机被毁不入战役账本/记分板——"击落敌机"战果分账待接（§72 候选）；②红机无自主
+  飞行/攻击，现仅悬停靶——主动咬人需 AI 控制器或 SetAutoEngage 红机轨（§72 候选）；③HE 溅射
+  quad 扫面无阵营闸（FpvAntiAirGun.cpp:172），沿 §54/55 口径未收窄；④玩家手动相机 seam 能否
+  锁红机未取证（自动选靶候选池本就不含 quad）

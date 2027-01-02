@@ -302,6 +302,15 @@ public:
 	float GetLinkQuality() const;
 	/** P4§1: 机体是否已被击毁 (高炮/雷达选目标时排除) */
 	bool IsQuadDestroyed() const { return bQuadDestroyed; }
+
+	// §71 红机入场 (阵营锚数据面): 缺省 0=玩家侧存量零变; 生成方 SetFaction 后,
+	// 感知/交战全谱经 FpvEngage::FactionOf 单点自动分流 (AAA/雷达/平台/玩家选靶)。
+	// 机体生命周期事件 (坠毁自爆/库存/自动出击) 由 GameMode ScanQuads 按阵营闸——
+	// 红机之死不进我方账。
+	UPROPERTY(BlueprintReadOnly, Category = "FPV|Faction") int32 Faction = 0;
+	int32 GetFaction() const { return Faction; }
+	void SetFaction(int32 F) { Faction = F; }
+
 	/** P4§1: 血量归零: 强制 disarm + 进入 crashed 态 (复用坠毁物理) + 广播 OnQuadDestroyed (幂等) */
 	void DestroyQuad();
 

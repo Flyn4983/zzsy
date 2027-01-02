@@ -929,6 +929,10 @@ void AFpvWarGameMode::ScanQuads()
 {
 	for (TActorIterator<AFpvQuadPawn> It(GetWorld()); It; ++It)
 	{
+		// §71 红机隔绝: 阵营≠0 不进我方生命周期——不绑 OnCrashed/OnQuadDestroyed,
+		// 坠毁自爆战斗部/库存扣减/自动出击整链对红机不可见 (闸在绑定处=一处闸全链隔绝);
+		// ReleaseToStart 同理跳过, 红机自管 (生成块自带放行)
+		if ((*It)->GetFaction() != 0) continue;
 		// P5-b: 战场图无训练场, 无人机 bWaitingForField 永不自解 → 先释放再谈绑定。
 		// 只放"仍在等待"的 (IsWaitingForField), 已放飞机体不受影响; 必须先于 Bound 短路
 		if (bCustomStart && !(*It)->Field && (*It)->IsWaitingForField())
@@ -959,7 +963,8 @@ AFpvQuadPawn* AFpvWarGameMode::GetLiveQuad() const
 	UWorld* W = GetWorld();
 	if (!W) return nullptr;
 	for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)
-		if (!(*It)->IsQuadDestroyed() && (*It)->IsAliveFPV_Implementation()) return *It;
+		// §71: "活机体"只算我方——红机在场不得喂 CheckMissionState/自动出击/HUD 兜底
+		if ((*It)->GetFaction() == 0 && !(*It)->IsQuadDestroyed() && (*It)->IsAliveFPV_Implementation()) return *It;
 	return nullptr;
 }
 
@@ -1370,6 +1375,54 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 	}
 	UE_LOG(LogTemp, Display, TEXT("[PLAT] 任务#%d 在局平台生成 %d 台 (manifest=%s)"),
 		MissionIndex, Spawned, *FPaths::GetCleanFilename(ManifestPath));
+
+	// §71 红无人机编入: manifest "red_drones":[{count,faction,spawn_azimuth_deg,spawn_radius_m}]。
+	// QuadPawn 不 Possess 不占库存 (生命周期链在 ScanQuads 阵营闸处隔绝); 感知/交战面经
+	// FactionOf 翻转自动敌对; 飞行由 FPV_AUTO_ENGAGE 红机轨喂靶 (§71,  engagement 子系统)。
+	const TArray<TSharedPtr<FJsonValue>>* RedEntries = nullptr;
+	if (Root->TryGetArrayField(TEXT("red_drones"), RedEntries))
+	{
+		for (const TSharedPtr<FJsonValue>& Ev : *RedEntries)
+		{
+			const TSharedPtr<FJsonObject>* Eo = nullptr;
+			if (!Ev->TryGetObject(Eo)) continue;
+			double D = 0.0;
+			int32 Count = 1, RedFaction = 3;   // 缺省 3=冒烟红军 (§60 口径)
+			if ((*Eo)->TryGetNumberField(TEXT("count"), D)) Count = FMath::Clamp(static_cast<int32>(D), 0, 8);
+			if ((*Eo)->TryGetNumberField(TEXT("faction"), D)) RedFaction = static_cast<int32>(D);
+			float AzDeg = 270.f, RadM = 180.f, HoverAltM = 25.f;
+			if ((*Eo)->TryGetNumberField(TEXT("spawn_azimuth_deg"), D)) AzDeg = static_cast<float>(D);
+			if ((*Eo)->TryGetNumberField(TEXT("spawn_radius_m"), D)) RadM = static_cast<float>(D);
+			if ((*Eo)->TryGetNumberField(TEXT("hover_alt_m"), D)) HoverAltM = static_cast<float>(D);
+			for (int32 i = 0; i < Count; ++i)
+			{
+				const float Ang = AzDeg + 3.f * i;   // 多台防重叠 (+3°/台, 钉位口径 §51 同源)
+				FVector Loc(Center.X + RadM * 100.f * FMath::Cos(FMath::DegreesToRadians(Ang)),
+				              Center.Y + RadM * 100.f * FMath::Sin(FMath::DegreesToRadians(Ang)), 0.f);
+				Loc.Z = GroundZAt(Loc) + 120.f;
+				const FTransform Xf(FRotator(0.f, Ang, 0.f), Loc);
+				AFpvQuadPawn* Q = W->SpawnActorDeferred<AFpvQuadPawn>(AFpvQuadPawn::StaticClass(), Xf,
+					nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn);
+				if (!Q) continue;
+				Q->SetFaction(RedFaction);   // 早于 FinishSpawning: BeginPlay 起的感知链即见正确阵营
+				UGameplayStatics::FinishSpawningActor(Q, Xf);
+				// §71 悬停钉位: 战场图无训练场, 等待态 Tick 早退挡住 TestPin (quadpawn.cpp:1559)
+				// → SUICIDE 同款配方: 先 ReleaseToStart (其 ResetToStart 清 bTestPin, 故先放行后钉),
+				//   钉位=生成点+悬高; 0=不钉 (贴地等待态雕像, 供"零飞行"对照)
+				if (HoverAltM > 0.f)
+				{
+					const FVector Pin(Loc.X, Loc.Y, GroundZAt(Loc) + HoverAltM * 100.f);
+					Q->ReleaseToStart(Pin, Ang);
+					Q->SetTestPin(true, Pin);
+					Q->Sim.pos = fpv::V3(Pin.X * 0.01, -Pin.Y * 0.01, Pin.Z * 0.01);
+					Q->Sim.vel = fpv::V3(0.0, 0.0, 0.0);
+					Q->In.armed = true;   // 零油门 → QuadSim 自动持平, 状态像真悬停
+				}
+				UE_LOG(LogTemp, Display, TEXT("[RED] 红机入场 faction=%d az=%.0f° r=%.0fm hover=%.0fm name=%s (不占我方生命周期)"),
+					RedFaction, Ang, RadM, HoverAltM, *GetNameSafe(Q));
+			}
+		}
+	}
 
 	// §39 冒烟钩子: 平台已在场 → 实跑交战选靶权威面打证据日志 (零副作用)
 	if (!FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_ENGAGE")).IsEmpty())
