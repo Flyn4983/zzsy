@@ -154,6 +154,39 @@ void AFpvRadarStation::Tick(float Dt)
 		return;
 	}
 
+	// §56 电子对抗: 干扰环内雷达站全静默 (致盲/解除边沿各一行, 取证可断链)。致盲覆盖
+	// 空中+地面两条链 (§48-③/§52-⑤ 统一裁); 致盲边沿**撤锁与地面通报**——不撤会挂
+	// 一个喂死目标在预警网 (站体被毁同款撤法)。高炮光电自猎不经此路, 干扰免疫 (特性裁)。
+	const bool bNowBlind = AFpvCombatPlatform::LocationJammed(W, GetActorLocation());
+	if (bNowBlind != bJamBlinded)
+	{
+		bJamBlinded = bNowBlind;
+		if (bNowBlind)
+		{
+			if (LockedQuad)
+			{
+				UE_LOG(LogTemp, Display, TEXT("[RADAR] LOST quad=%s (干扰致盲)"), *GetNameSafe(LockedQuad));
+				LockedQuad = nullptr;
+				if (UFpvEngagementSubsystem* Eng = W->GetSubsystem<UFpvEngagementSubsystem>()) Eng->ReportThreatClear(this);
+				ShareToGuns();   // 撤走预警网共享 (死站同款)
+			}
+			if (SurfaceNotified)
+			{
+				UE_LOG(LogTemp, Display, TEXT("[RADAR] surface lost (干扰致盲)"));
+				SurfaceNotified = nullptr;
+			}
+			LockProgress = 0.f; LostTimer = 0.f;   // 解除后从干净状态重锁
+			UE_LOG(LogTemp, Display, TEXT("[RADAR] 干扰致盲——探测链全停 @ (%.0f,%.0f)"),
+				GetActorLocation().X / 100.f, GetActorLocation().Y / 100.f);
+		}
+		else
+		{
+			UE_LOG(LogTemp, Display, TEXT("[RADAR] 干扰解除——探测恢复 @ (%.0f,%.0f)"),
+				GetActorLocation().X / 100.f, GetActorLocation().Y / 100.f);
+		}
+	}
+	if (bJamBlinded) return;
+
 	// 感知节拍 0.25s
 	ScanCooldown -= Dt;
 	if (ScanCooldown > 0.f) return;

@@ -53,5 +53,6 @@ private:
 	float LockProgress = 0.f;                            // 锁定累计 (s)
 	float LostTimer = 0.f;                               // 丢失计时 (s)
 	float ScanCooldown = 0.f;                            // 感知节拍
+	bool bJamBlinded = false;                            // §56 干扰致盲边沿态 (环内=全静默)
 	mutable bool bDiag = false;                          // 首轮扫描一次性诊断日志 (排障用)
 };

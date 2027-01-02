@@ -478,6 +478,19 @@ bool AFpvCombatPlatform::IsJammed() const
 	return false;
 }
 
+// §56 静态环判: 干扰语义从"平台告警网"扩到敌方预警基础设施 (§48-③/§52-⑤ 统一裁)。
+bool AFpvCombatPlatform::LocationJammed(UWorld* W, const FVector& Loc)
+{
+	if (!W) return false;
+	for (TActorIterator<AFpvCombatPlatform> It(W); It; ++It)
+	{
+		const AFpvCombatPlatform* J = *It;
+		if (!J || J->JammerRadiusCm <= 0.f || J->bDestroyedPlatform) continue;   // 残骸环随毁失效 (§48)
+		if (FVector::Dist2D(J->GetActorLocation(), Loc) <= J->JammerRadiusCm) return true;
+	}
+	return false;
+}
+
 void AFpvCombatPlatform::LogCommsSilenceOnce()
 {
 	if (bCommsSilenceLogged) return;

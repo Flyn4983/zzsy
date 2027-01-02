@@ -494,9 +494,30 @@ void AFpvAntiAirGun::KillGun()
 		GetActorLocation().X / 100.f, GetActorLocation().Y / 100.f);
 }
 
+// §56 电子对抗: 预警**接收端**静默——环内炮拒绝被雷达喂 (§48-③ 敌侧预警网接干扰)。
+// 自家光电自猎/对地自猎不经此路 (特性裁: EW 打的是数据链不是光电)。边沿日志一次。
+bool AFpvAntiAirGun::JamBlocksRadarFeed()
+{
+	const bool bIn = AFpvCombatPlatform::LocationJammed(GetWorld(), GetActorLocation());
+	if (bIn != bJamMuted)
+	{
+		bJamMuted = bIn;
+		if (bIn)
+		{
+			UE_LOG(LogTemp, Display, TEXT("[AAA] 干扰致盲——预警接收停 (光电自猎不受影响)"));
+		}
+		else
+		{
+			UE_LOG(LogTemp, Display, TEXT("[AAA] 干扰解除——预警接收恢复"));
+		}
+	}
+	return bIn;
+}
+
 void AFpvAntiAirGun::NotifyRadarTarget_Implementation(AFpvQuadPawn* Quad)
 {
 	if (bGunDestroyed) return;   // §55 死炮不应喂 (感知面全停)
+	if (JamBlocksRadarFeed()) return;   // §56 干扰致盲: 预警接收端静默
 	if (!Quad || !Quad->IsAliveFPV_Implementation())
 	{
 		// 雷达撤销共享 (Quad 空/已死): 若当前正跟着这个目标则放弃
@@ -526,6 +547,7 @@ void AFpvAntiAirGun::NotifyRadarSurface_Implementation(AFpvCombatPlatform* Plat)
 	// ④ 已有猎物不抢 (雷达每拍都喂, 抢会造成猎物抖动)。
 	// 距离不复查自家视距——预警网的意义就是看得远, 弹道够不够由物理面裁 (登记口径)。
 	if (bGunDestroyed) return;   // §55 死炮不接管
+	if (JamBlocksRadarFeed()) return;   // §56 干扰致盲: 地面通报同样拒收
 	if (!Plat || !Plat->IsAliveFPV_Implementation()) return;
 	if (Target || SurfaceTarget || SurfaceSightCm <= 0.f) return;
 	SurfaceTarget = Plat;

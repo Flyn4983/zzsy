@@ -46,6 +46,9 @@ public:
 	// ---- §48 电磁干扰: 他台干扰光环内的"电台可用性"第二层 (硬件不动, 网络被压)
 	float JammerRadiusCm = 0.f;                  // manifest jammer_radius_m (0=无干扰, 存量不破)
 	bool IsJammed() const;                       // 场上干扰源扫描 (自不扰/残骸扰不动人)
+	/** §56 静态环判 (敌方基础设施借环: 雷达站/高炮无平台身份, 判"坐标是否在任一台干扰环内").
+	 *  同款 §48 滤 (环源活+半径>0), 无"自不扰"项——静态版无自参考, 口径差异登记注释 */
+	static bool LocationJammed(UWorld* W, const FVector& Loc);
 	bool CommsOperational() const { return CommsAlive() && !IsJammed(); }   // 告警 gate 口径
 
 	// ---- §45 声学传播 (物理波, 不走电台→通信毁仍听得): 枪声 heard_radius 内 → 搜索枪声点

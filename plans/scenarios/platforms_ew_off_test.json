@@ -1,0 +1,15 @@
+{
+  "_comment": "§56 对照编成: 同款 apc 但 jammer_radius_m 不设 → 无环存量语义 (钉)。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "apc-8x8",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 250,
+      "speed_mps": 3.0,
+      "patrol_radius_m": 40,
+      "score_value": 200
+    }
+  ]
+}

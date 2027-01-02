@@ -97,6 +97,8 @@ public:
 	virtual float GetHealthFraction_Implementation() const override;
 	virtual bool IsAliveFPV_Implementation() const override;
 	void KillGun();                       // 交战永久停机 + 灰盒死亡姿态
+	bool JamBlocksRadarFeed();            // §56 干扰致盲预警接收端 (边沿日志; 光电自猎不经此路)
+	bool bJamMuted = false;               // §56 受扰边沿态
 
 	// ---- Pass2·步骤3 弹药数据驱动: 上面 ProjSpeedCmS/FireRateHz/… 只是"未接表时"的默认值,
 	//      真正生效值来自 BeginPlay 解析出的 Ammo 行 (资产表 → 内置兜底 → 都失败才保留上面的默认)。
