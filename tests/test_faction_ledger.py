@@ -60,6 +60,24 @@ class TestLedgerGate:
         assert "玩家账不计" in fn and "阵营%d(%s)→阵营%d" in fn
 
 
+class TestLedgerBoard:
+    """§63 逐阵营战果账本: 与玩家账本独立, 代杀也记阵营账"""
+
+    def test_board_members(self):
+        h = _read(GM.parent / "FpvWarGameMode.h")
+        assert "TMap<int32, int32> FactionKills;" in h
+        assert "TMap<int32, int32> FactionLosses;" in h
+
+    def test_ledger_both_branches(self):
+        fn = _read(GM).split("void AFpvWarGameMode::HandleTargetDestroyed")[1].split("\n}\n")[0]
+        # 账本先于代杀 return (代杀也记账) 且先于 Score (两本账独立)
+        assert fn.index("[WAR账]") < fn.index("玩家账不计")
+        assert fn.index("[WAR账]") < fn.index("Score += ScoreValue")
+        assert "FactionKills.FindOrAdd(KF)" in fn and "FactionLosses.FindOrAdd(VF)" in fn
+        assert "Killer ? FpvEngage::FactionOf(Killer) : 0" in fn   # 归属不可解析记阵营0
+        assert "bProxyKill ? 1 : 0" in fn   # 账行自带代杀旗 (AAR 分面)
+
+
 class TestScenarioPair:
     def test_kill_pair(self):
         k = json.loads(_read(KILL))

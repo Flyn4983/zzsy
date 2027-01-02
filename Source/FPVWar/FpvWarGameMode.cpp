@@ -1000,7 +1000,19 @@ void AFpvWarGameMode::HandleTargetDestroyed(AActor* Target, int32 ScoreValue)
 	const AActor* Killer = nullptr;
 	if (const AFpvCombatPlatform* P = Cast<AFpvCombatPlatform>(Target)) Killer = FpvEngage::AttributionOf(P->GetLastKiller());
 	else if (const AFpvAntiAirGun* G = Cast<AFpvAntiAirGun>(Target))   Killer = FpvEngage::AttributionOf(G->GetLastKiller());
-	if (Killer && FpvEngage::HostileToFaction(0, Killer))
+	const bool bProxyKill = Killer && FpvEngage::HostileToFaction(0, Killer);
+	// §63 逐阵营战果账本: 与玩家账本 (§62 裁账) 独立——代杀也是战果, 记阵营账
+	// (非玩家侧互殴同样出比分); 归属不可解析记阵营 0 (与"照旧记账"兜底同口径)。
+	// 杀/损双向累计, [WAR账] 行 grep 即得 AAR 蓝红比分面。
+	{
+		const int32 KF = Killer ? FpvEngage::FactionOf(Killer) : 0;
+		const int32 VF = FpvEngage::FactionOf(Target);
+		int32& KRef = FactionKills.FindOrAdd(KF); ++KRef;
+		int32& LRef = FactionLosses.FindOrAdd(VF); ++LRef;
+		UE_LOG(LogTemp, Display, TEXT("[WAR账] 阵营%d 击毁 %s(阵营%d) 累计 杀=%d 损=%d 代杀=%d"),
+			KF, Target ? *FpvEngage::Label(Target) : TEXT("未知"), VF, KRef, LRef, bProxyKill ? 1 : 0);
+	}
+	if (bProxyKill)
 	{
 		UE_LOG(LogTemp, Display, TEXT("[WAR] 代杀: %s 死于 阵营%d(%s)→阵营%d 交火, 玩家账不计"),
 			*FpvEngage::Label(Target), FpvEngage::FactionOf(Killer), *FpvEngage::Label(Killer),

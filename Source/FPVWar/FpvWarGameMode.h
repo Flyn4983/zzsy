@@ -44,6 +44,11 @@ public:
 
 	/** 当前总分 */
 	UPROPERTY(BlueprintReadOnly, Category = "FPV|War") int32 Score = 0;
+	// §63 逐阵营战果账本: 击杀者阵营→累计击杀 / 猎物阵营→累计折损。与玩家 Score
+	// 两本账独立——代杀(非玩家侧互殴)不入玩家账但入账本, 蓝红比分 grep 可断。
+	// 归属不可解析按阵营 0 记 (与"照旧记账"兜底同口径)。
+	UPROPERTY(BlueprintReadOnly, Category = "FPV|War") TMap<int32, int32> FactionKills;
+	UPROPERTY(BlueprintReadOnly, Category = "FPV|War") TMap<int32, int32> FactionLosses;
 
 	// ---- P4 任务循环状态 (HUD 读取)
 	UPROPERTY(BlueprintReadOnly, Category = "FPV|War") int32 MissionIndex = 0;
