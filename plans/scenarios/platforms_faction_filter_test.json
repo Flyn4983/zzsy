@@ -1,0 +1,43 @@
+{
+  "_comment": "§69 同阵营\"友军化\"全闸口冒烟补证 (§60-③ 残留闭环): 同场四方编成, 每方吃一个闸口——①蓝化装甲车 apc-8x8(faction 0, engages 开)与玩家无人机同阵营 → 全程 0 条 '咬上我方无人机'/'→ 无人机' (§387 获空靶闸); 对照组=红双车(faction 3)照常咬无人机。②红双车 tank_pivot×2(faction 3) engage_platforms → 互零 'tank_pivot → 敌平台(tank_pivot)' (§471 对装闸), 火力照打诱饵 dog-quad。③诱饵 dog-quad(faction 1, damage_tree) 首挨打 [PLAT] 告警传播 友邻知会=0——300m 内 3 台全是异阵营 (0/3/2), 距离不是排除理由 (同阵营知会=1 对照已在 §62/§67fz3) (§652 告警闸)。④守备化 mrap-4x4(faction 2) → 全程 0 条 '[RADAR] detect plat=mrap-4x4' 且 0 条 '[AAA] acquire plat=mrap-4x4' (雷达喂靶/高炮猎地闸), 同窗 '[RADAR] detect plat=dog-quad' 为阳性对照。几何钉 (r200 环带弦长 2R·sin(Δaz/2)): dog az95 ↔ 各方均 <300m 告警圈; mrap az188: 距红车 az91≈300m 超出射程 250 (红不打它——不是闸口是射程, 故猎地闸取证面只认 AAA/RADAR 行), 距 apc az140≈161m > 距 dog 153m (apc 最近者胜先咬 dog, mrap 少挨自家误伤); apc 对 2/3 皆敌属 §60 从严语义, 不误伤闸口判定。阵地地面哨戒缺省关 (radar_surface_m/aaa_surface_m 缺省 0=只打空), 本想定显式开 400/300m 供④阳性对照面。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "position": { "radar_surface_m": 400, "aaa_surface_m": 300 },
+  "platforms": [
+    {
+      "platform_id": "tank_pivot",
+      "count": 2,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 200,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "faction": 3,
+      "engages": { "range_m": 250, "interval_s": 2.0, "shot_damage": 8, "engage_platforms": true }
+    },
+    {
+      "platform_id": "dog-quad",
+      "spawn_azimuth_deg": 95,
+      "spawn_radius_m": 200,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "faction": 1,
+      "damage_tree": true
+    },
+    {
+      "platform_id": "apc-8x8",
+      "spawn_azimuth_deg": 140,
+      "spawn_radius_m": 200,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "faction": 0,
+      "engages": { "range_m": 250, "interval_s": 2.0, "shot_damage": 8, "engage_platforms": true }
+    },
+    {
+      "platform_id": "mrap-4x4",
+      "spawn_azimuth_deg": 188,
+      "spawn_radius_m": 200,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "faction": 2
+    }
+  ]
+}
