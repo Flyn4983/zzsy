@@ -76,7 +76,7 @@ class TestEngagementLoop:
     def test_tracer_reuse_via_init(self):
         """曳光弹复用高炮类: Init 五参 (§46 起带弹种行指针, 存命/判径走行)。"""
         c = _read(PLAT)
-        assert "Tr->Init(Muzzle, Dir * ProjSpeedCmS, Best, ShotDamage, &EngAmmoRow);" in c
+        assert "Tr->Init(Muzzle, Dir * ProjSpeedCmS, Best ? static_cast<AActor*>(Best) : BestGround, ShotDamage, &EngAmmoRow);" in c   # §54 阵地靶直填
         assert "#include \"../AI/FpvAntiAirGun.h\"" in c
 
     def test_fire_control_lead_and_gravity(self):

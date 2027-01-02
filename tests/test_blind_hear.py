@@ -34,9 +34,9 @@ class TestBlindfire:
 
     def test_gate_fire_and_count(self):
         body = _read(PLAT).split("void AFpvCombatPlatform::EngagementTick")[1].split("\n}\n")[0]
-        assert "if (!Best && BlindLeft <= 0) return;" in body
+        assert "if (!Best && !BestGround && BlindLeft <= 0) return;" in body   # §54 地靶并入闸门
         # 盲射: 末见点 + 零提前量 + 不锁实体 (Target=null → 曳光解析命中面天然豁免)
-        assert "Best ? Best->GetActorLocation() : LastSeenLoc" in body
+        assert "BestGround ? BestGround->GetActorLocation() : LastSeenLoc" in body   # §54 三级: 空靶>地靶>末见点 (盲射兜底语义不变)
         assert "FVector::ZeroVector;" in body
         assert body.index("--BlindLeft;") < body.index("PropagateGunfire();")   # 盲射也吼
         assert "PLAT-BLIND" in body

@@ -1,0 +1,21 @@
+{
+  "_comment": "§54 平台还击阵地冒烟编成: apc engages.engage_position=true (无空靶时猎最近雷达站)。几何: 雷达站部署在方位90°半径300m, apc 钉位 az100/r210 → 距雷达 ~100m (engages.range_m 250 内)。不开 FPV_AAA_SURFACE_M=高炮不打 apc, 因果纯净: 只有平台→阵地单向。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "apc-8x8",
+      "count": 1,
+      "spawn_azimuth_deg": 100,
+      "spawn_radius_m": 210,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "score_value": 200,
+      "engages": {
+        "range_m": 250,
+        "interval_s": 1.0,
+        "shot_damage": 60,
+        "engage_position": true
+      }
+    }
+  ]
+}

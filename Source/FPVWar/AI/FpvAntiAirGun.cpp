@@ -2,6 +2,7 @@
 // 预测命中点跟踪 (匀速弹 + 重力补偿) → 误差<1.2° 才开火; 曳光弹 Tick 直线 + 球形 Overlap。
 #include "FpvAntiAirGun.h"
 #include "FpvQuadPawn.h"
+#include "FpvRadarStation.h"   // §54 曳光判伤面扩到阵地雷达站
 #include "FpvFlightField.h"
 #include "FpvDamageTypes.h"
 #include "../Engagement/FpvCombatAudioSubsystem.h"
@@ -218,6 +219,10 @@ void AFpvTracerProjectile::Tick(float Dt)
 		{
 			if (!P->IsAliveFPV_Implementation()) { Destroy(); return; }   // §50 平台中途被毁 → 在途弹回收 (与四旋口径对等)
 		}
+		else if (const AFpvRadarStation* R = Cast<AFpvRadarStation>(Target))
+		{
+			if (!R->IsAliveFPV_Implementation()) { Destroy(); return; }   // §54 雷达站中途被毁 → 同款回收
+		}
 		const FVector T = Target->GetActorLocation();
 		const FVector Seg = To - From;
 		const float Len2 = Seg.SizeSquared();
@@ -228,8 +233,11 @@ void AFpvTracerProjectile::Tick(float Dt)
 		if (ApproachCm <= HitRadiusCm + TargetRadiusCm)
 		{
 			// §50 平台目标打 PlatformId (actor 名 FpvCombatPlatform_N 与 acquire/承伤行对不上号)
+			// §54 雷达站同款命名 (actor 名与 "[FPV] 击毁 radar" 行对不上号)
 			const AFpvCombatPlatform* PHit = Cast<AFpvCombatPlatform>(Target);
-			UE_LOG(LogTemp, Display, TEXT("[AAA] HIT %s"), PHit ? *PHit->GetPlatformId() : *GetNameSafe(Target));
+			const bool bRadarHit = Cast<AFpvRadarStation>(Target) != nullptr;
+			UE_LOG(LogTemp, Display, TEXT("[AAA] HIT %s"),
+				PHit ? *PHit->GetPlatformId() : (bRadarHit ? TEXT("雷达站") : *GetNameSafe(Target)));
 			FFpvDamageRequest Req;
 			Req.Amount = Damage;
 			Req.Type = EFpvDamageType::Kinetic;
@@ -270,6 +278,25 @@ void AFpvTracerProjectile::Tick(float Dt)
 				Req.Instigator = this;
 				IFpvDamageable::Execute_ApplyFpvDamage(P, Req);
 				UE_LOG(LogTemp, Display, TEXT("[AAA] HIT %s (流弹)"), *P->GetPlatformId());
+				UFpvCombatAudioSubsystem::PlayImpactAt(W, Hit.ImpactPoint, true);
+			}
+		}
+		// §54 判伤面扩到阵地雷达站: 平台还击火 (及任意曳光弹流弹) 物理扫到活雷达站即结算。
+		// 装甲/坦克类 AFpvTargetActor **不**进此面——出厂靶子被平台顺手清空会污染清场判定
+		// (口径裁量, 登记; 雷达站是阵地网节点, 被打有作战语义)。无 IFF 沿 §50: 友弹也判。
+		else if (AFpvRadarStation* R = Cast<AFpvRadarStation>(Hit.GetActor()))
+		{
+			if (R->IsAliveFPV_Implementation())
+			{
+				FFpvDamageRequest Req;
+				Req.Amount = Damage;
+				Req.Type = EFpvDamageType::Kinetic;
+				Req.HitLocation = Hit.ImpactPoint;
+				Req.HitDirection = Velocity.GetSafeNormal();
+				Req.Instigator = this;
+				IFpvDamageable::Execute_ApplyFpvDamage(R, Req);
+				UE_LOG(LogTemp, Display, TEXT("[AAA] HIT 雷达站 (流弹) @%.0fm"),
+					float((R->GetActorLocation() - Hit.ImpactPoint).Size()) / 100.f);
 				UFpvCombatAudioSubsystem::PlayImpactAt(W, Hit.ImpactPoint, true);
 			}
 		}

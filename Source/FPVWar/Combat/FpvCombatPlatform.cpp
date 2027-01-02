@@ -5,6 +5,7 @@
 #include "../Engagement/FpvEngageTarget.h"       // §40 存活/展示名统一口径
 #include "../Engagement/FpvEngagementSubsystem.h" // §40 威胁注册 (THREAT 横幅/告警音同源)
 #include "FpvQuadPawn.h"                          // §40 目标速度 (预测命中点)
+#include "../AI/FpvRadarStation.h"                // §54 还击阵地目标 (雷达站)
 #include "EngineUtils.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -258,9 +259,10 @@ bool AFpvCombatPlatform::IsAliveFPV_Implementation() const
 // ---- §40 地面火力: manifest engages 开关注我对我方无人机的交战。曳光弹/命中判定
 // 整体复用高炮 AFpvTracerProjectile (线-球解析命中, 无人机无碰撞体口径一致), 枪文件
 // 零改动; 威胁注册走我方告警同一子系统 → 玩家 THREAT 横幅与告警音天然联动。
-void AFpvCombatPlatform::ConfigureEngagement(bool bEnable, float RangeM, float IntervalS, float InShotDamage, float FovDeg, FName AmmoId)
+void AFpvCombatPlatform::ConfigureEngagement(bool bEnable, float RangeM, float IntervalS, float InShotDamage, float FovDeg, FName AmmoId, bool bInEngagePosition)
 {
 	bEngages = bEnable;
+	bEngagePosition = bInEngagePosition;   // §54 还击阵地 (engage_position=true 且无空靶才生效)
 	EngagementRangeCm = RangeM * 100.f;   // 清单口径米 → 世界 cm
 	FireIntervalS = FMath::Max(0.2f, IntervalS);
 	ShotDamage = InShotDamage;
@@ -361,8 +363,30 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 		UE_LOG(LogTemp, Display, TEXT("[PLAT] %s %s我方无人机 (威胁%s注册)"),
 			*PlatformId, bEngagingNow ? TEXT("咬上") : TEXT("脱离"), bEngagingNow ? TEXT("") : TEXT("解除"));
 	}
+	// §54 还击阵地: 无空靶且 engage_position 开 → 猎最近雷达站 (射程/视野锥/LOS 与获空靶
+	// 同款口径; 无人机优先=对称于 §50 高炮"空中优先")。目标面裁量: 雷达站=阵地网节点
+	// (可摧毁+已在 Targets 计分链); 高炮为不可摧毁灰盒, 打炮登记后续。威胁注册**不写**
+	// (THREAT=我方无人机受威胁的空中语义, §50"对地交战不写 State"同款)。
+	AFpvRadarStation* BestGround = nullptr;
+	if (!Best && bEngagePosition)
+	{
+		float BGD = EngagementRangeCm;
+		for (TActorIterator<AFpvRadarStation> It(W); It; ++It)
+		{
+			AFpvRadarStation* R = *It;
+			if (!R || !R->IsAliveFPV_Implementation()) continue;
+			const FVector ToR = R->GetActorLocation() - GetActorLocation();
+			const float D = static_cast<float>(ToR.Size());
+			if (D > BGD) continue;
+			if (FovHalfAngleCos > -1.f &&
+				FVector::DotProduct(GetActorForwardVector(), ToR.GetSafeNormal()) < FovHalfAngleCos)
+				continue;   // 视野锥外同口径
+			if (!LineOfSightClear(Muzzle, R->GetActorLocation())) continue;
+			BGD = D; BestGround = R;
+		}
+	}
 	// §47 闸门: 可视无冷却不打; 被遮断链只吃播种的 N 发盲射 (FireInterval 节拍续射)
-	if (!Best && BlindLeft <= 0) return;
+	if (!Best && !BestGround && BlindLeft <= 0) return;
 	if (ReloadLeft > 0.f) return;   // §49 换弹中禁火 (咬住不解咬, 与脱离边沿不同层)
 	if (FireCooldown > 0.f) return;
 	FireCooldown = FireIntervalS;
@@ -370,7 +394,8 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	// 简易火控: 一阶提前量 (Sim.vel 米/s → 世界 cm/s, y 镜像与高炮取证换算同款) + ½gt²
 	// 抬高 (曳光弹 Tick 自带重力下坠, 不抬必亏)。§44 已补 LOS 遮挡/视野锥 (获靶段)。
 	// §47 盲射 = 末见点零提前量零实体 (压制弹语义); 可视 = 原火控。
-	const FVector TP = Best ? Best->GetActorLocation() : LastSeenLoc;
+	const FVector TP = Best ? Best->GetActorLocation()
+		: (BestGround ? BestGround->GetActorLocation() : LastSeenLoc);   // §54 阵地靶=雷达站 (静止, 提前量天然 0)
 	const FVector TVel = Best ? FVector(static_cast<float>(Best->Sim.vel.x) * 100.f,
 	                   -static_cast<float>(Best->Sim.vel.y) * 100.f,
 	                   static_cast<float>(Best->Sim.vel.z) * 100.f) : FVector::ZeroVector;
@@ -384,11 +409,16 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	SP.Owner = this;
 	AFpvTracerProjectile* Tr = W->SpawnActor<AFpvTracerProjectile>(Muzzle, FRotator::ZeroRotator, SP);
 	if (!Tr) return;
-	Tr->Init(Muzzle, Dir * ProjSpeedCmS, Best, ShotDamage, &EngAmmoRow);   // §46 存命/判径走行; §47 盲射 Target=null 不锁实体
+	Tr->Init(Muzzle, Dir * ProjSpeedCmS, Best ? static_cast<AActor*>(Best) : BestGround, ShotDamage, &EngAmmoRow);   // §46 存命/判径走行; §47 盲射 Target=null 不锁实体; §54 阵地靶直填 (解析路对 IFpvDamageable 通用)
 	if (Best)
 	{
 		UE_LOG(LogTemp, Display, TEXT("[PLAT-FIRE] %s → 无人机 距=%.0fm 单发=%.0f 飞行=%.0fms"),
 			*PlatformId, BestD / 100.f, ShotDamage, T * 1000.f);
+	}
+	else if (BestGround)
+	{
+		UE_LOG(LogTemp, Display, TEXT("[PLAT-FIRE] %s → 雷达站(阵地) 距=%.0fm 单发=%.0f 飞行=%.0fms"),
+			*PlatformId, FVector::Dist(TP, Muzzle) / 100.f, ShotDamage, T * 1000.f);
 	}
 	else
 	{

@@ -1,0 +1,20 @@
+{
+  "_comment": "§54 对照编成: 同款 engages 但 engage_position 不设 → 缺省关, 平台不许还击阵地 (存量语义钉)。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "apc-8x8",
+      "count": 1,
+      "spawn_azimuth_deg": 100,
+      "spawn_radius_m": 210,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "score_value": 200,
+      "engages": {
+        "range_m": 250,
+        "interval_s": 1.0,
+        "shot_damage": 60
+      }
+    }
+  ]
+}

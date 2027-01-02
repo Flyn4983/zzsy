@@ -42,7 +42,7 @@ class TestPlatformWiring:
     def test_fire_uses_row(self):
         c = _read(PLAT)
         body = c.split("void AFpvCombatPlatform::EngagementTick")[1].split("\n}\n")[0]
-        assert "Tr->Init(Muzzle, Dir * ProjSpeedCmS, Best, ShotDamage, &EngAmmoRow);" in body
+        assert "Tr->Init(Muzzle, Dir * ProjSpeedCmS, Best ? static_cast<AActor*>(Best) : BestGround, ShotDamage, &EngAmmoRow);" in body   # §54 阵地靶直填
         # 火控 T 与出膛共用同一实例弹速 (换弹种 → 提前量与飞行日志同步变)
         assert body.index("/ ProjSpeedCmS;") < body.index("Tr->Init")
 
@@ -59,7 +59,7 @@ class TestConfigPlane:
         g = _read(GM)
         assert 'TryGetStringField(TEXT("ammo_id")' in g
         assert "FName EngAmmoId = NAME_None" in g
-        assert "ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg, EngFovDeg, EngAmmoId)" in g
+        assert "ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg, EngFovDeg, EngAmmoId, EngPos)" in g   # §54 engage_position 尾参
         # 默认编成不设 ammo_id → 内置行路径; 冒烟编成 tank 走 AP_35MM A/B
         assert "ammo_id" not in _read(DEF_M)
         import json
