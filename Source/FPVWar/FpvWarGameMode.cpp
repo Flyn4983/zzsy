@@ -517,6 +517,7 @@ void AFpvWarGameMode::BeginMission(int32 Index)
 	MissionStartReal = W->GetRealTimeSeconds();
 	LedgerK0 = FactionKills;
 	LedgerL0 = FactionLosses;
+	KillFeedAtStart = KillFeed.Num();   // §75 明细同口径剔往轮 (账本 Map 差值的行式版)
 	LastAarLines.Reset();
 
 	const FFpvMissionDef Def = MissionDef(Index);
@@ -1011,6 +1012,10 @@ void AFpvWarGameMode::HandleQuadDestroyed(AFpvQuadPawn* Quad)
 		UE_LOG(LogTemp, Display, TEXT("[WAR账] %s 击落 %s(机体阵营%d) 累计 杀=%d 损=%d"),
 			bKillCredit ? *FpvEngage::Label(Killer) : TEXT("无归属"),
 			*Quad->GetName(), VF, KVal, LRef);
+		// §75 明细行: 机体类同格式 (杀手label → 机体, 自毁标〔自灭〕)
+		KillFeed.Add(FString::Printf(TEXT("%s → %s(机体阵营%d)%s"),
+			bKillCredit ? *FpvEngage::Label(Killer) : TEXT("无归属"),
+			*Quad->GetName(), VF, bKillCredit ? TEXT("") : TEXT("〔自灭〕")));
 		if (FpvLedgerPersistOn())   // §67 同款门控: 每笔即落盘 (rc=124 冒烟不落结算盘的保真面)
 			if (UFpvEconomySubsystem* EconLedger = GetEconomy())
 				EconLedger->PersistFactionLedger(MissionIndex, FactionKills, FactionLosses);
@@ -1121,6 +1126,9 @@ void AFpvWarGameMode::HandleTargetDestroyed(AActor* Target, int32 ScoreValue)
 		int32& LRef = FactionLosses.FindOrAdd(VF); ++LRef;
 		UE_LOG(LogTemp, Display, TEXT("[WAR账] 阵营%d 击毁 %s(阵营%d) 累计 杀=%d 损=%d 代杀=%d"),
 			KF, Target ? *FpvEngage::Label(Target) : TEXT("未知"), VF, KRef, LRef, bProxyKill ? 1 : 0);
+		// §75 明细行 (与上方账行同源同值): AAR 逐目标面消费
+		KillFeed.Add(FString::Printf(TEXT("阵营%d → %s(阵营%d)%s"), KF,
+			Target ? *FpvEngage::Label(Target) : TEXT("未知"), VF, bProxyKill ? TEXT("〔代杀〕") : TEXT("")));
 		// §67 门控开: 每笔记账即刷缓存+落盘 (杀频秒级, KB 级同步写)——rc=124 超时杀的
 		// 冒烟进程不落任务结算盘, 靠这里保证账真进了槽位
 		if (FpvLedgerPersistOn())
@@ -1215,6 +1223,13 @@ void AFpvWarGameMode::EmitAar(bool bComplete)
 		if (DK == 0 && DL == 0) continue;
 		LastAarLines.Add(FString::Printf(TEXT("阵营%d  杀 +%d  损 +%d"), F, DK, DL));
 	}
+	// §75 逐目标明细 (§68 残留②): KillFeed 开局快照差值剔往轮 (阵营行差值语义的行式版),
+	// 上限 10 行防爆——超长战斗余量收拢 "...另 N 条"
+	const int32 NF = KillFeed.Num() - KillFeedAtStart;
+	for (int32 i = 0; i < FMath::Min(NF, 10); ++i)
+		LastAarLines.Add(FString::Printf(TEXT("  └ %s"), *KillFeed[KillFeedAtStart + i]));
+	if (NF > 10)
+		LastAarLines.Add(FString::Printf(TEXT("  └ …另 %d 条"), NF - 10));
 	if (const UFpvEconomySubsystem* Econ = GetEconomy())
 		LastAarLines.Add(FString::Printf(TEXT("钱袋 %d credits · 库存 ×%d"),
 			Econ->GetCredits(), Econ->GetStock(StockKeyFpv)));

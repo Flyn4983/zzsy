@@ -92,6 +92,9 @@ private:
 	int32 ScoreAtMissionStart = 0;             // §68 任务开局分数 (AAR 取差=单局战果)
 	float MissionStartReal = 0.f;              // §68 任务开局 RealTime (AAR 用时)
 	TMap<int32, int32> LedgerK0, LedgerL0;     // §68 开局战役账本快照 (差值剔掉往轮累计)
+	// §75 AAR 逐目标明细: 两入账点 (靶/机体) 各 Add 一行, 开局快照差值剔往轮 (同阵营行口径)
+	TArray<FString> KillFeed;
+	int32 KillFeedAtStart = 0;
 	/** 场上是否还有活机体 (任意未击毁 AFpvQuadPawn) */
 	AFpvQuadPawn* GetLiveQuad() const;
 	/** 机体损失记账: [ECON] quad lost → 判定失败 / 自动派下一架 */

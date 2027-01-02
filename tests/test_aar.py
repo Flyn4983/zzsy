@@ -115,3 +115,30 @@ class TestHudPanel:
         assert "static float sAarLoggedAt = -1.f;" in b
         assert "if (GM->AarAtTime != sAarLoggedAt)" in b
         assert "[HUD账] 结算面板上线" in b
+
+
+class TestKillFeed:
+    """§75 逐目标明细 (§68-②): 两入账点各一行, 开局快照差值剔往轮, 上限 10 行防爆"""
+
+    def test_members(self):
+        h = _read(GM_H)
+        assert "TArray<FString> KillFeed;" in h
+        assert "int32 KillFeedAtStart = 0;" in h
+
+    def test_snapshot_with_ledger(self):
+        """剔往轮必须与账本快照同函数同刻——错位即重复计数"""
+        s = _read(GM).split("LedgerK0 = FactionKills;")[1].split("\n\n")[0]
+        assert "KillFeedAtStart = KillFeed.Num();" in s
+
+    def test_both_ledger_sites_feed(self):
+        """靶/机体两入账面都出明细 (只钉一处=机体类又成盲区)"""
+        tgt = _read(GM).split("void AFpvWarGameMode::HandleTargetDestroyed")[1].split("\n}\n")[0]
+        quad = _read(GM).split("void AFpvWarGameMode::HandleQuadDestroyed")[1].split("\n}\n")[0]
+        assert "KillFeed.Add(" in tgt and "〔代杀〕" in tgt
+        assert "KillFeed.Add(" in quad and "〔自灭〕" in quad
+
+    def test_emit_aar_cap_and_diff(self):
+        b = _read(GM).split("void AFpvWarGameMode::EmitAar")[1].split("\n}\n")[0]
+        assert "KillFeed.Num() - KillFeedAtStart" in b
+        assert "FMath::Min(NF, 10)" in b
+        assert "另 %d 条" in b   # 超限收拢行 (取证锚)
