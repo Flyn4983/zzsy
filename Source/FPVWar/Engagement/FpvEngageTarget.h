@@ -39,6 +39,19 @@ namespace FpvEngage
 		const int32 F2 = FactionOf(Other);
 		return F2 < 0 || Faction != F2;
 	}
+	/** §62 归属链解析: 曳光弹/破片系的 Instigator 是弹, 开枪的人沿 Owner 链上溯
+	 *  (SpawnActor 时 SP.Owner=射手, §50/§54/§61 三口径同源)。溯不到射手返回
+	 *  null → 调用方按"旧语义记账"兜底 (ZAP 测试钩子等无归属死法不误伤存量)。 */
+	inline const AActor* AttributionOf(const AActor* X)
+	{
+		while (X)
+		{
+			if (X->IsA<AFpvQuadPawn>() || Cast<AFpvCombatPlatform>(X) || X->IsA<AFpvAntiAirGun>())
+				return X;
+			X = X->GetOwner();
+		}
+		return nullptr;
+	}
 
 	/** 威胁类序 (演示自动接战选取: 序小者先咬)。0=雷达(任务既定) 1=在局作战平台(移动作战单元)
 	 *  2=其它固定目标 3=未知兜底。§39 决策: 保留既有"雷达优先"演示语义不变。 */

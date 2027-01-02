@@ -96,6 +96,9 @@ public:
 	float MaxHealth = 200.f;              // 拍定值登记: ≈平台(AP 60) 4 发 (雷达站 250 同量级)
 	float Health = 200.f;                 // BeginPlay 对齐 MaxHealth
 	bool bGunDestroyed = false;
+	TWeakObjectPtr<AActor> LastKiller;   // §62 战果归属: 血量清零瞬间的 Request.Instigator (雷达站/高炮同款脊柱)
+public:
+	const AActor* GetLastKiller() const { return LastKiller.Get(); }
 	// §58 弹道射程门: 雷达看得远≠炮打得着 (§52-③ "物理面裁"转正, 白烧弹药也是损耗口径)
 	float SurfaceBallisticReachCm() const;   // 包络 = 弹速×存命×0.95 安全折 (散布锥/末端失速, 拍定登记)
 	bool bSurfRejectLogged = false;          // 拒接管边沿日志态 (雷达每拍都喂, 防刷屏)

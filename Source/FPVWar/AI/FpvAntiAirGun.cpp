@@ -468,7 +468,7 @@ FFpvDamageResult AFpvAntiAirGun::ApplyFpvDamage_Implementation(const FFpvDamageR
 	UE_LOG(LogTemp, Display, TEXT("[AAA] 高炮承伤 -%.0f 余=%.0f (%.0f%%) @ (%.0f,%.0f)"),
 		Request.Amount, Health, MaxHealth > 0.f ? Health / MaxHealth * 100.f : 0.f,
 		GetActorLocation().X / 100.f, GetActorLocation().Y / 100.f);
-	if (Health <= 0.f) { KillGun(); Res.bDestroyed = true; }
+	if (Health <= 0.f) { LastKiller = Request.Instigator; KillGun(); Res.bDestroyed = true; }   // §62 死讯广播前登记点火者 (平台同款)
 	return Res;
 }
 

@@ -1,0 +1,25 @@
+{
+  "_comment": "§62 战果分账冒烟编成: §61 对装互殴的致命加速版 (interval 1.0s/伤 25, 距 80m)——30~60s 内打出整车死亡。口径: 死亡归属链=曳光弹→Owner=敌对平台 → [WAR] 代杀, 玩家账零计分零折现零播杀 (对照旧语义: 互殴死一台玩家白捡 200 分+2000 金)。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "tank_pivot",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 200,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "faction": 3,
+      "engages": { "range_m": 150, "interval_s": 1.0, "shot_damage": 25, "engage_platforms": true }
+    },
+    {
+      "platform_id": "apc-8x8",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 280,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "engages": { "range_m": 150, "interval_s": 1.0, "shot_damage": 25, "engage_platforms": true }
+    }
+  ]
+}

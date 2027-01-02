@@ -1,0 +1,22 @@
+{
+  "_comment": "§62 归属入账对照编成: apc 挂 faction=0 (玩家侧蓝方资产) + engage_position=true——它拆掉阵地 (雷达 250hp→高炮 200hp, AP 60/1s 约 9s 内双杀) 时归属链=曳光弹→Owner=apc(阵营0), HostileToFaction(0,apc)=false → 照常计分 (击毁 雷达/高炮 计分+150/+100)。与 platforms_vs_kill_test.json 的 [WAR] 代杀 (阵营互殴玩家白捡) 成对: 一拒一收钉死分账两分支。不开 FPV_RADAR_SURFACE_M=高炮不打 apc, 因果纯净。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "apc-8x8",
+      "count": 1,
+      "spawn_azimuth_deg": 100,
+      "spawn_radius_m": 210,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "score_value": 200,
+      "faction": 0,
+      "engages": {
+        "range_m": 350,
+        "interval_s": 1.0,
+        "shot_damage": 60,
+        "engage_position": true
+      }
+    }
+  ]
+}

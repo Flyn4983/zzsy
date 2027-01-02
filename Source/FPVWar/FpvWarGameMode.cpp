@@ -994,6 +994,19 @@ void AFpvWarGameMode::HandleEconomyChanged(FName What)
 
 void AFpvWarGameMode::HandleTargetDestroyed(AActor* Target, int32 ScoreValue)
 {
+	// §62 战果分账: 归属链 (弹→Owner 上溯 AttributionOf) 可解析且开枪者**不在玩家侧**
+	// (阵营 ≠ 0) → 代杀 (敌军互殴/我方阵地误伤) — 不计分不折现不播杀, 只留取证行。
+	// 溯不到射手 (ZAP 测试钩子/固定靶旧路径无归属) = 照旧记账——无归属死法不误伤存量。
+	const AActor* Killer = nullptr;
+	if (const AFpvCombatPlatform* P = Cast<AFpvCombatPlatform>(Target)) Killer = FpvEngage::AttributionOf(P->GetLastKiller());
+	else if (const AFpvAntiAirGun* G = Cast<AFpvAntiAirGun>(Target))   Killer = FpvEngage::AttributionOf(G->GetLastKiller());
+	if (Killer && FpvEngage::HostileToFaction(0, Killer))
+	{
+		UE_LOG(LogTemp, Display, TEXT("[WAR] 代杀: %s 死于 阵营%d(%s)→阵营%d 交火, 玩家账不计"),
+			*FpvEngage::Label(Target), FpvEngage::FactionOf(Killer), *FpvEngage::Label(Killer),
+			FpvEngage::FactionOf(Target));
+		return;
+	}
 	Score += ScoreValue;
 	// §41 播报名同源化: 固定靶/雷达=TargetKind, 在局平台=platform_id (原非靶类静默空名)
 	const FName Kind = Target ? FName(*FpvEngage::Label(Target)) : NAME_None;
