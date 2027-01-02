@@ -90,6 +90,7 @@ static AActor* PickEngageTarget(UWorld* W, const FVector& From)
 	auto Feed = [&](AActor* A)
 	{
 		if (!FpvEngage::Alive(A)) return;
+		if (!FpvEngage::HostileToFaction(0, A)) return;   // §60 玩家=阵营 0: 友军平台不进候选/锁定锥 (与商用游戏"锁不上自己人"同款)
 		const int32 C = FpvEngage::ThreatClass(A);
 		const float D = static_cast<float>((FpvEngage::LockPoint(A) - From).Size());
 		if (C < BestCls || (C == BestCls && D < BestD)) { BestCls = C; BestD = D; Best = A; }
@@ -245,6 +246,7 @@ AActor* UFpvEngagementSubsystem::SelectBest(const FVector& CamLoc, const FVector
 	auto Feed = [&](AActor* A)
 	{
 		if (!FpvEngage::Alive(A)) return;
+		if (!FpvEngage::HostileToFaction(0, A)) return;   // §60 玩家=阵营 0: 友军平台不进候选/锁定锥 (与商用游戏"锁不上自己人"同款)
 		const FVector To = FpvEngage::LockPoint(A) - CamLoc;
 		const float Dist = To.Size();
 		if (Dist < 200.f || Dist > MaxLockRangeCm) return;

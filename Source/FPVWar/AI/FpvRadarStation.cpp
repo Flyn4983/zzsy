@@ -3,6 +3,7 @@
 #include "FpvAntiAirGun.h"
 #include "FpvAntiAirAware.h"
 #include "FpvQuadPawn.h"
+#include "../Engagement/FpvEngageTarget.h"   // §60 阵营分发: HostileTo 友军不进探/喂候选
 #include "FpvFlightField.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -74,6 +75,8 @@ AFpvQuadPawn* AFpvRadarStation::FindCandidate() const
 			continue;
 		}
 
+		if (!FpvEngage::HostileTo(this, Q)) continue;   // §60 同阵营空中单位不探 (无人机天然=0, 守备恒敌→存量零变)
+
 		// LOS (Visibility 通道): 无人机无碰撞体, 射线直接穿过 → "无阻挡"即通视; 命中其它实体则阻塞
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(FpvRadarLos), false, this);
 		Params.AddIgnoredActor(this);
@@ -103,6 +106,7 @@ AFpvCombatPlatform* AFpvRadarStation::FindCandidateSurface() const
 	{
 		AFpvCombatPlatform* P = *It;
 		if (!P || !P->IsAliveFPV_Implementation()) continue;
+		if (!FpvEngage::HostileTo(this, P)) continue;   // §60 友军化平台不入地面喂靶候选 (manifest faction=2 → 雷达哑于自家装甲)
 		const FVector T = P->GetActorLocation();
 		const float Dist = float((T - GetActorLocation()).Size());
 		if (Dist > BestDist) continue;

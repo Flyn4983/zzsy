@@ -40,6 +40,9 @@ public:
 	// ---- §42 邻域告警传播 (局部战术网): 半径内友邻受击/被毁 → 告警; 未交战者规避机动
 	void ConfigureAlertNetwork(float RadiusM) { AlertRadiusCm = RadiusM * 100.f; }
 	void ConfigureRelayHops(int32 N) { RelayHops = N; }   // §59 告警网中继跳数 (0=单跳存量语义)
+	void SetFaction(int32 F) { Faction = F; }             // §60 阵营覆写 (manifest faction 键)
+	int32 GetFaction() const { return Faction; }
+	AActor* GetLastKiller() const { return LastKiller.Get(); }   // §60 战果归属 (毁瞬间 Instigator)
 
 	// ---- §43 告警网通信依赖: registry comms_part_id 部件毁 → 收发双断 (入网静默)
 	bool CommsAlive() const;
@@ -122,6 +125,9 @@ private:
 	bool  bLosBlockLogged = false;               // §44 "视线被遮"边沿日志只打一次
 	bool  LineOfSightClear(const FVector& From, const FVector& To) const;   // §44 只挡 WorldStatic
 	int32 KillScore = 150;                       // §41 击毁赏金 (manifest score_value 覆写)
+	// ---- §60 阵营锚 (敌我判定数据面; 默认 1=在野敌对, 对玩家/阵地皆敌=存量语义)
+	int32 Faction = 1;                           // manifest faction 覆写; 与守备同值(2)=对其友军化
+	TWeakObjectPtr<AActor> LastKiller;           // §60 战果归属: 整体摧毁瞬间的 Request.Instigator
 
 	// ---- §42 告警网状态 (ConfigureAlertNetwork 写半径; 传播/接收见 cpp)
 	float AlertRadiusCm = 30000.f;               // manifest alert_radius_m (默认 300m 罩单环带)

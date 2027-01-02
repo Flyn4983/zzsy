@@ -8,10 +8,38 @@
 #include "Combat/FpvTargetActor.h"     // GetLockPoint() / TargetKind
 #include "Combat/FpvCombatPlatform.h"  // GetPlatformId()
 #include "../AI/FpvAntiAirGun.h"       // §57 高炮=可猎阵地资产 (Label/ThreatClass 分发)
+#include "FpvQuadPawn.h"               // §60 阵营分发: 玩家无人机=阵营 0
 #include "FpvDamageTypes.h"       // UFpvDamageable / Execute_ 桥 (FPVFlight 插件, PublicIncludePaths)
 
 namespace FpvEngage
 {
+	/** §60 阵营锚 (编成数据面): 0=玩家侧(无人机) 1=在局平台默认(在野敌对——对玩家/
+	 *  阵地皆敌=存量语义) 2=阵地守备(雷达站/高炮)。manifest `faction` 覆写平台值,
+	 *  与守备同值=对其"友军化"(不被探/被猎/被喂)。口径切分: 阵营只管**捕获/锁定/
+	 *  共享/告警网**的敌我判定; 流弹/破片误伤 (§55 同门豁免) 是物理面轴, 不归阵营
+	 *  (雷达站当年就"不享豁免"——两轴混淆会误改 §54 语义)。识别不出者按敌对(从严)。 */
+	inline int32 FactionOf(const AActor* A)
+	{
+		if (!A) return -1;
+		if (A->IsA<AFpvQuadPawn>()) return 0;
+		if (const AFpvCombatPlatform* P = Cast<AFpvCombatPlatform>(A)) return P->GetFaction();
+		if (A->IsA<AFpvAntiAirGun>()) return 2;
+		if (const AFpvTargetActor* T = Cast<AFpvTargetActor>(A))
+			return T->TargetKind == TEXT("radar") ? 2 : 1;   // 雷达站=守备; 固定靶=敌对散户
+		return -1;
+	}
+	inline bool HostileTo(const AActor* Self, const AActor* Other)
+	{
+		const int32 F1 = FactionOf(Self), F2 = FactionOf(Other);
+		return F1 < 0 || F2 < 0 || F1 != F2;
+	}
+	/** 无 self actor 的场合 (玩家无人机=阵营 0 的定义域: 交战子系统选靶只有相机位置) */
+	inline bool HostileToFaction(int32 Faction, const AActor* Other)
+	{
+		const int32 F2 = FactionOf(Other);
+		return F2 < 0 || Faction != F2;
+	}
+
 	/** 威胁类序 (演示自动接战选取: 序小者先咬)。0=雷达(任务既定) 1=在局作战平台(移动作战单元)
 	 *  2=其它固定目标 3=未知兜底。§39 决策: 保留既有"雷达优先"演示语义不变。 */
 	inline int32 ThreatClass(const AActor* A)

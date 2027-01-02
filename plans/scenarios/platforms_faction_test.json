@@ -1,0 +1,24 @@
+{
+  "_comment": "§60 阵营系统冒烟编成: dog-quad 钉 az90/r270 挂 faction=2 (与阵地守备同阵营=友军化), apc-8x8 钉 r340 缺省 (阵营 1 在野敌对)。雷达站(0,300) 两家都进 FPV_RADAR_SURFACE_M=500 且都在高炮弹道包络内、都在其自家视距 (FPV_AAA_SURFACE_M=50) 之外 → 对地开火唯一路径=雷达喂靶。友军化生效实锤: 雷达跳过更近的 dog(30m) 喂更远的 apc(40m) 并 surf-fire; dog 全程不被探不被射。对照 platforms_faction_off_test.json (几何全同、faction 不设) → 喂最近者 dog。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "dog-quad",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 270,
+      "speed_mps": 1.8,
+      "patrol_radius_m": 0,
+      "faction": 2
+    },
+    {
+      "platform_id": "apc-8x8",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 340,
+      "speed_mps": 2.0,
+      "patrol_radius_m": 0,
+      "score_value": 200
+    }
+  ]
+}

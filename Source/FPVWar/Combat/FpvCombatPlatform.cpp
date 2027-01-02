@@ -168,6 +168,7 @@ FFpvDamageResult AFpvCombatPlatform::ApplyFpvDamage_Implementation(const FFpvDam
 	if (IsPlatformDestroyed())
 	{
 		R.bDestroyed = true;
+		LastKiller = Request.Instigator;   // §60 战果归属: 死讯广播前登记点火者 (高炮拆的=高炮)
 		DestroyPlatform();   // §42 "被毁"告警在其内强发 (不走节流)
 	}
 	else if (R.AppliedAmount > 0.f)
@@ -232,8 +233,11 @@ void AFpvCombatPlatform::DestroyPlatform()
 	bDestroyedPlatform = true;
 	MotionState.SpeedMps = 0.f;   // 摧毁冻结 (Python 镜像 stop_motion 同语义)
 	TossDestroyedParts();         // 未抛尽的部件全部离体
-	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 整体摧毁 overall=%.0f%% parts_flung=%d 残骸存留 5s"),
-		*PlatformId, GetOverallDamageRatio() * 100.f, FlungParts.Num());
+	// §60 战果归属取证面: 死讯带凶手 (点火者链; HE 溅射系 Instigator 传因)。计分仍走
+	// 玩家账 (§41 管线), "谁打都记玩家账"的口径修订需要动战果账, 本批只留归属脊柱。
+	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 整体摧毁 overall=%.0f%% parts_flung=%d 凶手=%s 残骸存留 5s"),
+		*PlatformId, GetOverallDamageRatio() * 100.f, FlungParts.Num(),
+		LastKiller.IsValid() ? *GetNameSafe(LastKiller.Get()) : TEXT("未知"));
 	OnPlatformDestroyed.Broadcast(this, KillScore);   // §41 战果入账 (计分/折现/播报走固定靶同款管线)
 	PropagateAlert(TEXT("被毁"), true);               // §42 死讯强发 (不走节流)
 	// 残骸期不再开火; 咬上态立即解除威胁注册 (不等 5s 回收的惰性剪枝, THREAT 横幅即刻退)
@@ -328,6 +332,7 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	{
 		AFpvQuadPawn* Q = *It;
 		if (!Q || Q->IsQuadDestroyed() || !FpvEngage::Alive(Q)) continue;
+		if (!FpvEngage::HostileTo(this, Q)) continue;   // §60 同阵营无人机不猎 (友军化; 默认 drone=0 平台=1 敌对不变)
 		const FVector ToQ = Q->GetActorLocation() - GetActorLocation();
 		const float D = static_cast<float>(ToQ.Size());
 		if (D > BestD) continue;
@@ -375,6 +380,7 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 		{
 			AFpvRadarStation* R = *It;
 			if (!R || !R->IsAliveFPV_Implementation()) continue;
+			if (!FpvEngage::HostileTo(this, R)) continue;   // §60 同阵营阵地不猎 (友军化)
 			const FVector ToR = R->GetActorLocation() - GetActorLocation();
 			const float D = static_cast<float>(ToR.Size());
 			if (D > BGD) continue;
@@ -389,6 +395,7 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 		{
 			AFpvAntiAirGun* G = *It;
 			if (!G || !G->IsAliveFPV_Implementation()) continue;
+			if (!FpvEngage::HostileTo(this, G)) continue;   // §60 同阵营阵地不猎
 			const FVector ToG = G->GetActorLocation() - GetActorLocation();
 			const float D = static_cast<float>(ToG.Size());
 			if (D > BGD) continue;
@@ -564,6 +571,7 @@ int32 AFpvCombatPlatform::BroadcastAlert(const FString& Origin, const FString& R
 	{
 		AFpvCombatPlatform* N = *It;
 		if (!N || N == this || !N->IsAliveFPV_Implementation()) continue;   // 自己/残骸不报
+		if (FpvEngage::HostileTo(this, N)) continue;   // §60 告警只走同阵营 (敌军听不到你的死讯; 默认全=1 同网不变)
 		if (!N->CommsOperational()) { N->LogCommsSilenceOnce(); continue; }   // §43 静默/§48 受扰友邻不计数
 		const float D = static_cast<float>(FVector::Dist2D(N->GetActorLocation(), GetActorLocation()));
 		if (D > AlertRadiusCm) continue;

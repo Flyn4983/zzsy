@@ -3,6 +3,7 @@
 #include "FpvAntiAirGun.h"
 #include "FpvQuadPawn.h"
 #include "FpvRadarStation.h"   // §54 曳光判伤面扩到阵地雷达站
+#include "../Engagement/FpvEngageTarget.h"   // §60 阵营分发: HostileTo 友军不进捕获候选
 #include "FpvFlightField.h"
 #include "FpvDamageTypes.h"
 #include "../Engagement/FpvCombatAudioSubsystem.h"
@@ -633,6 +634,7 @@ void AFpvAntiAirGun::ScanAndAcquire()
 			if (!bDiag) UE_LOG(LogTemp, Display, TEXT("[AAA] scan-diag %s skipped: destroyed/dead"), *GetNameSafe(Q));
 			continue;
 		}
+		if (!FpvEngage::HostileTo(this, Q)) continue;   // §60 同阵营空中单位不猎 (无人机天然=0, 高炮恒 2 → 存量零变)
 		if (!bTestMode && W->GetTimeSeconds() - Q->LaunchGameTime < SpawnProtectS)   // P5-b 起飞保护窗
 			continue;
 		const FVector T = Q->GetActorLocation();
@@ -899,6 +901,7 @@ void AFpvAntiAirGun::ScanAndAcquireSurface()
 	{
 		AFpvCombatPlatform* P = *It;
 		if (!P || !P->IsAliveFPV_Implementation()) continue;
+		if (!FpvEngage::HostileTo(this, P)) continue;   // §60 同阵营平台不猎 (友军化; 默认平台=1 炮=2 敌对不变)
 		const FVector T = P->GetActorLocation();
 		const float Dist = float((T - Base).Size());
 		if (Dist > BestDist) continue;

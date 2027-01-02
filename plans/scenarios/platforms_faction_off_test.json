@@ -1,0 +1,23 @@
+{
+  "_comment": "§60 阵营对照编成: 与 platforms_faction_test.json 几何全同, 唯一差别=faction 键不设 (缺省 1=在野敌对存量语义)。dog(30m) 是雷达最近地面候选 → 喂狗射狗。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "dog-quad",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 270,
+      "speed_mps": 1.8,
+      "patrol_radius_m": 0
+    },
+    {
+      "platform_id": "apc-8x8",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 340,
+      "speed_mps": 2.0,
+      "patrol_radius_m": 0,
+      "score_value": 200
+    }
+  ]
+}

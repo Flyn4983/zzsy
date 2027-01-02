@@ -1134,6 +1134,8 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 		if ((*Eo)->TryGetNumberField(TEXT("jammer_radius_m"), D)) JammerRadiusM = static_cast<float>(D);
 		int32 RelayHops = 0;   // §59 告警网中继跳数 (0=单跳存量; >0=组网绕行, 报文 TTL 逐点递减)
 		if ((*Eo)->TryGetNumberField(TEXT("relay_hops"), D)) RelayHops = static_cast<int32>(D);
+		int32 Faction = 1;   // §60 阵营锚 (缺省 1=在野敌对=存量语义; 0=玩家侧 2=阵地守备——同值即友军化)
+		if ((*Eo)->TryGetNumberField(TEXT("faction"), D)) Faction = static_cast<int32>(D);
 		// §40 火力段 (可选): "engages": {range_m, interval_s, shot_damage, fov_deg} → 缺省=不武装。
 		// 新装备武装与否纯配置, 零 C++ 改动 (tank 直射/apc 速射/狗无武装侦察 同一清单表达)
 		bool bEngEntry = false;
@@ -1205,6 +1207,12 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 			P->OnPlatformDestroyed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleTargetDestroyed);
 			P->ConfigureAlertNetwork(AlertRadiusM);   // §42 邻域告警网 (受击/被毁发报半径)
 			P->ConfigureHearing(HearRadiusM, HearAccurateM);   // §45 听觉半径 / §47 精听分级
+			if (Faction != 1)
+			{
+				P->SetFaction(Faction);   // §60 阵营覆写 (缺省 1 不调用=存量零变; 捕获/喂靶/告警网按此判敌我)
+				UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 阵营覆写 faction=%d (敌我判定数据面)"),
+					*P->GetPlatformId(), Faction);
+			}
 			if (RelayHops > 0)
 			{
 				P->ConfigureRelayHops(RelayHops);   // §59 告警网中继跳数 (>0 才开组网, 0=单跳存量)
