@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "Math/RandomStream.h"
 #include "Combat/FpvAmmoTypes.h"
+#include "FpvDamageTypes.h"   // §55 IFpvDamageable (高炮可摧毁; 插件公共伤害类型)
 #include "FpvAntiAirAware.h"
 #include "FpvAntiAirGun.generated.h"
 
@@ -64,7 +65,7 @@ enum class EFpvAaaState : uint8
 };
 
 UCLASS()
-class FPVWAR_API AFpvAntiAirGun : public AActor, public IFpvAntiAirAware
+class FPVWAR_API AFpvAntiAirGun : public AActor, public IFpvAntiAirAware, public IFpvDamageable
 {
 	GENERATED_BODY()
 
@@ -86,6 +87,16 @@ public:
 	/** §50 三向对抗·对地搜猎视距 (0=只打空·存量零变): 空域无敌目标时转猎在局敌方平台。
 	 *  口径: 防空炮使命是反空, 空中目标永远优先 (获空即让位); 三向无敌我识别由部署方拍定 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA|Surface") float SurfaceSightCm = 0.f;
+	// ---- §55 可摧毁 (整车血量口径, 与雷达站同款无毁伤树; 部位树登记后续)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FPV|AAA|Life", meta = (ClampMin = "1.0"))
+	float MaxHealth = 200.f;              // 拍定值登记: ≈平台(AP 60) 4 发 (雷达站 250 同量级)
+	float Health = 200.f;                 // BeginPlay 对齐 MaxHealth
+	bool bGunDestroyed = false;
+	// ---- IFpvDamageable (最小阵营口径: 阵地资产只吃"平台系"弹, 见曳光弹扫掠面)
+	virtual FFpvDamageResult ApplyFpvDamage_Implementation(const FFpvDamageRequest& Request) override;
+	virtual float GetHealthFraction_Implementation() const override;
+	virtual bool IsAliveFPV_Implementation() const override;
+	void KillGun();                       // 交战永久停机 + 灰盒死亡姿态
 
 	// ---- Pass2·步骤3 弹药数据驱动: 上面 ProjSpeedCmS/FireRateHz/… 只是"未接表时"的默认值,
 	//      真正生效值来自 BeginPlay 解析出的 Ammo 行 (资产表 → 内置兜底 → 都失败才保留上面的默认)。

@@ -178,6 +178,19 @@ void AFpvTracerProjectile::DetonateSplash(const FVector& At)
 		AFpvCombatPlatform* P = *It;
 		if (P && P->IsAliveFPV_Implementation()) ApplyTo(P);
 	}
+	// §55 阵地资产进破片面 (解 §54-③): HE 近失成为反阵地真武器。同门豁免沿扫掠面:
+	// 发射方是高炮 → 破片不判别的炮 (雷达站不豁免, §54 口径)。
+	for (TActorIterator<AFpvRadarStation> It(W); It; ++It)
+	{
+		AFpvRadarStation* R = *It;
+		if (R && R->IsAliveFPV_Implementation()) ApplyTo(R);
+	}
+	const bool bShooterIsGun = GetOwner() && GetOwner()->IsA<AFpvAntiAirGun>();
+	for (TActorIterator<AFpvAntiAirGun> It(W); It; ++It)
+	{
+		AFpvAntiAirGun* G = *It;
+		if (G && G->IsAliveFPV_Implementation() && !bShooterIsGun) ApplyTo(G);
+	}
 	if (Hits > 0)
 		UE_LOG(LogTemp, Display, TEXT("[AMMO] 溅射 r=%.0fm 峰伤=%.0f 线性衰减 命中=%d 最近=%.0fm"),
 			SplashRadiusCm / 100.f, SplashDamage, Hits, NearestCm / 100.f);
@@ -223,6 +236,10 @@ void AFpvTracerProjectile::Tick(float Dt)
 		{
 			if (!R->IsAliveFPV_Implementation()) { Destroy(); return; }   // §54 雷达站中途被毁 → 同款回收
 		}
+		else if (const AFpvAntiAirGun* G = Cast<AFpvAntiAirGun>(Target))
+		{
+			if (!G->IsAliveFPV_Implementation()) { Destroy(); return; }   // §55 高炮中途被毁 → 同款回收
+		}
 		const FVector T = Target->GetActorLocation();
 		const FVector Seg = To - From;
 		const float Len2 = Seg.SizeSquared();
@@ -233,11 +250,12 @@ void AFpvTracerProjectile::Tick(float Dt)
 		if (ApproachCm <= HitRadiusCm + TargetRadiusCm)
 		{
 			// §50 平台目标打 PlatformId (actor 名 FpvCombatPlatform_N 与 acquire/承伤行对不上号)
-			// §54 雷达站同款命名 (actor 名与 "[FPV] 击毁 radar" 行对不上号)
+			// §54 雷达站同款命名 (actor 名与 "[FPV] 击毁 radar" 行对不上号); §55 高炮同款
 			const AFpvCombatPlatform* PHit = Cast<AFpvCombatPlatform>(Target);
 			const bool bRadarHit = Cast<AFpvRadarStation>(Target) != nullptr;
+			const bool bGunHit = Cast<AFpvAntiAirGun>(Target) != nullptr;
 			UE_LOG(LogTemp, Display, TEXT("[AAA] HIT %s"),
-				PHit ? *PHit->GetPlatformId() : (bRadarHit ? TEXT("雷达站") : *GetNameSafe(Target)));
+				PHit ? *PHit->GetPlatformId() : (bRadarHit ? TEXT("雷达站") : (bGunHit ? TEXT("高炮") : *GetNameSafe(Target))));
 			FFpvDamageRequest Req;
 			Req.Amount = Damage;
 			Req.Type = EFpvDamageType::Kinetic;
@@ -297,6 +315,26 @@ void AFpvTracerProjectile::Tick(float Dt)
 				IFpvDamageable::Execute_ApplyFpvDamage(R, Req);
 				UE_LOG(LogTemp, Display, TEXT("[AAA] HIT 雷达站 (流弹) @%.0fm"),
 					float((R->GetActorLocation() - Hit.ImpactPoint).Size()) / 100.f);
+				UFpvCombatAudioSubsystem::PlayImpactAt(W, Hit.ImpactPoint, true);
+			}
+		}
+		// §55 判伤面扩到阵地高炮: 平台还击火 (及无人机系流弹) 物理扫到活炮即结算。
+		// 同门豁免: 发射方 (Owner) 是高炮 → 不判别的炮——出厂编成两炮相距 ~50m,
+		// 无豁免则防空火力互撕会自发拆掉炮群 (雷达站不享此豁免, §54 编成责任口径)。
+		else if (AFpvAntiAirGun* G = Cast<AFpvAntiAirGun>(Hit.GetActor()))
+		{
+			const bool bFromGun = GetOwner() && GetOwner()->IsA<AFpvAntiAirGun>();
+			if (G->IsAliveFPV_Implementation() && !bFromGun)
+			{
+				FFpvDamageRequest Req;
+				Req.Amount = Damage;
+				Req.Type = EFpvDamageType::Kinetic;
+				Req.HitLocation = Hit.ImpactPoint;
+				Req.HitDirection = Velocity.GetSafeNormal();
+				Req.Instigator = this;
+				IFpvDamageable::Execute_ApplyFpvDamage(G, Req);
+				UE_LOG(LogTemp, Display, TEXT("[AAA] HIT 高炮 (流弹) @%.0fm"),
+					float((G->GetActorLocation() - Hit.ImpactPoint).Size()) / 100.f);
 				UFpvCombatAudioSubsystem::PlayImpactAt(W, Hit.ImpactPoint, true);
 			}
 		}
@@ -370,6 +408,7 @@ AFpvAntiAirGun::AFpvAntiAirGun()
 void AFpvAntiAirGun::BeginPlay()
 {
 	Super::BeginPlay();
+	Health = MaxHealth;   // §55 整车血对齐上限 (部位毁伤树登记后续)
 
 	// 灰盒涂装: 深灰底盘 + 炭黑炮管 (引擎自带资产)
 	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
@@ -415,8 +454,49 @@ void AFpvAntiAirGun::BeginPlay()
 		GetActorLocation().X / 100.f, GetActorLocation().Y / 100.f, SightRangeCm / 100.f, SpawnProtectS);
 }
 
+// ═════════════════════════ §55 高炮可摧毁 (阵地资产进受击面, 最小阵营口径) ═════════════════════════
+// 整车血口径 (雷达站同款, 部位树登记后续)。"哪路弹能打炮": ①无人机撞击/HE 破片
+// (DetonationComponent 接口面自动接通); ②平台直射+流弹扫掠+HE 破片 (本批曳光弹两处同步);
+// ③自家高炮的流弹/破片**不判同门炮** (防炮群互撕; 雷达站不享此豁免, §54 口径)。
+FFpvDamageResult AFpvAntiAirGun::ApplyFpvDamage_Implementation(const FFpvDamageRequest& Request)
+{
+	FFpvDamageResult Res;
+	if (bGunDestroyed || Request.Amount <= 0.f) return Res;
+	Health = FMath::Max(0.f, Health - Request.Amount);
+	Res.AppliedAmount = Request.Amount;
+	UE_LOG(LogTemp, Display, TEXT("[AAA] 高炮承伤 -%.0f 余=%.0f (%.0f%%) @ (%.0f,%.0f)"),
+		Request.Amount, Health, MaxHealth > 0.f ? Health / MaxHealth * 100.f : 0.f,
+		GetActorLocation().X / 100.f, GetActorLocation().Y / 100.f);
+	if (Health <= 0.f) { KillGun(); Res.bDestroyed = true; }
+	return Res;
+}
+
+float AFpvAntiAirGun::GetHealthFraction_Implementation() const
+{
+	return MaxHealth > 0.f ? Health / MaxHealth : 0.f;
+}
+
+bool AFpvAntiAirGun::IsAliveFPV_Implementation() const
+{
+	return !bGunDestroyed;
+}
+
+void AFpvAntiAirGun::KillGun()
+{
+	if (bGunDestroyed) return;
+	bGunDestroyed = true;
+	// 交战全停: 空靶/地靶/锁态清零 (威胁撤销走 Tick 上报边沿——destroyed 卫在上报块之后)
+	Target = nullptr;
+	SurfaceTarget = nullptr;
+	State = EFpvAaaState::Idle;
+	SetActorRotation(FRotator(0.f, GetActorRotation().Yaw, 78.f));   // 灰盒顶翻姿态
+	UE_LOG(LogTemp, Display, TEXT("[AAA] 高炮被摧毁 (阵地资产损失) @ (%.0f,%.0f)"),
+		GetActorLocation().X / 100.f, GetActorLocation().Y / 100.f);
+}
+
 void AFpvAntiAirGun::NotifyRadarTarget_Implementation(AFpvQuadPawn* Quad)
 {
+	if (bGunDestroyed) return;   // §55 死炮不应喂 (感知面全停)
 	if (!Quad || !Quad->IsAliveFPV_Implementation())
 	{
 		// 雷达撤销共享 (Quad 空/已死): 若当前正跟着这个目标则放弃
@@ -445,6 +525,7 @@ void AFpvAntiAirGun::NotifyRadarSurface_Implementation(AFpvCombatPlatform* Plat)
 	// ③ 对地交战总开关 SurfaceSightCm>0 (env 不设=雷达喂了也不打, §50 语义保持);
 	// ④ 已有猎物不抢 (雷达每拍都喂, 抢会造成猎物抖动)。
 	// 距离不复查自家视距——预警网的意义就是看得远, 弹道够不够由物理面裁 (登记口径)。
+	if (bGunDestroyed) return;   // §55 死炮不接管
 	if (!Plat || !Plat->IsAliveFPV_Implementation()) return;
 	if (Target || SurfaceTarget || SurfaceSightCm <= 0.f) return;
 	SurfaceTarget = Plat;
@@ -921,6 +1002,7 @@ void AFpvAntiAirGun::Tick(float Dt)
 	}
 
 	// Pass2·步骤2 commit3: 光电探测上报航迹 (与开火路径**并行**, 本提交不改现有开火)。σ=基准+4mrad×距; 种子高斯 Box-Muller。
+	if (bGunDestroyed) return;   // §55 摧毁: 交战链全停 (上面的威胁上报边沿已负责撤销 THREAT)
 	if (Target && TrackMgr)
 	{
 		const FVector T = Target->GetActorLocation();

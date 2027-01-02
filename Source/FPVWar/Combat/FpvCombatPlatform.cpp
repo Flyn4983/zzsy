@@ -367,7 +367,7 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	// 同款口径; 无人机优先=对称于 §50 高炮"空中优先")。目标面裁量: 雷达站=阵地网节点
 	// (可摧毁+已在 Targets 计分链); 高炮为不可摧毁灰盒, 打炮登记后续。威胁注册**不写**
 	// (THREAT=我方无人机受威胁的空中语义, §50"对地交战不写 State"同款)。
-	AFpvRadarStation* BestGround = nullptr;
+	AActor* BestGround = nullptr;
 	if (!Best && bEngagePosition)
 	{
 		float BGD = EngagementRangeCm;
@@ -383,6 +383,20 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 				continue;   // 视野锥外同口径
 			if (!LineOfSightClear(Muzzle, R->GetActorLocation())) continue;
 			BGD = D; BestGround = R;
+		}
+		// §55 高炮毁伤树已立 → 还击目标面扩到炮: 三向三角闭环 (炮猎平台 ↔ 平台猎炮/雷达)
+		for (TActorIterator<AFpvAntiAirGun> It(W); It; ++It)
+		{
+			AFpvAntiAirGun* G = *It;
+			if (!G || !G->IsAliveFPV_Implementation()) continue;
+			const FVector ToG = G->GetActorLocation() - GetActorLocation();
+			const float D = static_cast<float>(ToG.Size());
+			if (D > BGD) continue;
+			if (FovHalfAngleCos > -1.f &&
+				FVector::DotProduct(GetActorForwardVector(), ToG.GetSafeNormal()) < FovHalfAngleCos)
+				continue;
+			if (!LineOfSightClear(Muzzle, G->GetActorLocation())) continue;
+			BGD = D; BestGround = G;
 		}
 	}
 	// §47 闸门: 可视无冷却不打; 被遮断链只吃播种的 N 发盲射 (FireInterval 节拍续射)
@@ -417,8 +431,9 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	}
 	else if (BestGround)
 	{
-		UE_LOG(LogTemp, Display, TEXT("[PLAT-FIRE] %s → 雷达站(阵地) 距=%.0fm 单发=%.0f 飞行=%.0fms"),
-			*PlatformId, FVector::Dist(TP, Muzzle) / 100.f, ShotDamage, T * 1000.f);
+		UE_LOG(LogTemp, Display, TEXT("[PLAT-FIRE] %s → %s 距=%.0fm 单发=%.0f 飞行=%.0fms"),
+			*PlatformId, BestGround->IsA<AFpvAntiAirGun>() ? TEXT("高炮(阵地)") : TEXT("雷达站(阵地)"),
+			FVector::Dist(TP, Muzzle) / 100.f, ShotDamage, T * 1000.f);
 	}
 	else
 	{
