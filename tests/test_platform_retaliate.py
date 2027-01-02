@@ -28,12 +28,12 @@ class TestRetaliationConfig:
         h = _read(PLAT_H)
         assert "bool bEngagePosition = false;" in h
         # 尾置默认参: 存量调用点文本零改动
-        assert "bool bInEngagePosition = false);" in h
+        assert "bool bInEngagePosition = false" in h and "bool bInEngagePlatforms = false" in h   # §61 尾参扩列, 缺省全关不变
 
     def test_manifest_field(self):
         g = _read(GM)
         assert 'TryGetBoolField(TEXT("engage_position"), EngPos)' in g
-        assert "ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg, EngFovDeg, EngAmmoId, EngPos);" in g
+        assert "ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg, EngFovDeg, EngAmmoId, EngPos, EngVsPlat);" in g   # §61 对装透传
 
 
 class TestRetaliationEngagement:

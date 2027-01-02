@@ -30,7 +30,7 @@ public:
 	// ---- §40 地面火力: manifest engages 开关注我对我方无人机的交战 (曳光弹复用
 	//      高炮 AFpvTracerProjectile, 弹道同款简化; 枪文件零改动)。新装备是否武装
 	//      纯配置, 零 C++ 改动。
-	void ConfigureEngagement(bool bEnable, float RangeM = 150.f, float IntervalS = 2.5f, float InShotDamage = 6.f, float FovDeg = 360.f, FName AmmoId = NAME_None, bool bInEngagePosition = false);   // §46: AmmoId 空→内置 UGV_30MM 行; §54: EngagePosition=还击阵地(雷达站)
+	void ConfigureEngagement(bool bEnable, float RangeM = 150.f, float IntervalS = 2.5f, float InShotDamage = 6.f, float FovDeg = 360.f, FName AmmoId = NAME_None, bool bInEngagePosition = false, bool bInEngagePlatforms = false);   // §46: AmmoId 空→内置 UGV_30MM 行; §54: EngagePosition=还击阵地(雷达站); §61: EngagePlatforms=对装(猎敌对平台)
 	bool IsEngagementEnabled() const { return bEngages; }
 
 	// ---- §41 战果入账 (生成器绑定委托+定赏金; 击毁不并入"清场"任务判定, 是额外战果)
@@ -163,5 +163,6 @@ private:
 	float ProjSpeedCmS = 9000.f;             // §46: 弹速走弹种行 (内置 UGV_30MM=90m/s, 数值=旧硬编码)
 	FFpvAmmoRow EngAmmoRow;                  // §46: ConfigureEngagement 解析缓存 (曳光存命/判径走行)
 	bool bEngagePosition = false;            // §54: engages.engage_position — 无空靶时还击阵地雷达站
+	bool bEngagePlatforms = false;           // §61: engages.engage_platforms — 无空靶时猎敌对阵营在局平台 (对装)
 	void  EngagementTick(float Dt);
 };

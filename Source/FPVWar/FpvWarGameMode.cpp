@@ -1145,6 +1145,7 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 		int32 EngMagSize = 0;          // §49 engages.mag_size (0=无限仓)
 		float EngReloadS = 6.f;        // §49 engages.reload_s (打空换弹时长)
 		bool EngPos = false;           // §54 engages.engage_position (无空靶时还击阵地雷达站; 缺省关=存量零变)
+		bool EngVsPlat = false;        // §61 engages.engage_platforms (无空靶时猎敌对阵营在局平台; 缺省关=存量零变)
 		const TSharedPtr<FJsonObject>* Engo = nullptr;
 		if ((*Eo)->TryGetObjectField(TEXT("engages"), Engo))
 		{
@@ -1161,6 +1162,7 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 			if ((*Engo)->TryGetNumberField(TEXT("mag_size"), ED))  EngMagSize = FMath::RoundToInt(ED);           // §49
 			if ((*Engo)->TryGetNumberField(TEXT("reload_s"), ED))  EngReloadS = static_cast<float>(ED);          // §49
 			(*Engo)->TryGetBoolField(TEXT("engage_position"), EngPos);   // §54 还击阵地 (纯配置)
+			(*Engo)->TryGetBoolField(TEXT("engage_platforms"), EngVsPlat);   // §61 对装 (猎敌对平台, 纯配置)
 		}
 
 		for (int32 i = 0; i < Count; ++i)
@@ -1195,7 +1197,7 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 				continue;
 			}
 			UGameplayStatics::FinishSpawningActor(P, Xf);
-			if (bEngEntry) P->ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg, EngFovDeg, EngAmmoId, EngPos);   // §40 火力入配置面 (置后: BeginPlay 后 PlatformId 已定, 日志带名)
+			if (bEngEntry) P->ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg, EngFovDeg, EngAmmoId, EngPos, EngVsPlat);   // §40 火力入配置面 (置后: BeginPlay 后 PlatformId 已定, 日志带名)
 			if (bEngEntry && EngBlindRounds >= 0) P->ConfigureBlindfire(EngBlindRounds);   // §47 盲射发数 (缺省走类默认 2)
 			if (bEngEntry && EngMagSize > 0)
 			{

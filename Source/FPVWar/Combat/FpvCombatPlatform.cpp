@@ -263,10 +263,11 @@ bool AFpvCombatPlatform::IsAliveFPV_Implementation() const
 // ---- §40 地面火力: manifest engages 开关注我对我方无人机的交战。曳光弹/命中判定
 // 整体复用高炮 AFpvTracerProjectile (线-球解析命中, 无人机无碰撞体口径一致), 枪文件
 // 零改动; 威胁注册走我方告警同一子系统 → 玩家 THREAT 横幅与告警音天然联动。
-void AFpvCombatPlatform::ConfigureEngagement(bool bEnable, float RangeM, float IntervalS, float InShotDamage, float FovDeg, FName AmmoId, bool bInEngagePosition)
+void AFpvCombatPlatform::ConfigureEngagement(bool bEnable, float RangeM, float IntervalS, float InShotDamage, float FovDeg, FName AmmoId, bool bInEngagePosition, bool bInEngagePlatforms)
 {
 	bEngages = bEnable;
 	bEngagePosition = bInEngagePosition;   // §54 还击阵地 (engage_position=true 且无空靶才生效)
+	bEngagePlatforms = bInEngagePlatforms; // §61 对装 (engage_platforms=true 且无空靶才生效)
 	EngagementRangeCm = RangeM * 100.f;   // 清单口径米 → 世界 cm
 	FireIntervalS = FMath::Max(0.2f, IntervalS);
 	ShotDamage = InShotDamage;
@@ -279,9 +280,9 @@ void AFpvCombatPlatform::ConfigureEngagement(bool bEnable, float RangeM, float I
 		ProjSpeedCmS = EngAmmoRow.ProjSpeedCmS;
 	else
 		UE_LOG(LogTemp, Warning, TEXT("[PLAT] %s 弹种行 '%s' 解析失败, 保留默认弹速"), *PlatformId, *Row.ToString());
-	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 地面火力=%s 射程=%.0fm 射速=%.1fs/发 单发伤=%.0f 视野=%.0f° 弹种=%s 初速=%.0fm/s"),
+	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 地面火力=%s 射程=%.0fm 射速=%.1fs/发 单发伤=%.0f 视野=%.0f° 弹种=%s 初速=%.0fm/s 阵地=%d 对装=%d"),
 		*PlatformId, bEnable ? TEXT("开") : TEXT("关"), RangeM, FireIntervalS, ShotDamage, FovDeg,
-		*Row.ToString(), ProjSpeedCmS / 100.f);
+		*Row.ToString(), ProjSpeedCmS / 100.f, bInEngagePosition ? 1 : 0, bInEngagePlatforms ? 1 : 0);
 }
 
 // §44 视线通断: 枪口→目标只被 WorldStatic (地形/建筑/遮断物) 挡。两点口径——
@@ -373,9 +374,9 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	// (可摧毁+已在 Targets 计分链); 高炮为不可摧毁灰盒, 打炮登记后续。威胁注册**不写**
 	// (THREAT=我方无人机受威胁的空中语义, §50"对地交战不写 State"同款)。
 	AActor* BestGround = nullptr;
+	float BGD = EngagementRangeCm;   // §61 提到块外: 阵地/对装两段共享候选面, "最近者胜"全局一致
 	if (!Best && bEngagePosition)
 	{
-		float BGD = EngagementRangeCm;
 		for (TActorIterator<AFpvRadarStation> It(W); It; ++It)
 		{
 			AFpvRadarStation* R = *It;
@@ -404,6 +405,27 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 				continue;
 			if (!LineOfSightClear(Muzzle, G->GetActorLocation())) continue;
 			BGD = D; BestGround = G;
+		}
+	}
+	// §61 对装: 敌对阵营在局平台进地面火力候选面——"蓝对红互殴"=纯配置编成
+	// (双方 engages.engage_platforms + faction 不同, §60 闸同源)。口径: 无空靶才看
+	// 地面 (对人对阵地优先, §54 同款); 自免/残骸免; 视野锥/LOS 同款; 与阵地段共享
+	// BGD 全局最近。威胁注册**不写** (THREAT 系我方无人机受威胁的空中语义)。
+	if (!Best && bEngagePlatforms)
+	{
+		for (TActorIterator<AFpvCombatPlatform> It(W); It; ++It)
+		{
+			AFpvCombatPlatform* N = *It;
+			if (!N || N == this || !N->IsAliveFPV_Implementation()) continue;   // 自己/残骸不咬
+			if (!FpvEngage::HostileTo(this, N)) continue;   // §60 只咬敌对阵营 (同阵营友军化)
+			const FVector ToN = N->GetActorLocation() - GetActorLocation();
+			const float D = static_cast<float>(ToN.Size());
+			if (D > BGD) continue;
+			if (FovHalfAngleCos > -1.f &&
+				FVector::DotProduct(GetActorForwardVector(), ToN.GetSafeNormal()) < FovHalfAngleCos)
+				continue;   // 视野锥外同口径
+			if (!LineOfSightClear(Muzzle, N->GetActorLocation())) continue;
+			BGD = D; BestGround = N;
 		}
 	}
 	// §47 闸门: 可视无冷却不打; 被遮断链只吃播种的 N 发盲射 (FireInterval 节拍续射)
@@ -438,8 +460,12 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	}
 	else if (BestGround)
 	{
+		// §61 三分命名: 高炮/雷达站/敌平台 (Label 对平台=PlatformId, §57 同源口径)
 		UE_LOG(LogTemp, Display, TEXT("[PLAT-FIRE] %s → %s 距=%.0fm 单发=%.0f 飞行=%.0fms"),
-			*PlatformId, BestGround->IsA<AFpvAntiAirGun>() ? TEXT("高炮(阵地)") : TEXT("雷达站(阵地)"),
+			*PlatformId,
+			BestGround->IsA<AFpvAntiAirGun>() ? TEXT("高炮(阵地)")
+				: (BestGround->IsA<AFpvRadarStation>() ? TEXT("雷达站(阵地)")
+					: *FString::Printf(TEXT("敌平台(%s)"), *FpvEngage::Label(BestGround))),
 			FVector::Dist(TP, Muzzle) / 100.f, ShotDamage, T * 1000.f);
 	}
 	else

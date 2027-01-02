@@ -59,7 +59,7 @@ class TestConfigPlane:
         g = _read(GM)
         assert 'TryGetStringField(TEXT("ammo_id")' in g
         assert "FName EngAmmoId = NAME_None" in g
-        assert "ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg, EngFovDeg, EngAmmoId, EngPos)" in g   # §54 engage_position 尾参
+        assert "ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg, EngFovDeg, EngAmmoId, EngPos, EngVsPlat)" in g   # §54 engage_position 尾参 (§61 又扩对装列)
         # 默认编成不设 ammo_id → 内置行路径; 冒烟编成 tank 走 AP_35MM A/B
         assert "ammo_id" not in _read(DEF_M)
         import json
