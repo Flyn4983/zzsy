@@ -78,5 +78,5 @@ class TestConfigPlane:
     def test_env_knob(self):
         g = _read(GM)
         assert 'GetEnvironmentVariable(TEXT("FPV_AAA_SURFACE_M"))' in g
-        assert "Gun->SurfaceSightCm = SurfAAA * 100.f;" in g
+        assert "Gun->SurfaceSightCm = UseM * 100.f;" in g   # §53: env 值经 "env>manifest" 合并后落入
         # 阵地参数进数据面 (scenario/DataTable) 登记后续 → 本轮仅 env 面

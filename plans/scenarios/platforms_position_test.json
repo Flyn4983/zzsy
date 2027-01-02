@@ -1,0 +1,19 @@
+{
+  "_comment": "§53 阵地参数进数据面冒烟编成: 'position' 段 (aaa_surface_m/radar_surface_m) 让想定自带阵地交战参数, 不再依赖 env 把手 (env 仍为一等公民覆盖: env > manifest > 休眠)。几何沿 §52 主证: 炮→apc 130m > 自家视距 120m, 雷达 500m 通报 → 唯一开火路径=雷达喂。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "position": {
+    "aaa_surface_m": 120,
+    "radar_surface_m": 500
+  },
+  "platforms": [
+    {
+      "platform_id": "apc-8x8",
+      "count": 2,
+      "spawn_azimuth_deg": 110,
+      "spawn_radius_m": 160,
+      "speed_mps": 0.5,
+      "patrol_radius_m": 0,
+      "score_value": 200
+    }
+  ]
+}

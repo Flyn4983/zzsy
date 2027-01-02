@@ -72,7 +72,7 @@ class TestConfigPlane:
     def test_env_hook(self):
         g = _read(GM)
         assert 'TEXT("FPV_RADAR_SURFACE_M")' in g
-        assert "R->SurfaceDetectRangeCm = SurfRadar * 100.f;" in g
+        assert "R->SurfaceDetectRangeCm = UseM * 100.f;" in g   # §53: env>manifest 合并值
 
     def test_interface_method(self):
         i = _read(IFACE)

@@ -548,6 +548,39 @@ namespace
 	}
 }
 
+namespace
+{
+	// §53 阵地参数进数据面: 编成 manifest (FPV_PLATFORMS_JSON 所指, 缺省 platforms_infield_default.json)
+	// 的可选 "position" 段 → 阵地交战参数 {aaa_surface_m, radar_surface_m}。读一次缓存;
+	// 文件缺失/解析失败=返回 0 不报错 (同一文件在 §36 平台生成处已有显式告警, 此处重复告警反噪)。
+	// 优先级口径 (沿 §46 "试验场入口 > 数据面"): env FPV_AAA_SURFACE_M/FPV_RADAR_SURFACE_M > JSON > 0 休眠。
+	void ReadManifestPositionOnce(float& OutAaaM, float& OutRadarM)
+	{
+		static bool bDone = false;
+		static float Aaa = 0.f, Radar = 0.f;
+		if (!bDone)
+		{
+			bDone = true;
+			FString Path = FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_PLATFORMS_JSON"));
+			if (Path.IsEmpty()) Path = FPaths::ProjectDir() / TEXT("plans/scenarios/platforms_infield_default.json");
+			FString Raw;
+			if (!FFileHelper::LoadFileToString(Raw, *FPaths::ConvertRelativePathToFull(Path))) return;
+			TSharedPtr<FJsonObject> Root;
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Raw);
+			if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid()) return;
+			const TSharedPtr<FJsonObject>* Pos = nullptr;
+			if (Root->TryGetObjectField(TEXT("position"), Pos) && Pos && (*Pos).IsValid())
+			{
+				double D = 0.0;
+				if ((*Pos)->TryGetNumberField(TEXT("aaa_surface_m"), D)) Aaa = static_cast<float>(D);
+				D = 0.0;
+				if ((*Pos)->TryGetNumberField(TEXT("radar_surface_m"), D)) Radar = static_cast<float>(D);
+			}
+		}
+		OutAaaM = Aaa; OutRadarM = Radar;
+	}
+}
+
 FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def)
 {
 	UWorld* W = GetWorld();
@@ -655,14 +688,17 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 		UGameplayStatics::FinishSpawningActor(R, Xf);
 		R->OnTargetDestroyed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleTargetDestroyed);
 		Targets.Add(R);
-		// §52 配置面: FPV_RADAR_SURFACE_M=<米> → 雷达地面探测视距 (默认不设=只盯空, 存量零变;
-		//  与 §50 FPV_AAA_SURFACE_M 高炮开关正交: 雷达可探而高炮不打=只听不打)
+		// §52/§53 配置面: 雷达地面探测视距 = env FPV_RADAR_SURFACE_M > manifest "position".radar_surface_m
+		// (默认全不设=只盯空, 存量零变; 与 §50 高炮开关正交: 雷达可探而高炮不打=只听不打)
 		{
-			static const float SurfRadar = FCString::Atof(*FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_RADAR_SURFACE_M")));
-			if (SurfRadar > 0.f)
+			static const float EnvRadar = FCString::Atof(*FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_RADAR_SURFACE_M")));
+			float JA, JR; ReadManifestPositionOnce(JA, JR);
+			const float UseM = EnvRadar > 0.f ? EnvRadar : JR;
+			if (UseM > 0.f)
 			{
-				R->SurfaceDetectRangeCm = SurfRadar * 100.f;
-				UE_LOG(LogTemp, Display, TEXT("[RADAR] #%d surface-detect=%.0fm (猎在局平台, 发现即通报预警网)"), i, SurfRadar);
+				R->SurfaceDetectRangeCm = UseM * 100.f;
+				UE_LOG(LogTemp, Display, TEXT("[RADAR] #%d surface-detect=%.0fm (src=%s, 发现即通报预警网)"),
+					i, UseM, EnvRadar > 0.f ? TEXT("env") : TEXT("manifest"));
 			}
 		}
 	}
@@ -681,14 +717,17 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 		AFpvAntiAirGun* Gun = W->SpawnActor<AFpvAntiAirGun>(Loc, Xf.Rotator(), SP);
 		if (Gun) UE_LOG(LogTemp, Display, TEXT("[AAA] gun #%d deployed @ %.0fm bearing %.0f°"), g,
 			295.f, 90.f + 20.f * (g + 1));
-		// §50 三向对抗配置面: FPV_AAA_SURFACE_M=<米> → 阵地对地搜猎视距 (默认不设=只打空, 存量零变;
-		//  阵地参数进数据面 (scenario/DataTable) 登记后续)
+		// §50/§53 三向对抗配置面: 高炮对地搜猎视距 = env FPV_AAA_SURFACE_M > manifest
+		// "position".aaa_surface_m (默认全不设=只打空, 存量零变)
 		{
-			static const float SurfAAA = FCString::Atof(*FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_AAA_SURFACE_M")));
-			if (Gun && SurfAAA > 0.f)
+			static const float EnvAAA = FCString::Atof(*FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_AAA_SURFACE_M")));
+			float JA2, JR2; ReadManifestPositionOnce(JA2, JR2);
+			const float UseM = EnvAAA > 0.f ? EnvAAA : JA2;
+			if (Gun && UseM > 0.f)
 			{
-				Gun->SurfaceSightCm = SurfAAA * 100.f;
-				UE_LOG(LogTemp, Display, TEXT("[AAA] gun #%d surface-hunt=%.0fm (三向: 猎在局平台, 无我识别由编成负责)"), g, SurfAAA);
+				Gun->SurfaceSightCm = UseM * 100.f;
+				UE_LOG(LogTemp, Display, TEXT("[AAA] gun #%d surface-hunt=%.0fm (src=%s, 猎在局平台无我识别由编成负责)"),
+					g, UseM, EnvAAA > 0.f ? TEXT("env") : TEXT("manifest"));
 			}
 		}
 	}

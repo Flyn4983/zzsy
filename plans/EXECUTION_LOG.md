@@ -1285,3 +1285,28 @@
   未设（打不着=空耗弹药，登记后续与"弹药消耗面"一并裁）；④`FPV_RADAR_SURFACE_M`
   与 §50 阵地参数同归"数据面"后续（scenario/DataTable）；⑤电子对抗未耦合
   （§48 干扰环不覆盖雷达地面探测的致盲——干扰语义统一裁登记后续）
+
+## §53 阵地参数进数据面（编成 manifest "position" 段，配置面，清 §50-④/§51-⑤/§52-④ 三笔登记）
+
+- **动机**：§50/§52 阵地交战参数（高炮对地视距、雷达地面探测视距）只有 env 把手，
+  想定想带"阵地交战语义"必须靠外部命令行拼——与"改配置不改代码"的编成面口径不齐。
+  本批编成 manifest 加可选 **`position` 段** `{aaa_surface_m, radar_surface_m}`：
+  想定文件自带阵地交战参数，冒烟/训练一把 `FPV_PLATFORMS_JSON` 即可
+- **优先级口径**（沿 §46 "试验场入口 > 数据面"）：**env 把手 > manifest > 0 休眠**。
+  env 保留一等公民地位（A/B 快扫不改文件）；manifest 是想定数据面；双缺省=整链
+  休眠存量零变。出厂 `platforms_infield_default.json` **不加** position 段（机检钉死）
+- **实现口径**：`ReadManifestPositionOnce`（读一次缓存；路径口径与 §36 平台生成
+  一致——env `FPV_PLATFORMS_JSON` 所指文件，缺省 default.json；同文件缺失/解析失败
+  在 §36 已有显式告警，此处不重复告警防噪音）；两处部署点日志带来源
+  `(src=env)/(src=manifest)` 取证不断链
+- **冒烟**：`platforms_position_test.json`（§52 主证几何 + position 段 120/500）
+  D 轮**零 env** → `surface-hunt=120m (src=manifest)` + `surface-detect=500m
+  (src=manifest)` → `src=radar` 接管 → `surf-fire×35`；E 轮 env=50 →
+  `hunt=50m (src=env)` 覆盖 manifest 实证；默认世界零 surface 日志。三轮零 Fatal
+- 机检 +3（`tests/test_position_data_plane.py`：reader 一次缓存与路径/段键名/
+  两部署点合并式与来源日志/冒烟想定含段+出厂默认**无**段钉死），§50/§52 机检
+  钉面随实现同步（`SurfAAA/SurfRadar → UseM`）。全量 **1282 passed**
+- 残留登记：①position 段目前只收两个交战距离，高炮数量/雷达数量仍在代码任务表
+  （`MissionDef`），入 manifest 登记后续；②DataTable 资产面仍未走（env/manifest
+  两级对试验场够用，UE 资产面待编辑器工作流立项）；③position 段与 FPV_PLATFORMS=0
+  正交未定义（平台全关时 position 参数无害空转，口径默认接受）
