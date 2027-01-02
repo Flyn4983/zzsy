@@ -106,7 +106,12 @@ void AFpvCombatPlatform::BuildGrayboxVisuals()
 		M->SetupAttachment(RootComponent);
 		M->SetRelativeLocation(P.RelativeLocation * 100.f);        // registry 单位=米 → UE cm
 		M->SetRelativeRotation(bWheel ? FRotator(90.f, 0.f, 0.f) : P.RelativeRotation);
-		M->SetRelativeScale3D(ScaleCm);
+		// §51 灰盒尺寸口径钉: ScaleCm 是 cm 数, 基础 Cube 边长=100cm → 最终 scale=ScaleCm/100。
+		// 原直接把 cm 数当 scale (Cylinder 直径 1m 同款错) → 部件被吹大 100×: 轮 6m / 车体 65m,
+		// 物理扫掠把弹在几十米外拦爆 (溅射冒烟实锤 fat-comp size=591×596m)。
+		// 存量行为学: 命中面此前全走解析球 (§50 Init 判径覆盖/TargetRadiusCm), 物理面被拦只是
+		// 隐性丢弹 — 修后弹真能飞进; 平台贴地校验走 actor loc 不走网格。
+		M->SetRelativeScale3D(ScaleCm * 0.01f);
 
 		// 碰撞只给"壳": 首见主体/底盘(或首部件) BlockAll+ObjectQuery1(爆点 Overlap 可查);
 		// 其余部件 NoCollision——避免同 Actor 多组件被爆点重复计伤 (爆点循环按组件遍历)
@@ -205,6 +210,11 @@ void AFpvCombatPlatform::TossDestroyedParts()
 		M->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 		M->SetSimulatePhysics(true);
 		M->SetCollisionEnabled(ECollisionEnabled::PhysicsOnly);   // 查询关: 不再被锁定/重复计伤
+		// §51 补刀: BlockAll profile 下 Visibility 通道仍被残骸块掉 (PhysicsOnly 拦不住按
+		// ObjectType 响应的通道扫掠, 冒烟实锤 bb_ext=315m 残骸吃弹) → 弹道/视线彻底放行,
+		// 落地翻滚视觉保留。FC 靶 MakePhysicsDebris 同款问题不在本批 (文件文本被 M9 钉)。
+		M->SetCollisionResponseToAllChannels(ECR_Ignore);
+		M->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);   // 地面/建筑仍承托: 落地翻滚视觉保留
 		const FVector Out = (M->GetComponentLocation() - GetActorLocation()).GetSafeNormal();
 		const FVector Dir = (Out + FVector(0.f, 0.f, FMath::FRandRange(0.25f, 0.6f))).GetSafeNormal();
 		M->AddImpulse(Dir * FMath::FRandRange(180.f, 320.f), NAME_None, /*bVelChange*/ true);

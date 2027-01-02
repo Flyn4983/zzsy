@@ -1070,6 +1070,12 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 		if ((*Eo)->TryGetNumberField(TEXT("score_value"), D))     ScoreValue = FMath::Clamp(static_cast<int32>(D), 0, 10000);
 		float AlertRadiusM = 300.f;   // §42 告警网半径 (受击/被毁向此半径内友邻发报)
 		if ((*Eo)->TryGetNumberField(TEXT("alert_radius_m"), D)) AlertRadiusM = static_cast<float>(D);
+		// §51 确定性摆位 (溅射等近失效应的冒烟靠随机环带碰不出"友邻在破片圈内"):
+		// 设了 spawn_azimuth_deg/spawn_radius_m 就按此钉位 (count>1 时逐台方位 +2° 防重叠)
+		bool bPinAz = false, bPinR = false;
+		float PinAzDeg = 0.f, PinRadiusM = 0.f;
+		if ((*Eo)->TryGetNumberField(TEXT("spawn_azimuth_deg"), D)) { bPinAz = true; PinAzDeg = static_cast<float>(D); }
+		if ((*Eo)->TryGetNumberField(TEXT("spawn_radius_m"), D))    { bPinR = true; PinRadiusM = static_cast<float>(D); }
 		float HearRadiusM = 500.f;   // §45 听觉半径 (枪声外传→未交战友邻搜索; 声学不经通信件)
 		if ((*Eo)->TryGetNumberField(TEXT("hear_radius_m"), D)) HearRadiusM = static_cast<float>(D);
 		float HearAccurateM = 250.f;   // §47 精听半径: 外=仅辨方位 (锚点距低估 0.7×)
@@ -1103,12 +1109,21 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 
 		for (int32 i = 0; i < Count; ++i)
 		{
-			const float Ang = FMath::FRandRange(0.f, 360.f);
-			const float R = FMath::FRandRange(FMath::Min(RingMinM, RingMaxM) * 100.f,
-			                                  FMath::Max(RingMinM, RingMaxM) * 100.f);
+			float Ang = FMath::FRandRange(0.f, 360.f);
+			float R = FMath::FRandRange(FMath::Min(RingMinM, RingMaxM) * 100.f,
+			                            FMath::Max(RingMinM, RingMaxM) * 100.f);
+			if (bPinAz) Ang = PinAzDeg + 2.f * i;        // §51 钉位
+			if (bPinR)  R = PinRadiusM * 100.f;
 			FVector Loc(Center.X + R * FMath::Cos(FMath::DegreesToRadians(Ang)),
 			            Center.Y + R * FMath::Sin(FMath::DegreesToRadians(Ang)), 0.f);
-			Loc = FindOpenSpot(W, Loc, 400.f);              // 城市: 避免埋进楼
+			if (bPinAz || bPinR)
+			{   // §51 钉位即钉位: FindOpenSpot 会挪几十米把近失编成挪散 (冒烟实证),
+				//  钉位场景直接落点, 埋楼风险归想定编制 (UE_LOG 宏展开为块, if 体必须带 {})
+				UE_LOG(LogTemp, Display, TEXT("[PLAT] pinned az=%.1f° r=%.0fm @%s → 跳过避楼寻路 (开阔地由想定编制负责)"),
+					Ang, R / 100.f, *Loc.ToString());
+			}
+			else
+				Loc = FindOpenSpot(W, Loc, 400.f);              // 城市: 避免埋进楼
 			Loc.Z = GroundZAt(Loc) + 82.f;                  // 灰盒壳半高≈80cm (+2cm 间隙, Tick 贴地续校)
 			const FTransform Xf(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), Loc);
 

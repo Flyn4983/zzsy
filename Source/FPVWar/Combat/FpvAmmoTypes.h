@@ -47,6 +47,8 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit", meta = (ClampMin = "1.0"))
 	float TargetRadiusCm = 25.f;          // 对无人机(无碰撞体)的解析命中球半径 (cm); 与 HitRadiusCm 之和=有效杀伤半径
+	float SplashRadiusCm = 0.f;           // §51 HE 破片球半径 (0=无溅射: AP/存量行与资产表零改动)
+	float SplashDamage = 0.f;             // §51 溅射峰值伤 (线性衰减 伤=峰值×(1−中心距/R); 口径=目标中心)
 };
 
 /** C++ 内置默认弹药行: 无 DataTable 资产时的兜底 (AP_35MM 与接入本表之前的硬编码值逐项相同) */

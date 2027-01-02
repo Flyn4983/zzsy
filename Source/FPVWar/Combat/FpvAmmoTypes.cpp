@@ -34,6 +34,10 @@ const TMap<FName, FFpvAmmoRow>& FpvAmmoDefaults()
 		He.HitDamage = 60.f;
 		He.HitRadiusCm = 25.f;            // 破片: 判定半径放宽
 		He.TargetRadiusCm = 30.f;
+		// §51 HE 本行升格为真破片弹 (此前 HE 只是"判径放宽+伤高"的命名牌):
+		// 破片球 8m / 峰值 40 线性衰减 —— 无实测数据, 拍定值登记 (平台即试验场, 可扫)
+		He.SplashRadiusCm = 800.f;
+		He.SplashDamage = 40.f;
 		M.Add(TEXT("HE_35MM"), He);
 
 		// §46 平台地面火力主战弹 (低速训练弹量级 90m/s, 拍定值已登记): 初速数值=接入弹药表前

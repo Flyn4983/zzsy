@@ -124,6 +124,8 @@ void AFpvTracerProjectile::Init(const FVector& Start, const FVector& VelCmS, AAc
 		Life = Ammo->TracerLifeS;
 		HitRadiusCm = Ammo->HitRadiusCm;
 		TargetRadiusCm = Ammo->TargetRadiusCm;
+		SplashRadiusCm = Ammo->SplashRadiusCm;   // §51 HE 破片随弹种 (AP 行=0 → 不挂破片, 存量零变)
+		SplashDamage = Ammo->SplashDamage;
 	}
 	if (InTargetRadiusOverrideCm > 0.f) TargetRadiusCm = InTargetRadiusOverrideCm;   // §50 装甲目标判径 (无人机 25cm 口径套不上 3m 车体)
 	if (InTarget) StartRangeCm = float((InTarget->GetActorLocation() - Start).Size());   // 起射斜距 (A/B 统计归因)
@@ -136,6 +138,48 @@ void AFpvTracerProjectile::FinalizeReport(bool bHit)
 	bApproachReported = true;
 	const float App = (BestApproachCm >= TNumericLimits<float>::Max()) ? -1.f : BestApproachCm;
 	ReportTracerApproach(this, App, StartRangeCm, bHit);
+}
+
+// ---- §51 HE 溅射: 弹在(解析直射/物理扫掠都算起爆) → 破片球按中心距线性衰减结算。
+// 名单=四旋+在局平台 (机动目标); 直射靶豁免 (直射伤已结算不重复吃), 发射者豁免 (Owner 链),
+// 阵地基建 (炮/雷达) 不吃破片 —— 均为口径登记。无 IFF: 友邻站队破片圈一样吃。
+void AFpvTracerProjectile::DetonateSplash(const FVector& At)
+{
+	if (SplashRadiusCm <= 0.f || SplashDamage <= 0.f) return;
+	UWorld* W = GetWorld();
+	if (!W) return;
+	int32 Hits = 0;
+	float NearestCm = TNumericLimits<float>::Max();
+	auto ApplyTo = [&](AActor* A)
+	{
+		if (!A || A == Target || A == GetOwner()) return;
+		const float D = float((A->GetActorLocation() - At).Size());
+		if (D > SplashRadiusCm) return;
+		const float Amount = SplashDamage * (1.f - D / SplashRadiusCm);
+		if (Amount <= 0.f) return;
+		FFpvDamageRequest Req;
+		Req.Amount = Amount;
+		Req.Type = EFpvDamageType::Explosive;   // 破片按 Explosive (与爆点管线的爆炸类同口径)
+		Req.HitLocation = At;
+		Req.HitDirection = (A->GetActorLocation() - At).GetSafeNormal();
+		Req.Instigator = this;
+		IFpvDamageable::Execute_ApplyFpvDamage(A, Req);
+		++Hits;
+		NearestCm = FMath::Min(NearestCm, D);
+	};
+	for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)
+	{
+		AFpvQuadPawn* Q = *It;
+		if (Q && !Q->IsQuadDestroyed() && Q->IsAliveFPV_Implementation()) ApplyTo(Q);
+	}
+	for (TActorIterator<AFpvCombatPlatform> It(W); It; ++It)
+	{
+		AFpvCombatPlatform* P = *It;
+		if (P && P->IsAliveFPV_Implementation()) ApplyTo(P);
+	}
+	if (Hits > 0)
+		UE_LOG(LogTemp, Display, TEXT("[AMMO] 溅射 r=%.0fm 峰伤=%.0f 线性衰减 命中=%d 最近=%.0fm"),
+			SplashRadiusCm / 100.f, SplashDamage, Hits, NearestCm / 100.f);
 }
 
 void AFpvTracerProjectile::BeginPlay()
@@ -195,6 +239,7 @@ void AFpvTracerProjectile::Tick(float Dt)
 			IFpvDamageable::Execute_ApplyFpvDamage(Target, Req);
 			UFpvCombatAudioSubsystem::PlayImpactAt(W, Closest, true);   // 金属命中机体/装甲的脆响
 			FinalizeReport(true);
+			DetonateSplash(Closest);   // §51 直射起爆 (HE 行才炸; AP 行 0 值直通)
 			Destroy();
 			return;
 		}
@@ -203,11 +248,16 @@ void AFpvTracerProjectile::Tick(float Dt)
 	// 2) 地形/障碍: 扫掠球 20cm; 撞墙则停在命中点回收
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(FpvTracer), false, this);
 	if (Target) Params.AddIgnoredActor(Target);
+	// §51 场地豁免: 航迹场地是视觉标记面 (§44 LOS 同款豁免) — 此前实弹被无形场地面中途
+	// 拦爆 (冒烟实证 blocking-hit from FpvFlightField_0), 场地不应有挡弹的物理语义
+	for (TActorIterator<AFpvFlightField> FIt(W); FIt; ++FIt) Params.AddIgnoredActor(*FIt);
 	FHitResult Hit;
 	if (W->SweepSingleByChannel(Hit, From, To, FQuat::Identity, ECC_Visibility,
 		FCollisionShape::MakeSphere(HitRadiusCm), Params) && Hit.bBlockingHit)
 	{
 		// §50 流弹擦装甲: 打空瞄的弹道物理扫到活平台也结算 (不经火控; 三向对抗的物理面)
+		// §51 判伤对象=Hit.GetActor() 本身 (原按弹上 Target 结算: 物理面命中别人也给自家靶记账,
+		//  冒烟实锤的口径洞 — Target 的伤只走解析路, 此处可达即 P≠Target 故必为流弹)
 		if (AFpvCombatPlatform* P = Cast<AFpvCombatPlatform>(Hit.GetActor()))
 		{
 			if (P->IsAliveFPV_Implementation())
@@ -219,12 +269,12 @@ void AFpvTracerProjectile::Tick(float Dt)
 				Req.HitDirection = Velocity.GetSafeNormal();
 				Req.Instigator = this;
 				IFpvDamageable::Execute_ApplyFpvDamage(P, Req);
-				// 弹的 Target 就是被打的这台 → 对地直射 (物理面判中); 否则才是打空瞄顺路擦着的流弹
-				UE_LOG(LogTemp, Display, TEXT("[AAA] HIT %s%s"), *P->GetPlatformId(),
-					P == Target ? TEXT(" (对地直击)") : TEXT(" (流弹)"));
+				UE_LOG(LogTemp, Display, TEXT("[AAA] HIT %s (流弹)"), *P->GetPlatformId());
 				UFpvCombatAudioSubsystem::PlayImpactAt(W, Hit.ImpactPoint, true);
 			}
 		}
+		// (取证临时件已撤: 中途拦爆根因=部件 scale 100× 吹大, 见 FpvCombatPlatform §51)
+		DetonateSplash(Hit.ImpactPoint);   // §51 落地/撞物起爆: 近失弹的破片球正是 HE 的主杀伤方式
 		SetActorLocation(Hit.ImpactPoint);
 		if (Light) Light->SetIntensity(0.f);
 		PrimaryActorTick.bCanEverTick = false;

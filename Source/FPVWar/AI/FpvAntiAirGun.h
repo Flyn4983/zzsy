@@ -43,6 +43,10 @@ private:
 	float TargetRadiusCm = 25.f;              // 无人机无碰撞体(物理靠线追踪), 对目标用解析球半径
 	UPROPERTY() TObjectPtr<AActor> Target = nullptr;
 	float Damage = 25.f;
+	float SplashRadiusCm = 0.f;   // §51 破片球 (从弹药行走; 0=不炸 — AP/存量口径零变)
+	float SplashDamage = 0.f;     // 峰值伤 (线性衰减 1−d/R)
+	// §51 爆点起爆: 破片球内四旋/在局平台按中心距线性衰减结算 (直射靶与发射者 Owner 豁免, 无 IFF)
+	void DetonateSplash(const FVector& At);
 	// 实弹 A/B 分级 (FPV.FC.MissLog=1): 本发弹道相对目标的最近中心距 + 起射斜距; 各终止路径只上报一次。
 	float BestApproachCm = TNumericLimits<float>::Max();
 	float StartRangeCm = 0.f;

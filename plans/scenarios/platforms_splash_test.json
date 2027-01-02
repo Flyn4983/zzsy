@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0.0",
+  "_comment": "§51 HE 溅射冒烟专用编成: 双 apc 同半径横队 2°(弧距≈5.6m) — 高炮咬最近那台 (Target), 另一台厚甲耐揍当活旁观者 → 直射爆点必洒其吃衰减破片 (40×(1−5.6/8)=12)。此前用 dog 当旁观者被 HE 流弹 60 伤先行秒杀, 破片永远赶不上。patrol=0。钉位字段跳避楼寻路 (实测会挪散近失编成)。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "apc-8x8",
+      "count": 2,
+      "spawn_azimuth_deg": 110,
+      "spawn_radius_m": 160,
+      "speed_mps": 0.5,
+      "patrol_radius_m": 0,
+      "score_value": 200
+    }
+  ]
+}

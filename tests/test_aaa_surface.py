@@ -63,7 +63,11 @@ class TestTracerUpgrades:
         # 扫掠物理面判伤: 无我识别 (敌我曳光弹都判 — §40 曳光弹"穿过平台"基线口径已变, 登记)
         assert "Cast<AFpvCombatPlatform>(Hit.GetActor())" in tick
         assert "IFpvDamageable::Execute_ApplyFpvDamage(P, Req);" in tick
-        assert '" (对地直击)"' in tick and '" (流弹)"' in tick   # 直射=弹的 Target 即被打者
+        # §51 判伤对象=被打者本身 (原按弹上 Target 结算: 扫中别人还给自家靶记账的口径洞);
+        # 物理面可达即 P≠Target (Target 的伤走解析路先 Destroy), 故流弹为唯一标签
+        assert ' (流弹)")' in tick and "对地直击" not in tick
+        # 场地豁免: 航迹标记面无挡弹物理语义 (§44 LOS 同款, 冒烟实锤弹被 FpvFlightField 拦爆)
+        assert "for (TActorIterator<AFpvFlightField> FIt(W); FIt; ++FIt) Params.AddIgnoredActor(*FIt);" in tick
         # 地靶出膛: 装甲判径 150cm (无人机 25cm 解析球套不上 3m 车体)
         sf = _read(AAA).split("void AFpvAntiAirGun::SurfaceFireTick")[1].split("\n}\n")[0]
         assert "Tr->Init(MuzzleLoc, Dir * ProjSpeedCmS, SurfaceTarget, HitDamage, &Ammo, 150.f);" in sf
