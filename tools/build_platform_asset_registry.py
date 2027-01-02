@@ -76,6 +76,7 @@ class PlatformAssetConfig:
     platform_type: str  # MultiRotor, FixedWing, WheeledUGV, TrackedUGV, Quadruped, etc.
     root_part_id: str
     parts: List[PlatformPartConfig] = field(default_factory=list)
+    comms_part_id: str = ""         # §43 通信承载件 (毁→告警网入网静默; 空=无单点常在线)
     # --- 成熟度标记（回头补全的依据） ---
     source: str = ""                    # generated_rig / vendor/<name>
     asset_maturity: str = MATURITY_GENERATED_PLACEHOLDER
@@ -168,6 +169,7 @@ class AssetScanner:
                 platform_type=e["platform_type"],
                 root_part_id=e["root_part_id"],
                 parts=parts,
+                comms_part_id=e.get("comms_part_id", ""),   # §43 manual 词条人工标注
                 source=e["source"],
                 asset_maturity=e["asset_maturity"],
                 license=e["license"],
@@ -209,6 +211,9 @@ class AssetScanner:
                 platform_type=platform_type,
                 root_part_id=parts[0].component_id if parts else "",
                 parts=parts,
+                # §43 自动按件名识别通信件 (Mast/Antenna/Comm); 识别不到=不设, 不乱猜
+                comms_part_id=next((p.component_id for p in parts
+                                    if any(k in p.component_id for k in ("Mast", "Antenna", "Comm"))), ""),
                 source="generated_rig",
                 asset_maturity=MATURITY_GENERATED_PLACEHOLDER,
                 license="own_generated",
@@ -441,6 +446,7 @@ class AssetScanner:
                 "platform_name": platform.platform_name,
                 "platform_type": platform.platform_type,
                 "root_part_id": platform.root_part_id,
+                "comms_part_id": platform.comms_part_id,   # §43 通信承载件
                 "source": platform.source,
                 "asset_maturity": platform.asset_maturity,
                 "license": platform.license,

@@ -7,6 +7,7 @@
       "platform_name": "Dog-Quad (Graybox)",
       "platform_type": "Quadruped",
       "root_part_id": "Body",
+      "comms_part_id": "Sensor_Mast",
       "source": "manual_configured",
       "asset_maturity": "manual_configured",
       "license": "own_generated",

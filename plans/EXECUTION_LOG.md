@@ -1008,3 +1008,28 @@
 - 残留登记：①告警为纯几何半径广播，无"通信链路毁伤/干扰"建模（部件级断网
   登记后续）；②规避是巡逻参数改写，无独立战术路径规划（绕障碍仍走既有前探）；
   ③敌方阵地单位（高炮/雷达）不入告警网（灰盒，与三向对抗同批登记）
+
+### 43. 告警网通信依赖（通信节点毁 → 入网静默）
+- **缺口**：§42 告警网是纯几何广播，无链路建模——打碎天线照常收发射击告警
+- **配置面贯通**：registry 新增平台级 `comms_part_id`（scanner 三处：dataclass/
+  manual 读/export）。狗 manual 词条人工核定 `Sensor_Mast`（ mast 即外露通信桅）；
+  generated_rig 只按件名 Mast/Antenna/Comm 自动识别，**识别不到留空不乱猜**
+  （apc/坦克不臆造"Turret 兼职电台"）；vendor 单体构造点不塞。空=无单点常在线。
+  registry 重跑生成（22 词条 +comms_part_id，机检新鲜度不破）
+- **C++ 链**：loader→`FPlatformAssetConfig.CommsPartId`→平台 `CommsAlive()`
+  （空=常在线 / `bIsDestroyed` 毁伤结算写入位口径 / 装配查无此件从严视断）；
+  gate 三处——发报入口（断网连"被毁"死讯也不发，从严）、传播循环滤静默友邻
+  **不入知会计数**、收端自检双保险；`LogCommsSilenceOnce` 边沿日志只打一次
+- **冒烟钩子**：env `FPV_TEST_PLAT_SILENCE=1` → ZAP 首枪前打断位带通信件平台
+  的通信件（30 伤=碎 Mast 10 血又不致死狗：过伤沿树 0.2 传 Body 留存活余量）
+- 冒烟实证（rc=124，零 Fatal，alert 编成）：`§43 静默 dog-quad 通信件 Sensor_Mast`
+  → apc 被击 `友邻知会=1`（对比 §42 同编成=2，静默狗不入数）+
+  `通信件 Sensor_Mast 已毁, 告警网入网静默 (收发双断)`；phase2 "被毁"强发同受滤；
+  phase3 打非静默狗发报时静默友邻亦被循环滤除
+- 机检 +11（`tests/test_comms_net.py`：scanner 贯通/名称识别且 vendor 不塞/manual
+  标注且为真实部件/registry 落地不臆造且全表自洽/loader 字段/CommsAlive 三口径/
+  发报与循环滤序/收端 gate/边沿日志/冒烟钩子形状与伤量口径）。全量 **1226 passed**
+- 残留登记：①通信件毁不影响平台其他能力（火力/机动照旧——"断网不停火"口径，
+  如需"通信依赖火力协同"另批）；②无中继/组网（静默狗不能经第三台转发）；
+  ③无通信干扰（电子战）建模；④apc/坦克等 generated_rig 型号暂无通信件
+  （真实模型换装后按件名自动入网）

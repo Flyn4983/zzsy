@@ -68,6 +68,7 @@ struct FPVWAR_API FPlatformAssetConfig
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Asset")
 	FString RootPartId;               // 根部件ID
+	FString CommsPartId;              // §43 通信承载件ID (毁→告警网入网静默; 空=无单点常在线)
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Platform|Asset")
 	TArray<FPlatformPartConfig> Parts; // 所有部件配置

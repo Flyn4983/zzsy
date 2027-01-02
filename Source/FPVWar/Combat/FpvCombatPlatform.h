@@ -39,6 +39,9 @@ public:
 	// ---- §42 邻域告警传播 (局部战术网): 半径内友邻受击/被毁 → 告警; 未交战者规避机动
 	void ConfigureAlertNetwork(float RadiusM) { AlertRadiusCm = RadiusM * 100.f; }
 
+	// ---- §43 告警网通信依赖: registry comms_part_id 部件毁 → 收发双断 (入网静默)
+	bool CommsAlive() const;
+
 	// ---- IFpvDamageable (桥接 FPlatformAssembly 毁伤树: 逐件结算+父链传递在基类)
 	virtual FFpvDamageResult ApplyFpvDamage_Implementation(const FFpvDamageRequest& Request) override;
 	virtual float GetHealthFraction_Implementation() const override;
@@ -96,8 +99,10 @@ private:
 	float AlertRadiusCm = 30000.f;               // manifest alert_radius_m (默认 300m 罩单环带)
 	float AlertTxCooldown = 0.f;                 // 本台发报节流 (逐发受击不连环告警; "被毁"强发)
 	float EvadeTimer = 0.f;                      // 规避剩余秒 (期内: 巡逻反转 + 1.5× 疾行)
+	bool bCommsSilenceLogged = false;            // §43 "入网静默"边沿日志只打一次
 	void ReceiveAlert(const FString& FromId, const FString& Reason, float DistM);
 	void PropagateAlert(const FString& Reason, bool bForce = false);
+	void LogCommsSilenceOnce();                  // §43 静默边沿日志 (收发任一路径触发)
 	static constexpr float ProjSpeedCmS = 9000.f;  // 弹速 90m/s (高炮同量级; 无弹种表, 弹默认判距)
 	void  EngagementTick(float Dt);
 };

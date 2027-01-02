@@ -1109,6 +1109,22 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 void AFpvWarGameMode::TestPlatformZap()
 {
 	++ZapPhase;
+	// §43 冒烟钩子: FPV_TEST_PLAT_SILENCE=1 → 首枪前打断"末位带通信件平台"的通信件
+	// (告警测试编成里=末位狗的 Sensor_Mast) → apc 发报时该狗不入知会计数
+	if (ZapPhase == 1 && !FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_PLAT_SILENCE")).IsEmpty())
+	{
+		for (int32 i = InFieldPlatforms.Num() - 1; i >= 0; --i)
+		{
+			AFpvCombatPlatform* C = InFieldPlatforms[i];
+			if (!C || !IFpvDamageable::Execute_IsAliveFPV(C)) continue;
+			const FString CommsId = C->GetPlatformAssetConfig().CommsPartId;
+			if (CommsId.IsEmpty()) continue;
+			// 30 伤=远够碎 Mast(10 血) 又不致死整狗 (过伤沿树 0.2 传 Body, 留存活余量)
+			C->ApplyDamageToComponent(CommsId, 30.f, TEXT("Explosive"), C->GetActorLocation());
+			UE_LOG(LogTemp, Display, TEXT("[PLAT-ZAP] §43 静默 %s 通信件 %s"), *C->GetPlatformId(), *CommsId);
+			break;
+		}
+	}
 	AFpvCombatPlatform* P = nullptr;
 	for (AFpvCombatPlatform* C : InFieldPlatforms)
 	{

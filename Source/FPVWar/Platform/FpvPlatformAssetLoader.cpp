@@ -55,6 +55,7 @@ bool FpvPlatformAssetLoader::LoadPlatform(const FString& RegistryPath, const FSt
 			Cfg.PlatformType = EnumByNameOr<EUnmannedPlatformType>(TypeStr, EUnmannedPlatformType::Unknown);
 		}
 		(*Po)->TryGetStringField(TEXT("root_part_id"), Cfg.RootPartId);
+		(*Po)->TryGetStringField(TEXT("comms_part_id"), Cfg.CommsPartId);   // §43
 
 		const TArray<TSharedPtr<FJsonValue>>* Parts = nullptr;
 		if ((*Po)->TryGetArrayField(TEXT("parts"), Parts))

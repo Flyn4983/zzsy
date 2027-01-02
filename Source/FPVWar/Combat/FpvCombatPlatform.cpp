@@ -314,10 +314,29 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 		*PlatformId, BestD / 100.f, ShotDamage, T * 1000.f);
 }
 
+// ---- §43 通信依赖: registry comms_part_id 指到部件 (狗=Sensor_Mast 人工核定);
+// 该件毁 → 告警网收发双断 (入网静默)。未配置的型号 (apc/坦克等) = 无单点, 常在线。
+bool AFpvCombatPlatform::CommsAlive() const
+{
+	const FString CommsId = GetPlatformAssetConfig().CommsPartId;
+	if (CommsId.IsEmpty()) return true;
+	const FPlatformComponent* C = PlatformAssembly.GetComponent(CommsId);
+	return C && !C->bIsDestroyed;   // 装配里查无此件 → 从严视断 (bIsDestroyed 为毁伤结算写入位)
+}
+
+void AFpvCombatPlatform::LogCommsSilenceOnce()
+{
+	if (bCommsSilenceLogged) return;
+	bCommsSilenceLogged = true;
+	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 通信件 %s 已毁, 告警网入网静默 (收发双断)"),
+		*PlatformId, *GetPlatformAssetConfig().CommsPartId);
+}
+
 // ---- §42 邻域告警传播 (局部战术网): 受击/被毁向半径内友邻发报。行为分档——
 // 交战中保持攻击姿态不跑 (否则全队被一发弹钓走), 未交战者规避机动 (反向巡逻+疾行)。
 void AFpvCombatPlatform::PropagateAlert(const FString& Reason, bool bForce)
 {
+	if (!CommsAlive()) { LogCommsSilenceOnce(); return; }   // §43 电台断: 死讯也不发 (从严)
 	if (!bForce && AlertTxCooldown > 0.f) return;   // 逐发受击只报首发; "被毁"强发
 	AlertTxCooldown = 2.5f;
 	UWorld* W = GetWorld();
@@ -327,6 +346,7 @@ void AFpvCombatPlatform::PropagateAlert(const FString& Reason, bool bForce)
 	{
 		AFpvCombatPlatform* N = *It;
 		if (!N || N == this || !N->IsAliveFPV_Implementation()) continue;   // 自己/残骸不报
+		if (!N->CommsAlive()) { N->LogCommsSilenceOnce(); continue; }       // §43 静默友邻不计数
 		const float D = static_cast<float>(FVector::Dist2D(N->GetActorLocation(), GetActorLocation()));
 		if (D > AlertRadiusCm) continue;
 		N->ReceiveAlert(PlatformId, Reason, D / 100.f);
@@ -338,6 +358,7 @@ void AFpvCombatPlatform::PropagateAlert(const FString& Reason, bool bForce)
 
 void AFpvCombatPlatform::ReceiveAlert(const FString& FromId, const FString& Reason, float DistM)
 {
+	if (!CommsAlive()) { LogCommsSilenceOnce(); return; }   // §43 收端自检 (Propagate 已滤, 双保险)
 	if (bEngagingNow)
 	{
 		UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 告警: %s %s (%.0fm) 保持交战"),
