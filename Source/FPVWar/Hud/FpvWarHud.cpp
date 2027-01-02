@@ -4,6 +4,8 @@
 #include "../FpvWarGameMode.h"
 #include "../Combat/FpvTargetActor.h"
 #include "../Engagement/FpvEngageTarget.h"   // §39 统一目标访问器 (框/标签/血/锁定点 两类通吃)
+#include "../AI/FpvRadarStation.h"           // §65 受扰指示 (bJamBlinded 只读面)
+#include "../AI/FpvAntiAirGun.h"             // §65 受扰指示 (bJamMuted 只读面)
 #include "../Mission/FpvEconomySubsystem.h"
 #include "../Engagement/FpvEngagementSubsystem.h"
 #include "FpvQuadPawn.h"
@@ -401,6 +403,7 @@ void AFpvWarHud::DrawMissionPanel(float Sc)
 	// 仓库口径的 fpv_kamikaze 不是一回事 (接线在下一轮), 所以文案上刻意分开措辞。
 	AFpvQuadPawn* Q = GetOwningPlayerController() ? Cast<AFpvQuadPawn>(GetOwningPlayerController()->GetPawn()) : nullptr;
 	const fpvops::GroundOps* GO = Q ? Q->GetGroundOps() : nullptr;
+	float RowY = Y0 + 72.f * Sc;   // §65 面板行游标 (出击行/记分板/受扰行顺序占位, 版面不叠字)
 	if (GO)
 	{
 		const FString PhEn = ANSI_TO_TCHAR(GO->PhaseName());
@@ -426,6 +429,60 @@ void AFpvWarHud::DrawMissionPanel(float Sc)
 		if (bBlocked)
 			TxtLocal(Canvas, FString::Printf(TEXT(" 受阻: %s"), *BlockCn),
 				X, Y0 + 90.f * Sc, FLinearColor(1.f, 0.72f, 0.28f, 0.9f), 0.75f, false);
+		RowY = bBlocked ? Y0 + 112.f * Sc : Y0 + 92.f * Sc;
+	}
+
+	// §65 战果记分板 (§63 阵营账 HUD 化): **有账才画**——存量固定靶任务账空, 整块
+	// 消失, 基线版面零影响 (出击行同款惯例)。阵营号升序一行一档, 玩家侧 (0) 琥珀;
+	// 账源 GM 唯一, 与日志 `[WAR账]` 行同构 (HUD 只是同一本账的第二呈现面)。
+	if (GM->FactionKills.Num() + GM->FactionLosses.Num() > 0)
+	{
+		TArray<int32> Facs;
+		for (const TPair<int32, int32>& K : GM->FactionKills) Facs.AddUnique(K.Key);
+		for (const TPair<int32, int32>& K : GM->FactionLosses) Facs.AddUnique(K.Key);
+		Facs.Sort();
+		constexpr int32 MaxRows = 4;   // 封顶 4 行折余 (面板不无限长; 全量数据 [WAR账] 日志常有)
+		const int32 Rows = FMath::Min(Facs.Num(), MaxRows);
+		for (int32 i = 0; i < Rows; ++i)
+		{
+			const int32 F = Facs[i];
+			TxtLocal(Canvas, FString::Printf(TEXT("阵营%d 杀%d 损%d"), F,
+				GM->FactionKills.FindRef(F), GM->FactionLosses.FindRef(F)),
+				X, RowY, F == 0 ? Amber : White, 0.75f, false);
+			RowY += 17.f * Sc;
+		}
+		if (Facs.Num() > MaxRows)
+		{
+			TxtLocal(Canvas, FString::Printf(TEXT("… 另有 %d 阵营 (见战报)"), Facs.Num() - MaxRows),
+				X, RowY, White, 0.7f, false);
+			RowY += 17.f * Sc;
+		}
+		// 一次性取证: nullrhi 下 DrawHUD 根本不跑 (实测), 真渲染 (-RenderOffscreen) 才走本行——
+		// 该日志即"记分板分支真被执行"的唯一冒烟通道
+		static bool bLedgerHudLogged = false;
+		if (!bLedgerHudLogged)
+		{
+			bLedgerHudLogged = true;
+			UE_LOG(LogTemp, Display, TEXT("[HUD账] 战果记分板上线 阵营数=%d (杀损取自 FactionKills/FactionLosses)"), Facs.Num());
+		}
+	}
+
+	// §65 传感受扰指示 (§56-④): 阵地雷达站全静默 + 高炮雷达馈电断 同口径计"受扰"
+	// (光电自猎不经此路, 语义与 §56 一致)。有人被扰才画, 红闪 (链路干扰同款节拍)。
+	int32 JamTot = 0, JamN = 0;
+	for (TActorIterator<AFpvRadarStation> It(GetWorld()); It; ++It) { ++JamTot; if (It->IsJamBlinded()) ++JamN; }
+	for (TActorIterator<AFpvAntiAirGun> It(GetWorld()); It; ++It) { ++JamTot; if (It->IsJamMuted()) ++JamN; }
+	if (JamN > 0)
+	{
+		const bool bJamBlink = FMath::Fmod(GetWorld()->GetRealTimeSeconds(), 0.5f) < 0.25f;
+		TxtLocal(Canvas, FString::Printf(TEXT("⚠ 防空传感受扰 %d/%d (干扰环内)"), JamN, JamTot),
+			X, RowY, bJamBlink ? FLinearColor(1.f, 0.15f, 0.1f, 1.f) : FLinearColor(0.55f, 0.08f, 0.05f, 0.7f), 0.8f, false);
+		static bool bJamHudLogged = false;
+		if (!bJamHudLogged)
+		{
+			bJamHudLogged = true;
+			UE_LOG(LogTemp, Display, TEXT("[HUD扰] 受扰指示上线 受扰=%d/阵地传感=%d"), JamN, JamTot);
+		}
 	}
 }
 

@@ -99,6 +99,7 @@ public:
 	TWeakObjectPtr<AActor> LastKiller;   // §62 战果归属: 血量清零瞬间的 Request.Instigator (雷达站/高炮同款脊柱)
 public:
 	const AActor* GetLastKiller() const { return LastKiller.Get(); }
+	bool IsJamMuted() const { return bJamMuted; }   // §65 HUD 受扰指示只读面 (雷达馈电断, 光电自猎不受此路)
 	// §58 弹道射程门: 雷达看得远≠炮打得着 (§52-③ "物理面裁"转正, 白烧弹药也是损耗口径)
 	float SurfaceBallisticReachCm() const;   // 包络 = 弹速×存命×0.95 安全折 (散布锥/末端失速, 拍定登记)
 	bool bSurfRejectLogged = false;          // 拒接管边沿日志态 (雷达每拍都喂, 防刷屏)
