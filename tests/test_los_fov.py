@@ -54,14 +54,14 @@ class TestFovConfig:
 
     def test_header_defaults_no_break(self):
         h = _read(PLAT_H)
-        assert "float FovDeg = 360.f)" in h            # 默认无向 → 存量配置行为不变
+        assert "float FovDeg = 360.f, FName AmmoId" in h  # 默认无向+空弹种 → 存量配置行为不变
         assert "FovHalfAngleCos = -1.f" in h
 
     def test_manifest_plane(self):
         g = _read(GM)
         assert 'TryGetNumberField(TEXT("fov_deg")' in g
         assert "EngFovDeg = 360.f" in g
-        assert "ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg, EngFovDeg)" in g
+        assert "ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg, EngFovDeg" in g   # §46 后又加 AmmoId 尾参, 前缀钉
         # 默认编成不设 fov → 360 无向不破 §40 行为
         assert "fov_deg" not in _read(DEF_M)
         import json

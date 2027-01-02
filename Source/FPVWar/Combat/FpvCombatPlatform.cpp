@@ -248,15 +248,24 @@ bool AFpvCombatPlatform::IsAliveFPV_Implementation() const
 // ---- §40 地面火力: manifest engages 开关注我对我方无人机的交战。曳光弹/命中判定
 // 整体复用高炮 AFpvTracerProjectile (线-球解析命中, 无人机无碰撞体口径一致), 枪文件
 // 零改动; 威胁注册走我方告警同一子系统 → 玩家 THREAT 横幅与告警音天然联动。
-void AFpvCombatPlatform::ConfigureEngagement(bool bEnable, float RangeM, float IntervalS, float InShotDamage, float FovDeg)
+void AFpvCombatPlatform::ConfigureEngagement(bool bEnable, float RangeM, float IntervalS, float InShotDamage, float FovDeg, FName AmmoId)
 {
 	bEngages = bEnable;
 	EngagementRangeCm = RangeM * 100.f;   // 清单口径米 → 世界 cm
 	FireIntervalS = FMath::Max(0.2f, IntervalS);
 	ShotDamage = InShotDamage;
 	FovHalfAngleCos = (FovDeg >= 359.f) ? -1.f : FMath::Cos(FMath::DegreesToRadians(FovDeg * 0.5f));   // §44
-	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 地面火力=%s 射程=%.0fm 射速=%.1fs/发 单发伤=%.0f 视野=%.0f°"),
-		*PlatformId, bEnable ? TEXT("开") : TEXT("关"), RangeM, FireIntervalS, ShotDamage, FovDeg);
+	// §46 弹种行走弹药表: 弹速(进火控 T)/曳光存命/判径 全按行; 伤害仍 manifest shot_damage 说了算
+	// (§40 参数化语义不破)。空弹种 → 内置 UGV_30MM。修复在案: 曳光默认 1.5s 存命, 90m/s 只够 135m,
+	// §44 冒烟实证 tank 177m 飞行=1965ms 弹到不了——UGV_30MM 行存命 2.5s 覆盖 150m 射程+提前量。
+	const FName Row = AmmoId.IsNone() ? FName(TEXT("UGV_30MM")) : AmmoId;
+	if (FpvResolveAmmoRow(nullptr, Row, EngAmmoRow))
+		ProjSpeedCmS = EngAmmoRow.ProjSpeedCmS;
+	else
+		UE_LOG(LogTemp, Warning, TEXT("[PLAT] %s 弹种行 '%s' 解析失败, 保留默认弹速"), *PlatformId, *Row.ToString());
+	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 地面火力=%s 射程=%.0fm 射速=%.1fs/发 单发伤=%.0f 视野=%.0f° 弹种=%s 初速=%.0fm/s"),
+		*PlatformId, bEnable ? TEXT("开") : TEXT("关"), RangeM, FireIntervalS, ShotDamage, FovDeg,
+		*Row.ToString(), ProjSpeedCmS / 100.f);
 }
 
 // §44 视线通断: 枪口→目标只被 WorldStatic (地形/建筑/遮断物) 挡。两点口径——
@@ -344,7 +353,7 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	SP.Owner = this;
 	AFpvTracerProjectile* Tr = W->SpawnActor<AFpvTracerProjectile>(Muzzle, FRotator::ZeroRotator, SP);
 	if (!Tr) return;
-	Tr->Init(Muzzle, Dir * ProjSpeedCmS, Best, ShotDamage);
+	Tr->Init(Muzzle, Dir * ProjSpeedCmS, Best, ShotDamage, &EngAmmoRow);   // §46 存命/判径走弹种行
 	UE_LOG(LogTemp, Display, TEXT("[PLAT-FIRE] %s → 无人机 距=%.0fm 单发=%.0f 飞行=%.0fms"),
 		*PlatformId, BestD / 100.f, ShotDamage, T * 1000.f);
 	PropagateGunfire();   // §45 枪声外传 (开火不再静默)

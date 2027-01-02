@@ -1066,6 +1066,7 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 		// 新装备武装与否纯配置, 零 C++ 改动 (tank 直射/apc 速射/狗无武装侦察 同一清单表达)
 		bool bEngEntry = false;
 		float EngRangeM = 150.f, EngIntS = 2.5f, EngDmg = 6.f, EngFovDeg = 360.f;
+		FName EngAmmoId = NAME_None;   // §46 engages.ammo_id → 弹药表行名
 		const TSharedPtr<FJsonObject>* Engo = nullptr;
 		if ((*Eo)->TryGetObjectField(TEXT("engages"), Engo))
 		{
@@ -1075,6 +1076,9 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 			if ((*Engo)->TryGetNumberField(TEXT("interval_s"), ED))  EngIntS = static_cast<float>(ED);
 			if ((*Engo)->TryGetNumberField(TEXT("shot_damage"), ED)) EngDmg = static_cast<float>(ED);
 			if ((*Engo)->TryGetNumberField(TEXT("fov_deg"), ED))     EngFovDeg = static_cast<float>(ED);   // §44
+			FString EngAmmoStr;   // §46 弹种行名 (空→内置 UGV_30MM; 可填 AP_35MM 等扫火控收益)
+			if ((*Engo)->TryGetStringField(TEXT("ammo_id"), EngAmmoStr) && !EngAmmoStr.IsEmpty())
+				EngAmmoId = FName(*EngAmmoStr);
 		}
 
 		for (int32 i = 0; i < Count; ++i)
@@ -1100,7 +1104,7 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 				continue;
 			}
 			UGameplayStatics::FinishSpawningActor(P, Xf);
-			if (bEngEntry) P->ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg, EngFovDeg);   // §40 火力入配置面 (置后: BeginPlay 后 PlatformId 已定, 日志带名)
+			if (bEngEntry) P->ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg, EngFovDeg, EngAmmoId);   // §40 火力入配置面 (置后: BeginPlay 后 PlatformId 已定, 日志带名)
 			P->SetKillScore(ScoreValue);   // §41 战果入账: 击毁走固定靶同款计分/折现/播报管线 (清场判定不含平台)
 			P->OnPlatformDestroyed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleTargetDestroyed);
 			P->ConfigureAlertNetwork(AlertRadiusM);   // §42 邻域告警网 (受击/被毁发报半径)

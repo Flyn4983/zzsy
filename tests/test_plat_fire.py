@@ -74,9 +74,9 @@ class TestEngagementLoop:
         assert "bEngagingNow = false" in body and "ReportThreatClear" in body
 
     def test_tracer_reuse_via_init(self):
-        """曳光弹复用高炮类: Init 四参 (弹药段缺省 null → 枪默认行为零改动)。"""
+        """曳光弹复用高炮类: Init 五参 (§46 起带弹种行指针, 存命/判径走行)。"""
         c = _read(PLAT)
-        assert "Tr->Init(Muzzle, Dir * ProjSpeedCmS, Best, ShotDamage);" in c
+        assert "Tr->Init(Muzzle, Dir * ProjSpeedCmS, Best, ShotDamage, &EngAmmoRow);" in c
         assert "#include \"../AI/FpvAntiAirGun.h\"" in c
 
     def test_fire_control_lead_and_gravity(self):

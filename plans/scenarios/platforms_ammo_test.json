@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0.0",
+  "_comment": "§46 弹种表冒烟专用编成 (FPV_PLATFORMS_JSON 指过来): apc 不设 ammo_id → 内置 UGV_30MM (90m/s 基线); tank 填 AP_35MM (380m/s) → 同跑 A/B: 配置行'弹种=/初速=' + [PLAT-FIRE] 飞行时间对比 (~4.2×)。仅测试用, 默认编成不设 ammo_id。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "apc-8x8",
+      "count": 1,
+      "ring_min_m": 120,
+      "ring_max_m": 130,
+      "speed_mps": 4.0,
+      "patrol_radius_m": 40,
+      "engages": { "range_m": 150, "interval_s": 1.2, "shot_damage": 6 },
+      "score_value": 200
+    },
+    {
+      "platform_id": "tank_pivot",
+      "count": 1,
+      "ring_min_m": 160,
+      "ring_max_m": 170,
+      "speed_mps": 2.5,
+      "patrol_radius_m": 35,
+      "engages": { "range_m": 250, "interval_s": 2.5, "shot_damage": 25, "ammo_id": "AP_35MM" },
+      "score_value": 300
+    }
+  ]
+}

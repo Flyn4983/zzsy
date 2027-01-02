@@ -36,6 +36,14 @@ const TMap<FName, FFpvAmmoRow>& FpvAmmoDefaults()
 		He.TargetRadiusCm = 30.f;
 		M.Add(TEXT("HE_35MM"), He);
 
+		// §46 平台地面火力主战弹 (低速训练弹量级 90m/s, 拍定值已登记): 初速数值=接入弹药表前
+		// 平台硬编码, 行为基线不破; 存命 2.5s 覆盖 150m 射程+提前量——修复"曳光默认 1.5s
+		// 只够 135m, 远弹追不上目标"的在案隐患 (§44 冒烟实证 177m 飞行 1965ms)。
+		FFpvAmmoRow Pl;
+		Pl.ProjSpeedCmS = 9000.f;
+		Pl.TracerLifeS = 2.5f;
+		M.Add(TEXT("UGV_30MM"), Pl);
+
 		return M;
 	}();
 	return Rows;

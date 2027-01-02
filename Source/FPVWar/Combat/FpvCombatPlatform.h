@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "Platform/FpvPlatformBase.h"
 #include "FpvDamageTypes.h"
+#include "Combat/FpvAmmoTypes.h"   // §46 弹种行 (FFpvAmmoRow 成员缓存)
 #include "FpvCombatPlatform.generated.h"
 
 class UStaticMeshComponent;
@@ -29,7 +30,7 @@ public:
 	// ---- §40 地面火力: manifest engages 开关注我对我方无人机的交战 (曳光弹复用
 	//      高炮 AFpvTracerProjectile, 弹道同款简化; 枪文件零改动)。新装备是否武装
 	//      纯配置, 零 C++ 改动。
-	void ConfigureEngagement(bool bEnable, float RangeM = 150.f, float IntervalS = 2.5f, float InShotDamage = 6.f, float FovDeg = 360.f);
+	void ConfigureEngagement(bool bEnable, float RangeM = 150.f, float IntervalS = 2.5f, float InShotDamage = 6.f, float FovDeg = 360.f, FName AmmoId = NAME_None);   // §46: AmmoId 空→内置 UGV_30MM 行
 	bool IsEngagementEnabled() const { return bEngages; }
 
 	// ---- §41 战果入账 (生成器绑定委托+定赏金; 击毁不并入"清场"任务判定, 是额外战果)
@@ -116,6 +117,7 @@ private:
 	FVector SearchAnchor = FVector::ZeroVector;  // 最近一次枪声点 (连射时刷新目标)
 	void PropagateGunfire();                     // 开火方广播枪声 (几何, 无通信 gate)
 	void HearGunfire(const FString& FromId, const FVector& SoundLoc, float DistM);
-	static constexpr float ProjSpeedCmS = 9000.f;  // 弹速 90m/s (高炮同量级; 无弹种表, 弹默认判距)
+	float ProjSpeedCmS = 9000.f;             // §46: 弹速走弹种行 (内置 UGV_30MM=90m/s, 数值=旧硬编码)
+	FFpvAmmoRow EngAmmoRow;                  // §46: ConfigureEngagement 解析缓存 (曳光存命/判径走行)
 	void  EngagementTick(float Dt);
 };
