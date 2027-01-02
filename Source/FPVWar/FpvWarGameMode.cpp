@@ -551,13 +551,16 @@ namespace
 namespace
 {
 	// §53 阵地参数进数据面: 编成 manifest (FPV_PLATFORMS_JSON 所指, 缺省 platforms_infield_default.json)
-	// 的可选 "position" 段 → 阵地交战参数 {aaa_surface_m, radar_surface_m}。读一次缓存;
-	// 文件缺失/解析失败=返回 0 不报错 (同一文件在 §36 平台生成处已有显式告警, 此处重复告警反噪)。
+	// 的可选 "position" 段 → 阵地交战参数 {aaa_surface_m, radar_surface_m} + §66 阵地赏金
+	// {aaa_kill_score, radar_kill_score}。读一次缓存; 文件缺失/解析失败=返回 0 不报错
+	// (同一文件在 §36 平台生成处已有显式告警, 此处重复告警反噪)。
 	// 优先级口径 (沿 §46 "试验场入口 > 数据面"): env FPV_AAA_SURFACE_M/FPV_RADAR_SURFACE_M > JSON > 0 休眠。
-	void ReadManifestPositionOnce(float& OutAaaM, float& OutRadarM)
+	// 赏金哨兵 -1=未设 (0 是合法赏金"击毁不计分", 不能当休眠值; 沿 §47 blind_rounds 哨兵惯例)。
+	void ReadManifestPositionOnce(float& OutAaaM, float& OutRadarM, int32& OutAaaKill, int32& OutRadarKill)
 	{
 		static bool bDone = false;
 		static float Aaa = 0.f, Radar = 0.f;
+		static int32 AaaKill = -1, RadarKill = -1;
 		if (!bDone)
 		{
 			bDone = true;
@@ -575,9 +578,13 @@ namespace
 				if ((*Pos)->TryGetNumberField(TEXT("aaa_surface_m"), D)) Aaa = static_cast<float>(D);
 				D = 0.0;
 				if ((*Pos)->TryGetNumberField(TEXT("radar_surface_m"), D)) Radar = static_cast<float>(D);
+				D = -1.0;
+				if ((*Pos)->TryGetNumberField(TEXT("aaa_kill_score"), D)) AaaKill = FMath::Clamp(static_cast<int32>(D), 0, 10000);
+				D = -1.0;
+				if ((*Pos)->TryGetNumberField(TEXT("radar_kill_score"), D)) RadarKill = FMath::Clamp(static_cast<int32>(D), 0, 10000);
 			}
 		}
-		OutAaaM = Aaa; OutRadarM = Radar;
+		OutAaaM = Aaa; OutRadarM = Radar; OutAaaKill = AaaKill; OutRadarKill = RadarKill;
 	}
 }
 
@@ -692,13 +699,23 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 		// (默认全不设=只盯空, 存量零变; 与 §50 高炮开关正交: 雷达可探而高炮不打=只听不打)
 		{
 			static const float EnvRadar = FCString::Atof(*FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_RADAR_SURFACE_M")));
-			float JA, JR; ReadManifestPositionOnce(JA, JR);
+			float JA = 0.f, JR = 0.f; int32 JK = -1, RK = -1; ReadManifestPositionOnce(JA, JR, JK, RK);
 			const float UseM = EnvRadar > 0.f ? EnvRadar : JR;
 			if (UseM > 0.f)
 			{
 				R->SurfaceDetectRangeCm = UseM * 100.f;
 				UE_LOG(LogTemp, Display, TEXT("[RADAR] #%d surface-detect=%.0fm (src=%s, 发现即通报预警网)"),
 					i, UseM, EnvRadar > 0.f ? TEXT("env") : TEXT("manifest"));
+			}
+			// §66 阵地赏金进数据面 (§57-① 挂账): env FPV_RADAR_KILL_SCORE > manifest > 类默认 150
+			const FString EnvRKillRaw = FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_RADAR_KILL_SCORE"));
+			const int32 EnvRKill = EnvRKillRaw.IsEmpty() ? -1 : FCString::Atoi(*EnvRKillRaw);   // 空串 Atoi=0 会撞合法赏金 0, 先判空
+			const int32 UseRK = EnvRKill >= 0 ? EnvRKill : RK;
+			if (UseRK >= 0)
+			{
+				R->ScoreValue = UseRK;
+				UE_LOG(LogTemp, Display, TEXT("[RADAR] #%d 赏金=%d (src=%s, 原类默认 150)"),
+					i, UseRK, EnvRKill >= 0 ? TEXT("env") : TEXT("manifest"));
 			}
 		}
 	}
@@ -722,13 +739,23 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 		// "position".aaa_surface_m (默认全不设=只打空, 存量零变)
 		{
 			static const float EnvAAA = FCString::Atof(*FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_AAA_SURFACE_M")));
-			float JA2, JR2; ReadManifestPositionOnce(JA2, JR2);
+			const FString EnvAKillRaw = FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_AAA_KILL_SCORE"));
+			const int32 EnvAKill = EnvAKillRaw.IsEmpty() ? -1 : FCString::Atoi(*EnvAKillRaw);   // 同口径判空
+			float JA2 = 0.f, JR2 = 0.f; int32 JK2 = -1, RK2 = -1; ReadManifestPositionOnce(JA2, JR2, JK2, RK2);
 			const float UseM = EnvAAA > 0.f ? EnvAAA : JA2;
 			if (Gun && UseM > 0.f)
 			{
 				Gun->SurfaceSightCm = UseM * 100.f;
 				UE_LOG(LogTemp, Display, TEXT("[AAA] gun #%d surface-hunt=%.0fm (src=%s, 猎在局平台无我识别由编成负责)"),
 					g, UseM, EnvAAA > 0.f ? TEXT("env") : TEXT("manifest"));
+			}
+			// §66 阵地赏金进数据面 (§57-① 挂账): env FPV_AAA_KILL_SCORE > manifest > 类默认 100
+			const int32 UseAK = EnvAKill >= 0 ? EnvAKill : JK2;
+			if (Gun && UseAK >= 0)
+			{
+				Gun->KillScore = UseAK;
+				UE_LOG(LogTemp, Display, TEXT("[AAA] gun #%d 赏金=%d (src=%s, 原类默认 100)"),
+					g, UseAK, EnvAKill >= 0 ? TEXT("env") : TEXT("manifest"));
 			}
 		}
 	}

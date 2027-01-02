@@ -1,0 +1,23 @@
+{
+  "_comment": "§66 阵地赏金进数据面冒烟编成 (§57-① 挂账): §62 K2 (platforms_own_gun_test.json) 同款——faction=0 蓝方 apc 拆阵地 (雷达 250hp→高炮 200hp) —— 外加 position 段 {aaa_kill_score:77, radar_kill_score:66}。预期: 配置面 [AAA] 赏金=77 (src=manifest) / [RADAR] 赏金=66, 击毁入账 [FPV] 击毁 radar 计分+66、击毁 高炮 计分+77 (原类默认 150/100 被数据面覆写)。env FPV_AAA_KILL_SCORE/FPV_RADAR_KILL_SCORE 优先级更高 (哨兵 -1=未设, 0 是合法'不计分')。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "position": { "aaa_kill_score": 77, "radar_kill_score": 66 },
+  "platforms": [
+    {
+      "platform_id": "apc-8x8",
+      "count": 1,
+      "spawn_azimuth_deg": 100,
+      "spawn_radius_m": 210,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "score_value": 200,
+      "faction": 0,
+      "engages": {
+        "range_m": 350,
+        "interval_s": 1.0,
+        "shot_damage": 60,
+        "engage_position": true
+      }
+    }
+  ]
+}

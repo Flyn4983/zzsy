@@ -1,0 +1,25 @@
+{
+  "_comment": "§66 HE 对装实证编成 (§61-②/§64-④ 挂账闭环): tank_pivot(阵营3 蓝) 钉 az90/r200 以 HE_35MM (engages.ammo_id, §46 键) 咬最近 apc——弹种行给破片球 8m/40 (直射伤由 shot_damage 覆写 8, 溅射恒按行值); 双 apc-8x8(阵营1 红) 同环 az100 横队 2° (侧距≈7.0m@200m) → 直射靶爆点洒向旁观者: 40×(1−7/8)=5 伤/发。两台都挂 damage_tree=true: 破片随机挑件累积, 毁件边沿出降级行 = **溅射触发毁伤树重算**的实证 (§64 承伤边沿同款路径); 旁观者被打穿机动 <50% 归零更佳。§51 教训沿用: 厚甲 apc 当旁观者 (dog 会被流弹先行秒杀), patrol=0 钉死横队。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "tank_pivot",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 200,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "faction": 3,
+      "engages": { "range_m": 150, "interval_s": 1.0, "shot_damage": 8, "engage_platforms": true, "ammo_id": "HE_35MM" }
+    },
+    {
+      "platform_id": "apc-8x8",
+      "count": 2,
+      "spawn_azimuth_deg": 100,
+      "spawn_radius_m": 200,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "damage_tree": true
+    }
+  ]
+}

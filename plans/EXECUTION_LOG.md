@@ -1685,3 +1685,29 @@
   dump 总账仍挂账（§63-②）；③受扰指示不分阵营——理论敌阵地被扰也计入 n/M
   （现网干扰环只挂在敌平台上，读作"我方阵地传感受害"，若蓝军自扰需按阵营裁）；
   ④阵营>4 折叠后 HUD 不可滚动（全量走 [WAR账] grep）
+
+## §66 两笔小挂账闭环（HE 对装实证 + 阵地赏金进数据面）
+
+- **§61-②/§64-④ HE 对装实证**：溅射侧 (§51) 本就泛型打 `IFpvDamageable`，平台曳光弹
+  `Init(..., &EngAmmoRow)` 已拷行值 Splash*——链路早已通，缺的只是一条实证编成。
+  新想定 `platforms_he_vs_test.json`：tank_pivot(阵营3) `engages.ammo_id="HE_35MM"`
+  咬双 apc 横队 (同环 2°≈7m，§51 教训: 厚甲旁观者+patrol=0 钉死)。实证两处：
+  ①**溅射唯一来源钉**——直射伤恒 `shot_damage=8`（52 行 amount=8），而日志出现
+  amount∈{2,3,4,5} 共 29 行 ⇒ 只可能来自破片球 `40×(1−d/8m)` 衰减；②溅射毁件同样
+  走 §64 承伤边沿——降级链全量出现（机动 88→75→63→50→0 / 火力 100→50），最终双杀
+  `[WAR账] 阵营3 击毁 apc-8x8(阵营1)`。零 Fatal。
+- **§57-① 阵地赏金数据面**：高炮 100/雷达站 150 原是类默认硬值。`ReadManifestPositionOnce`
+  扩 `"position"` 段两键 `{aaa_kill_score, radar_kill_score}`，优先级 env
+  `FPV_{AAA,RADAR}_KILL_SCORE` > manifest > 类默认。**教训钉**：env 空串
+  `Atoi→0` 会撞合法赏金 0（"击毁不计分"是可用配置），必须先判空回哨兵 -1——
+  首轮冒烟即中招（赏金=0 src=env），修后 manifest/env 两路各验。顺带消掉调用方
+  输出参未初始化洞（读文件失败早退留栈垃圾）。冒烟：`[AAA] 赏金=77 (src=manifest)`
+  /`[RADAR] 赏金=66` → 击毁入账 `计分+77`/`+66`（SCORE=143 累加对）；`FPV_AAA_KILL_SCORE=33`
+  压 manifest 对；默认世界赏金行=0 零染指。零 Fatal
+- 机检 +10（`tests/test_position_bounty.py`：manifest 键/哨兵 clamp/env 判空教训钉/
+  优先级与哨兵不写/配置面日志/调用方初始化/旧调用形绝迹/Init 拷 Splash/平台走行参/
+  HE 行拍定值/两想定形）。全量 **1382 passed**
+- 残留登记：①赏金只覆写"击毁入账"一面，GodView/HUD feed 的分数取自委托同值无需要，
+  但 AAR 结算屏仍无阵地赏金分账（§63-② 挂账顺带）；②HE 对装未验"旁观者机动归零后
+  冻结仍在场挨打"完整链（冒烟中机动 0% 后很快整体摧毁，窗口太短）；③radar_kill_score
+  对"雷达站已被打掉后重生"无概念（阵地不重生，无需）
