@@ -66,3 +66,32 @@ class TestConfigPlane:
         m = json.loads(_read(AMMO_M))
         assert "ammo_id" not in m["platforms"][0]["engages"]
         assert m["platforms"][1]["engages"]["ammo_id"] == "AP_35MM"
+
+
+class TestMagazine:
+    """§49 弹仓耐力: 打空强制换弹 (咬住不开火), 复位在完毕边沿 (完成帧再判空=全仓哑火, 实测钉)。"""
+
+    def test_reload_cycle(self):
+        body = _read(PLAT).split("void AFpvCombatPlatform::EngagementTick")[1].split("\n}\n")[0]
+        # 复位先于日志 (若反序或留到下次开火判空, 完成帧即"再打空"哑火——实测教训)
+        # 注: 钉"换弹完毕 (弹仓"日志完整形 (上方解释注释也含"换弹完毕"四字, 短钉会误命中)
+        assert body.index("MagLeft = MagSize;") < body.index("换弹完毕 (弹仓")
+        # 闸门序: 盲射门 → 换弹禁火 → 冷却 (禁火在 FireCooldown 写入之前, 不白扣节拍)
+        assert body.index("BlindLeft <= 0) return;") < body.index("if (ReloadLeft > 0.f) return;")
+        assert body.index("if (ReloadLeft > 0.f) return;") < body.index("FireCooldown = FireIntervalS;")
+        # 实弹/盲射同扣 (共用尾段, 在枪声广播前)
+        assert body.index("弹仓打空") > body.index("PLAT-BLIND")
+        assert body.index("--MagLeft;") < body.index("PropagateGunfire();")
+
+    def test_config_plane(self):
+        h = _read(PLAT_H)
+        assert "int32 MagSize = 0;" in h            # 默认无限仓 (存量不破)
+        assert "void ConfigureMagazine(int32 Size, float ReloadSec)" in h
+        g = _read(GM)
+        assert 'TryGetNumberField(TEXT("mag_size")' in g
+        assert 'TryGetNumberField(TEXT("reload_s")' in g
+        assert "if (bEngEntry && EngMagSize > 0)" in g
+        assert "mag_size" not in _read(DEF_M)       # 默认编成不设 → 无限仓
+        import json
+        m = json.loads(_read(AMMO_M))
+        assert m["platforms"][0]["engages"]["mag_size"] == 4   # 冒烟: 4 发 5s 循环确定性

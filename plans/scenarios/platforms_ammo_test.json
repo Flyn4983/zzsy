@@ -10,7 +10,7 @@
       "ring_max_m": 130,
       "speed_mps": 4.0,
       "patrol_radius_m": 40,
-      "engages": { "range_m": 150, "interval_s": 1.2, "shot_damage": 6 },
+      "engages": { "range_m": 150, "interval_s": 1.2, "shot_damage": 6, "mag_size": 4, "reload_s": 5 },
       "score_value": 200
     },
     {

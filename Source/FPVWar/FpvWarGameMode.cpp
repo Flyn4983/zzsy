@@ -1072,6 +1072,8 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 		float EngRangeM = 150.f, EngIntS = 2.5f, EngDmg = 6.f, EngFovDeg = 360.f;
 		FName EngAmmoId = NAME_None;   // §46 engages.ammo_id → 弹药表行名
 		int32 EngBlindRounds = -1;     // §47 engages.blind_rounds (-1=不设→平台默认 2; 0=关)
+		int32 EngMagSize = 0;          // §49 engages.mag_size (0=无限仓)
+		float EngReloadS = 6.f;        // §49 engages.reload_s (打空换弹时长)
 		const TSharedPtr<FJsonObject>* Engo = nullptr;
 		if ((*Eo)->TryGetObjectField(TEXT("engages"), Engo))
 		{
@@ -1085,6 +1087,8 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 			if ((*Engo)->TryGetStringField(TEXT("ammo_id"), EngAmmoStr) && !EngAmmoStr.IsEmpty())
 				EngAmmoId = FName(*EngAmmoStr);
 			if ((*Engo)->TryGetNumberField(TEXT("blind_rounds"), ED)) EngBlindRounds = FMath::RoundToInt(ED);   // §47
+			if ((*Engo)->TryGetNumberField(TEXT("mag_size"), ED))  EngMagSize = FMath::RoundToInt(ED);           // §49
+			if ((*Engo)->TryGetNumberField(TEXT("reload_s"), ED))  EngReloadS = static_cast<float>(ED);          // §49
 		}
 
 		for (int32 i = 0; i < Count; ++i)
@@ -1112,6 +1116,12 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 			UGameplayStatics::FinishSpawningActor(P, Xf);
 			if (bEngEntry) P->ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg, EngFovDeg, EngAmmoId);   // §40 火力入配置面 (置后: BeginPlay 后 PlatformId 已定, 日志带名)
 			if (bEngEntry && EngBlindRounds >= 0) P->ConfigureBlindfire(EngBlindRounds);   // §47 盲射发数 (缺省走类默认 2)
+			if (bEngEntry && EngMagSize > 0)
+			{
+				P->ConfigureMagazine(EngMagSize, EngReloadS);   // §49 弹仓耐力 (不设=无限仓)
+				UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 弹仓=%d 发 换弹=%.1fs"),
+					*P->GetPlatformId(), EngMagSize, EngReloadS);
+			}
 			P->SetKillScore(ScoreValue);   // §41 战果入账: 击毁走固定靶同款计分/折现/播报管线 (清场判定不含平台)
 			P->OnPlatformDestroyed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleTargetDestroyed);
 			P->ConfigureAlertNetwork(AlertRadiusM);   // §42 邻域告警网 (受击/被毁发报半径)

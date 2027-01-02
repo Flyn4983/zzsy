@@ -56,6 +56,12 @@ public:
 	}
 	void ConfigureBlindfire(int32 Rounds) { BlindRounds = FMath::Max(0, Rounds); }   // §47
 	void ConfigureJammer(float RadiusM) { JammerRadiusCm = FMath::Max(0.f, RadiusM) * 100.f; }   // §48
+	void ConfigureMagazine(int32 Size, float ReloadSec)   // §49 弹仓耐力 (0=无限, 存量不设不破)
+	{
+		MagSize = FMath::Max(0, Size);
+		MagLeft = MagSize;
+		ReloadS = FMath::Max(1.f, ReloadSec);
+	}
 
 	// ---- IFpvDamageable (桥接 FPlatformAssembly 毁伤树: 逐件结算+父链传递在基类)
 	virtual FFpvDamageResult ApplyFpvDamage_Implementation(const FFpvDamageRequest& Request) override;
@@ -133,6 +139,11 @@ private:
 	int32 BlindRounds = 2;                       // manifest engages.blind_rounds (0=关)
 	int32 BlindLeft = 0;                         // 盲射剩余发数 (咬上即清零)
 	FVector LastSeenLoc = FVector::ZeroVector;   // 末次可见目标点 (咬上期逐帧刷新)
+	// ---- §49 弹仓与换弹 (耐力维度): 打空强制换弹, 咬住不开火; 0=无限仓 (存量)
+	int32 MagSize = 0;                           // manifest engages.mag_size
+	int32 MagLeft = 0;                           // MagSize>0 时生效 (实弹/盲射同扣)
+	float ReloadS = 6.f;                         // 打空换弹时长 (manifest reload_s)
+	float ReloadLeft = 0.f;                      // 换弹倒计时 (>0 禁火)
 	float ProjSpeedCmS = 9000.f;             // §46: 弹速走弹种行 (内置 UGV_30MM=90m/s, 数值=旧硬编码)
 	FFpvAmmoRow EngAmmoRow;                  // §46: ConfigureEngagement 解析缓存 (曳光存命/判径走行)
 	void  EngagementTick(float Dt);

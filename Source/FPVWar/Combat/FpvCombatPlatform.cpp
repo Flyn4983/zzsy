@@ -293,6 +293,17 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	if (!W) return;
 	UFpvEngagementSubsystem* Eng = W->GetSubsystem<UFpvEngagementSubsystem>();
 	FireCooldown -= Dt;
+	// §49 换弹倒计时 (只禁火不解咬——威胁注册保持, 与"脱离"语义不同)
+	if (ReloadLeft > 0.f)
+	{
+		ReloadLeft = FMath::Max(0.f, ReloadLeft - Dt);
+		if (ReloadLeft <= 0.f)
+		{
+			// 复位在换弹完毕边沿做 (若留到下次开火后再判空, 完成帧即"再打空"→ 全仓哑火, 实测)
+			MagLeft = MagSize;
+			UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 换弹完毕 (弹仓 %d 发复位)"), *PlatformId, MagSize);
+		}
+	}
 
 	// 获靶: 视距内存活无人机取最近 (存活口径与高炮 ScanAndAcquire 一致)。§44 双过滤——
 	// 视野锥外 (fov_deg, 默认 360 无向) 不进候选; 锥内但 WorldStatic 遮挡 → "暂隐"
@@ -342,6 +353,7 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	}
 	// §47 闸门: 可视无冷却不打; 被遮断链只吃播种的 N 发盲射 (FireInterval 节拍续射)
 	if (!Best && BlindLeft <= 0) return;
+	if (ReloadLeft > 0.f) return;   // §49 换弹中禁火 (咬住不解咬, 与脱离边沿不同层)
 	if (FireCooldown > 0.f) return;
 	FireCooldown = FireIntervalS;
 
@@ -373,6 +385,15 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 		--BlindLeft;   // 计数只在此处扣 (spawn 失败不白扣)
 		UE_LOG(LogTemp, Display, TEXT("[PLAT-BLIND] %s 盲射末见点 距=%.0fm 剩余=%d"),
 			*PlatformId, FVector::Dist(TP, Muzzle) / 100.f, BlindLeft);
+	}
+	if (MagSize > 0)   // §49 实弹/盲射同扣 (压制弹幕也挑不了弹)
+	{
+		--MagLeft;
+		if (MagLeft <= 0)
+		{
+			ReloadLeft = ReloadS;
+			UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 弹仓打空 → 换弹 %.1fs (咬住不开火)"), *PlatformId, ReloadS);
+		}
 	}
 	PropagateGunfire();   // §45 枪声外传 (开火不再静默; 盲射照吼)
 }
