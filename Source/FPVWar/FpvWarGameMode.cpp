@@ -9,6 +9,7 @@
 #include "Mission/FpvEconomySubsystem.h"
 #include "Engagement/FpvCombatAudioSubsystem.h"
 #include "Engagement/FpvEngagementSubsystem.h"   // §39 选靶冒烟钩子 TestEngageScan
+#include "Engagement/FpvEngageTarget.h"          // §41 击毁播报名同源 (FpvEngage::Label)
 #include "Hud/FpvWarHud.h"
 #include "FpvQuadPawn.h"
 #include "FpvFlightField.h"
@@ -926,8 +927,10 @@ void AFpvWarGameMode::HandleEconomyChanged(FName What)
 void AFpvWarGameMode::HandleTargetDestroyed(AActor* Target, int32 ScoreValue)
 {
 	Score += ScoreValue;
-	UE_LOG(LogTemp, Display, TEXT("[FPV] SCORE=%d"), Score);
-	OnKill.Broadcast(Target && Target->IsA<AFpvTargetActor>() ? Cast<AFpvTargetActor>(Target)->TargetKind : NAME_None, ScoreValue);
+	// §41 播报名同源化: 固定靶/雷达=TargetKind, 在局平台=platform_id (原非靶类静默空名)
+	const FName Kind = Target ? FName(*FpvEngage::Label(Target)) : NAME_None;
+	OnKill.Broadcast(Kind, ScoreValue);
+	UE_LOG(LogTemp, Display, TEXT("[FPV] 击毁 %s 计分+%d SCORE=%d"), *Kind.ToString(), ScoreValue, Score);
 
 	// §5: 击杀得分折 credits (×10)
 	if (UFpvEconomySubsystem* Econ = GetEconomy()) Econ->AddCredits(ScoreValue * 10);
@@ -1041,10 +1044,12 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 		int32 Count = 1;
 		if ((*Eo)->TryGetNumberField(TEXT("count"), D)) Count = FMath::Clamp(static_cast<int32>(D), 0, 8);
 		float SpeedMps = 3.f, PatrolR = 30.f, RingMinM = 150.f, RingMaxM = 280.f;
+		int32 ScoreValue = 150;   // §41 击毁赏金 (额外战果, 不并入清场判定)
 		if ((*Eo)->TryGetNumberField(TEXT("speed_mps"), D))       SpeedMps = static_cast<float>(D);
 		if ((*Eo)->TryGetNumberField(TEXT("patrol_radius_m"), D)) PatrolR = static_cast<float>(D);
 		if ((*Eo)->TryGetNumberField(TEXT("ring_min_m"), D))      RingMinM = static_cast<float>(D);
 		if ((*Eo)->TryGetNumberField(TEXT("ring_max_m"), D))      RingMaxM = static_cast<float>(D);
+		if ((*Eo)->TryGetNumberField(TEXT("score_value"), D))     ScoreValue = FMath::Clamp(static_cast<int32>(D), 0, 10000);
 		// §40 火力段 (可选): "engages": {range_m, interval_s, shot_damage} → 缺省=不武装。
 		// 新装备武装与否纯配置, 零 C++ 改动 (tank 直射/apc 速射/狗无武装侦察 同一清单表达)
 		bool bEngEntry = false;
@@ -1083,6 +1088,8 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 			}
 			UGameplayStatics::FinishSpawningActor(P, Xf);
 			if (bEngEntry) P->ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg);   // §40 火力入配置面 (置后: BeginPlay 后 PlatformId 已定, 日志带名)
+			P->SetKillScore(ScoreValue);   // §41 战果入账: 击毁走固定靶同款计分/折现/播报管线 (清场判定不含平台)
+			P->OnPlatformDestroyed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleTargetDestroyed);
 			InFieldPlatforms.Add(P);
 			++Spawned;
 		}
@@ -1117,9 +1124,17 @@ void AFpvWarGameMode::TestPlatformZap()
 	Req.Type = EFpvDamageType::Explosive;
 	Req.HitLocation = P->GetActorLocation();
 	Req.Instigator = this;
-	const FFpvDamageResult R = IFpvDamageable::Execute_ApplyFpvDamage(P, Req);
-	UE_LOG(LogTemp, Display, TEXT("[PLAT-ZAP] phase=%d target=%s amount=%.0f applied=%.0f destroyed=%d"),
-		ZapPhase, *P->GetPlatformId(), Req.Amount, R.AppliedAmount, R.bDestroyed ? 1 : 0);
+	// §41: phase2 确定性整毁 — 承伤件按命中位置就近选, 是否落关键件随平台站位漂;
+	// 改为补射到整体摧毁为止 (每发仍逐件钳制, 不绕毁伤规则), 击毁入账证据不再概率化
+	FFpvDamageResult R = IFpvDamageable::Execute_ApplyFpvDamage(P, Req);
+	int32 Shots = 1;
+	while (ZapPhase == 2 && !R.bDestroyed && Shots <= 4 && IFpvDamageable::Execute_IsAliveFPV(P))
+	{
+		R = IFpvDamageable::Execute_ApplyFpvDamage(P, Req);
+		++Shots;
+	}
+	UE_LOG(LogTemp, Display, TEXT("[PLAT-ZAP] phase=%d target=%s amount=%.0f applied=%.0f destroyed=%d shots=%d"),
+		ZapPhase, *P->GetPlatformId(), Req.Amount, R.AppliedAmount, R.bDestroyed ? 1 : 0, Shots);
 	if (ZapPhase < 3)
 		GetWorldTimerManager().SetTimer(TestTimer, this, &AFpvWarGameMode::TestPlatformZap, 1.5f, false);
 }

@@ -959,3 +959,27 @@
   登记后续；②平台开火无 LOS 遮挡判定（楼后仍咬）与视野锥（全向 360°）——灰盒；
   ③坦克"直射炮"仍走曳光弹道（无独立弹种）——弹药表接入后区分；④火力参数
   （射程/射速/单发伤）拍定值，无真实武器数据——平台即试验场，已入配置面可调
+
+### 41. 在局平台击毁入战果账（计分/折现/击杀播报，额外战果不清场）
+- **缺口**：§36~§40 玩家可锁定/可击毁在局平台，但 `HandleTargetDestroyed` 仅固定靶/
+  雷达挂接——平台打爆零计分零折现零播报（冒烟对照：apc 整体摧毁后 `SCORE` 面无声）
+- **接线**：平台新增两参委托 `FOnFpvPlatformDestroyed(AActor*, int32 ScoreValue)`，
+  `DestroyPlatform` 幂等早退后广播；GameMode 生成器绑定同款 `HandleTargetDestroyed`
+  → Score++/credits×10 折现/HUD 击杀 feed 全走既有管线；赏金走 manifest
+  `score_value`（tank 300 > apc 200 > 狗 80，配置面分层）
+- **播报名同源化**：结算广播名从"仅 TargetActor 显 TargetKind、其余 NAME_None 静默
+  空名"改为 `FpvEngage::Label`（固定靶/雷达=TargetKind、平台=platform_id）——顺手修
+  掉历史空名播报；结算行 `[FPV] 击毁 <名> 计分+N SCORE=S` 就地可 grep
+- **清场判定隔离**：`CountAliveTargets` 只数固定靶数组——平台是额外战果，计死不清场
+  （击毁钉住：CountAliveTargets 体内不得现 CombatPlatform）
+- **ZAP phase2 去概率化**：承伤件按命中位置就近选，是否落关键件随平台站位漂
+  （一次 600 未死实证）——改补射至整体摧毁为止（≤5 发，每发仍逐件钳制不绕毁伤
+  规则，补射前查存活防残骸二次入账），击毁证据链不再看随机脸
+- 冒烟实证（rc=124，零 Fatal）：`[PLAT-ZAP] phase=2 … destroyed=1 shots=4` →
+  `[FPV] 击毁 apc-8x8 计分+200 SCORE=200` → `[ECON] credits +2000 -> 3900`
+  （计分/折现/入账三面对齐；HUD feed 同委托）
+- 机检 +7（`tests/test_kill_credit.py`：委托形状/广播幂等序/赏金配置分层/装载器
+  绑定/结算名同源且不回流/清场隔离/ZAP 补射确定性）。全量 **1208 passed**
+- 残留登记：①平台击毁暂无任务目标语义（只算赏金，"猎杀 X 台"类任务目标登记
+  后续）；②赏金数值拍定（无真实装备价值数据——平台即试验场，已入配置面）；
+  ③我方机体撞毁平台等间接击杀未单独归因（都走毁伤结算同账）

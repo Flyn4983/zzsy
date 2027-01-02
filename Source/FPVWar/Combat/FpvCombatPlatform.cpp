@@ -219,6 +219,7 @@ void AFpvCombatPlatform::DestroyPlatform()
 	TossDestroyedParts();         // 未抛尽的部件全部离体
 	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 整体摧毁 overall=%.0f%% parts_flung=%d 残骸存留 5s"),
 		*PlatformId, GetOverallDamageRatio() * 100.f, FlungParts.Num());
+	OnPlatformDestroyed.Broadcast(this, KillScore);   // §41 战果入账 (计分/折现/播报走固定靶同款管线)
 	// 残骸期不再开火; 咬上态立即解除威胁注册 (不等 5s 回收的惰性剪枝, THREAT 横幅即刻退)
 	if (bEngagingNow)
 	{

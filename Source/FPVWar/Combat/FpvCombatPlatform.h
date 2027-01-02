@@ -11,6 +11,9 @@
 
 class UStaticMeshComponent;
 
+/** §41 战果入账: 整体摧毁 → 计分/折现/击杀播报, 挂接固定靶同款 HandleTargetDestroyed */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnFpvPlatformDestroyed, AActor*, Platform, int32, ScoreValue);
+
 UCLASS()
 class FPVWAR_API AFpvCombatPlatform : public AFpvPlatformBase, public IFpvDamageable
 {
@@ -28,6 +31,10 @@ public:
 	//      纯配置, 零 C++ 改动。
 	void ConfigureEngagement(bool bEnable, float RangeM = 150.f, float IntervalS = 2.5f, float InShotDamage = 6.f);
 	bool IsEngagementEnabled() const { return bEngages; }
+
+	// ---- §41 战果入账 (生成器绑定委托+定赏金; 击毁不并入"清场"任务判定, 是额外战果)
+	UPROPERTY(BlueprintAssignable, Category = "FPV") FOnFpvPlatformDestroyed OnPlatformDestroyed;
+	void SetKillScore(int32 V) { KillScore = V; }
 
 	// ---- IFpvDamageable (桥接 FPlatformAssembly 毁伤树: 逐件结算+父链传递在基类)
 	virtual FFpvDamageResult ApplyFpvDamage_Implementation(const FFpvDamageRequest& Request) override;
@@ -80,6 +87,7 @@ private:
 	float ShotDamage = 6.f;
 	float FireCooldown = 0.f;
 	bool  bEngagingNow = false;                  // 咬上无人机边沿 → 威胁注册/解除 (THREAT 横幅同源)
+	int32 KillScore = 150;                       // §41 击毁赏金 (manifest score_value 覆写)
 	static constexpr float ProjSpeedCmS = 9000.f;  // 弹速 90m/s (高炮同量级; 无弹种表, 弹默认判距)
 	void  EngagementTick(float Dt);
 };
