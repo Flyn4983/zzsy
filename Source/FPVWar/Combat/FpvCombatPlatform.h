@@ -43,6 +43,11 @@ public:
 	// ---- §43 告警网通信依赖: registry comms_part_id 部件毁 → 收发双断 (入网静默)
 	bool CommsAlive() const;
 
+	// ---- §48 电磁干扰: 他台干扰光环内的"电台可用性"第二层 (硬件不动, 网络被压)
+	float JammerRadiusCm = 0.f;                  // manifest jammer_radius_m (0=无干扰, 存量不破)
+	bool IsJammed() const;                       // 场上干扰源扫描 (自不扰/残骸扰不动人)
+	bool CommsOperational() const { return CommsAlive() && !IsJammed(); }   // 告警 gate 口径
+
 	// ---- §45 声学传播 (物理波, 不走电台→通信毁仍听得): 枪声 heard_radius 内 → 搜索枪声点
 	void ConfigureHearing(float HearRadiusM, float AccurateM = 250.f)
 	{
@@ -50,6 +55,7 @@ public:
 		HearAccurateCm = AccurateM * 100.f;
 	}
 	void ConfigureBlindfire(int32 Rounds) { BlindRounds = FMath::Max(0, Rounds); }   // §47
+	void ConfigureJammer(float RadiusM) { JammerRadiusCm = FMath::Max(0.f, RadiusM) * 100.f; }   // §48
 
 	// ---- IFpvDamageable (桥接 FPlatformAssembly 毁伤树: 逐件结算+父链传递在基类)
 	virtual FFpvDamageResult ApplyFpvDamage_Implementation(const FFpvDamageRequest& Request) override;

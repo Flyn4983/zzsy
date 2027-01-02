@@ -387,12 +387,35 @@ bool AFpvCombatPlatform::CommsAlive() const
 	return C && !C->bIsDestroyed;   // 装配里查无此件 → 从严视断 (bIsDestroyed 为毁伤结算写入位)
 }
 
+// ---- §48 电磁干扰光环: "电台可用"的第二层——硬件完好(CommsAlive 不动)但被压制。
+// 只作用于告警网 gate; 声学 (§45) 是物理波不经此门, 干扰免疫是特性不是缺口。
+bool AFpvCombatPlatform::IsJammed() const
+{
+	UWorld* W = GetWorld();
+	if (!W) return false;
+	for (TActorIterator<AFpvCombatPlatform> It(W); It; ++It)
+	{
+		const AFpvCombatPlatform* J = *It;
+		if (!J || J == this || J->JammerRadiusCm <= 0.f || J->bDestroyedPlatform) continue;   // 残骸照不亮人
+		if (FVector::Dist2D(J->GetActorLocation(), GetActorLocation()) <= J->JammerRadiusCm) return true;
+	}
+	return false;
+}
+
 void AFpvCombatPlatform::LogCommsSilenceOnce()
 {
 	if (bCommsSilenceLogged) return;
 	bCommsSilenceLogged = true;
-	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 通信件 %s 已毁, 告警网入网静默 (收发双断)"),
-		*PlatformId, *GetPlatformAssetConfig().CommsPartId);
+	if (CommsAlive())   // §48 硬件完好仍被 gate → 只剩电磁干扰一种解释
+	{
+		UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 受电磁干扰, 告警网入网静默 (电台完好, 声学不受影响)"),
+			*PlatformId);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 通信件 %s 已毁, 告警网入网静默 (收发双断)"),
+			*PlatformId, *GetPlatformAssetConfig().CommsPartId);
+	}
 }
 
 // ---- §45 声学传播: 开火=暴露。枪声按几何半径外传 (与 §43 电台告警的本质区别:
@@ -442,7 +465,7 @@ void AFpvCombatPlatform::HearGunfire(const FString& FromId, const FVector& Sound
 // 交战中保持攻击姿态不跑 (否则全队被一发弹钓走), 未交战者规避机动 (反向巡逻+疾行)。
 void AFpvCombatPlatform::PropagateAlert(const FString& Reason, bool bForce)
 {
-	if (!CommsAlive()) { LogCommsSilenceOnce(); return; }   // §43 电台断: 死讯也不发 (从严)
+	if (!CommsOperational()) { LogCommsSilenceOnce(); return; }   // §43 电台断/§48 受扰: 死讯也不发 (从严)
 	if (!bForce && AlertTxCooldown > 0.f) return;   // 逐发受击只报首发; "被毁"强发
 	AlertTxCooldown = 2.5f;
 	UWorld* W = GetWorld();
@@ -452,7 +475,7 @@ void AFpvCombatPlatform::PropagateAlert(const FString& Reason, bool bForce)
 	{
 		AFpvCombatPlatform* N = *It;
 		if (!N || N == this || !N->IsAliveFPV_Implementation()) continue;   // 自己/残骸不报
-		if (!N->CommsAlive()) { N->LogCommsSilenceOnce(); continue; }       // §43 静默友邻不计数
+		if (!N->CommsOperational()) { N->LogCommsSilenceOnce(); continue; }   // §43 静默/§48 受扰友邻不计数
 		const float D = static_cast<float>(FVector::Dist2D(N->GetActorLocation(), GetActorLocation()));
 		if (D > AlertRadiusCm) continue;
 		N->ReceiveAlert(PlatformId, Reason, D / 100.f);
@@ -464,7 +487,7 @@ void AFpvCombatPlatform::PropagateAlert(const FString& Reason, bool bForce)
 
 void AFpvCombatPlatform::ReceiveAlert(const FString& FromId, const FString& Reason, float DistM)
 {
-	if (!CommsAlive()) { LogCommsSilenceOnce(); return; }   // §43 收端自检 (Propagate 已滤, 双保险)
+	if (!CommsOperational()) { LogCommsSilenceOnce(); return; }   // §43 收端自检 (Propagate 已滤, 双保险; §48 含受扰)
 	if (bEngagingNow)
 	{
 		UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 告警: %s %s (%.0fm) 保持交战"),

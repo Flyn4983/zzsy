@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0.0",
+  "_comment": "§48 电磁干扰冒烟专用编成 (FPV_PLATFORMS_JSON 指过来): apc 挂 400m 干扰光环(罩全场: 同环带弦长≤310m), 与双狗同环带(150~155m)必被罩住 → ZAP 打 apc 时狗群受扰静默, 友邻知会=0 (§42 基线=2 对照); 狗电台硬件完好 (受电磁干扰 日志变体)。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "apc-8x8",
+      "count": 1,
+      "ring_min_m": 150,
+      "ring_max_m": 155,
+      "speed_mps": 4.0,
+      "patrol_radius_m": 40,
+      "engages": { "range_m": 150, "interval_s": 1.2, "shot_damage": 6 },
+      "score_value": 200,
+      "alert_radius_m": 400,
+      "jammer_radius_m": 400
+    },
+    {
+      "platform_id": "dog-quad",
+      "count": 2,
+      "ring_min_m": 150,
+      "ring_max_m": 155,
+      "speed_mps": 1.8,
+      "patrol_radius_m": 18,
+      "score_value": 80,
+      "alert_radius_m": 400
+    }
+  ]
+}
