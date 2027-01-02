@@ -1889,6 +1889,9 @@ FFpvDamageResult AFpvQuadPawn::ApplyFpvDamage_Implementation(const FFpvDamageReq
 	if (HullHealth <= 0.f)
 	{
 		R.bDestroyed = true;
+		// §74 战果归属 (平台/固定靶同款时序): 广播前登记点火者, HandleQuadDestroyed
+		// 记账读得到; 自毁直调 DestroyQuad 不经此路 → LastKiller 留空, 只记损不造杀
+		LastKiller = Request.Instigator;
 		DestroyQuad();
 	}
 	return R;

@@ -310,6 +310,11 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "FPV|Faction") int32 Faction = 0;
 	int32 GetFaction() const { return Faction; }
 	void SetFaction(int32 F) { Faction = F; }
+	TWeakObjectPtr<AActor> LastKiller;   // §74 战果归属: 整体摧毁瞬间的 Request.Instigator
+
+	/** §74 机体战果归属 (与平台/固定靶同款): 致死一击 Request.Instigator,
+	 *  自毁/坠毁等无源终态为 null → 记账只记损不造杀 */
+	AActor* GetLastKiller() const { return LastKiller.Get(); }
 
 	/** P4§1: 血量归零: 强制 disarm + 进入 crashed 态 (复用坠毁物理) + 广播 OnQuadDestroyed (幂等) */
 	void DestroyQuad();

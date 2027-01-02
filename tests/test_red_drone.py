@@ -14,6 +14,8 @@
 # hover 分支 ReleaseToStart→SetTestPin 不可反 (ResetToStart 清 bTestPin)。
 # §73 归属补齐: 固定靶补 LastKiller (平台同款) + GM 归属三分支 + 代杀支路过任务判定
 # (红炸光靶不再卡死)——红杀靶从"误计玩家分"翻正为"代杀留痕不入账"。
+# §74 机体杀损入账: 阵营账补"机体"类盲区——坠毁/自爆/被猎全走 HandleQuadDestroyed
+# 记 FactionLosses (AttributionOf 造杀, 自炸不算); 我方横幅/库存隔绝语义不变。
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -25,6 +27,7 @@ SUBH = REPO / "Source" / "FPVWar" / "Engagement" / "FpvEngagementSubsystem.h"
 HUD = REPO / "Source" / "FPVWar" / "Hud" / "FpvWarHud.cpp"
 TA = REPO / "Source" / "FPVWar" / "Combat" / "FpvTargetActor.cpp"
 TAH = REPO / "Source" / "FPVWar" / "Combat" / "FpvTargetActor.h"
+QPC = REPO / "Plugins" / "FPVFlight" / "Source" / "FPVFlight" / "FpvQuadPawn.cpp"
 
 
 def _read(p):
@@ -203,3 +206,38 @@ class TestTargetAttribution:
         """阳性对照接线: DETONATE 挂我方活机 → f0 杀必计分 (防'全裁代杀'平凡真)"""
         body = _read(GM).split("void AFpvWarGameMode::TestDetonate()")[1].split("\n}\n")[0]
         assert "Req.Instigator = GetLiveQuad();" in body
+
+
+class TestQuadLedger:
+    """§74 机体杀损入账: 阵营账补'机体'类盲区 (自爆只记损不造杀, 归属走 AttributionOf)"""
+
+    def _blk(self):
+        return _read(GM).split("void AFpvWarGameMode::HandleQuadDestroyed")[1].split("殉爆特效")[0]
+
+    def test_loss_always_recorded(self):
+        assert "FactionLosses.FindOrAdd(VF); ++LRef;" in self._blk()
+
+    def test_selfkill_no_credit(self):
+        """HE 回环自炸/自毁直调 DestroyQuad → 不给他阵营造假杀"""
+        assert "Killer && Killer != Quad;" in self._blk()
+
+    def test_ledger_before_both_faction_branches(self):
+        """记账红蓝通吃: 先于红机 [RED] 支路与我方 quad lost 行 (盲区=两侧都要进)"""
+        body = _read(GM).split("void AFpvWarGameMode::HandleQuadDestroyed")[1].split("\n}\n")[0]
+        assert body.index("FactionLosses.FindOrAdd") < body.index("[RED] 红机 %s 终态")
+        assert body.index("FactionLosses.FindOrAdd") < body.index("[FPV] WAR: quad lost")
+
+    def test_persist_gate_mirror(self):
+        """§67 同款门控: 机体杀损同样即笔落盘"""
+        assert "PersistFactionLedger(MissionIndex, FactionKills, FactionLosses);" in self._blk()
+
+    def test_quad_lastkiller_registered(self):
+        """插件致死一击登记 (平台/固定靶同款时序, 广播前)"""
+        death = _read(QPC).split("if (HullHealth <= 0.f)")[1].split("return R;")[0]
+        assert "LastKiller = Request.Instigator;" in death
+        assert "AActor* GetLastKiller() const { return LastKiller.Get(); }" in _read(QPH)
+
+    def test_aar_diff_semantics_reused(self):
+        """AAR 阵营行零改动——账进天然带出机体项, 差值剔往轮语义复用 (§68)"""
+        emit = _read(GM).split("void AFpvWarGameMode::EmitAar")[1].split("\n}\n")[0]
+        assert "LedgerK0.FindRef(F)" in emit and "LedgerL0.FindRef(F)" in emit

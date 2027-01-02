@@ -997,6 +997,25 @@ void AFpvWarGameMode::HandleQuadDestroyed(AFpvQuadPawn* Quad)
 {
 	if (!Quad) return;
 
+	// §74 机体杀损入账 (补账本"机体"类盲区——§63 起只有靶/平台/炮面进 FactionKills):
+	// 我方机被 AAA 打落 → "阵营2 击落 …(机体阵营0)"; 红机自爆/咬上终态 LastKiller=null
+	// → 只记损不记杀 (自毁非战功); A 机 HE 杀 B 机后 A 坠毁 → 归属=机体 A 跨账成立。
+	// 阵营账≠我方账: 红机之死进阵营比分, 我方横幅/库存/出击链照旧隔绝 (§71/§72)。
+	{
+		const int32 VF = FpvEngage::FactionOf(Quad);
+		int32& LRef = FactionLosses.FindOrAdd(VF); ++LRef;
+		const AActor* Killer = FpvEngage::AttributionOf(Quad->GetLastKiller());
+		const bool bKillCredit = Killer && Killer != Quad;   // 自炸自 (HE 回环) 不算杀
+		int32 KVal = 0;
+		if (bKillCredit) { int32& KRef = FactionKills.FindOrAdd(FpvEngage::FactionOf(Killer)); KVal = ++KRef; }
+		UE_LOG(LogTemp, Display, TEXT("[WAR账] %s 击落 %s(机体阵营%d) 累计 杀=%d 损=%d"),
+			bKillCredit ? *FpvEngage::Label(Killer) : TEXT("无归属"),
+			*Quad->GetName(), VF, KVal, LRef);
+		if (FpvLedgerPersistOn())   // §67 同款门控: 每笔即落盘 (rc=124 冒烟不落结算盘的保真面)
+			if (UFpvEconomySubsystem* EconLedger = GetEconomy())
+				EconLedger->PersistFactionLedger(MissionIndex, FactionKills, FactionLosses);
+	}
+
 	// 殉爆特效 (红蓝对称共用): 被击落 (非坠毁路径) 补纯特效; 坠毁路径上面已起爆, 不重复
 	if (!Quad->IsCrashed())
 	{
