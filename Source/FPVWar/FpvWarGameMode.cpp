@@ -929,13 +929,10 @@ void AFpvWarGameMode::ScanQuads()
 {
 	for (TActorIterator<AFpvQuadPawn> It(GetWorld()); It; ++It)
 	{
-		// §71 红机隔绝: 阵营≠0 不进我方生命周期——不绑 OnCrashed/OnQuadDestroyed,
-		// 坠毁自爆战斗部/库存扣减/自动出击整链对红机不可见 (闸在绑定处=一处闸全链隔绝);
-		// ReleaseToStart 同理跳过, 红机自管 (生成块自带放行)
-		if ((*It)->GetFaction() != 0) continue;
-		// P5-b: 战场图无训练场, 无人机 bWaitingForField 永不自解 → 先释放再谈绑定。
-		// 只放"仍在等待"的 (IsWaitingForField), 已放飞机体不受影响; 必须先于 Bound 短路
-		if (bCustomStart && !(*It)->Field && (*It)->IsWaitingForField())
+		// §72 红机也绑事件 (亮爪面: 坠毁/被击毁可见+战斗部对称), 我方专属记账在 handler 内
+		// 按阵营分流。放行仍只关我方: 红机自管 (hover=生成块放行+钉位, attack=生成块放行
+		// 后交 engagement 驱动)——若被这里放行, 钉位会被 ResetToStart 洗掉。
+		if ((*It)->GetFaction() == 0 && bCustomStart && !(*It)->Field && (*It)->IsWaitingForField())
 			(*It)->ReleaseToStart(DeployStart, DeployYaw);
 		if (BoundQuads.Contains(*It)) continue;
 		(*It)->OnCrashed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleQuadCrashed);
@@ -971,7 +968,17 @@ AFpvQuadPawn* AFpvWarGameMode::GetLiveQuad() const
 void AFpvWarGameMode::HandleQuadCrashed(AFpvQuadPawn* Quad, float ImpactSpeedMps)
 {
 	if (!Quad) return;
-	UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: quad crashed %.0f m/s — suicide warhead detonated"), ImpactSpeedMps);
+	// §72 战斗部对称: 红机坠毁同样起爆 (kamikaze 是机体类属性, 不认阵营);
+	// 记账面在 HandleQuadDestroyed 按阵营分流 (红机不扣库存/不出击)
+	if (Quad->GetFaction() != 0)
+	{
+		UE_LOG(LogTemp, Display, TEXT("[RED] 红机 %s 坠毁 %.0f m/s — 战斗部同样起爆"),
+			*Quad->GetName(), ImpactSpeedMps);
+	}
+	else
+	{
+		UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: quad crashed %.0f m/s — suicide warhead detonated"), ImpactSpeedMps);
+	}
 
 	// 自杀战斗部: 临时挂在坠毁无人机上 (MaxDamage=600, Radius=1000), 起爆后立即拆组件
 	UFpvDetonationComponent* Warhead = NewObject<UFpvDetonationComponent>(Quad);
@@ -989,9 +996,8 @@ void AFpvWarGameMode::HandleQuadCrashed(AFpvQuadPawn* Quad, float ImpactSpeedMps
 void AFpvWarGameMode::HandleQuadDestroyed(AFpvQuadPawn* Quad)
 {
 	if (!Quad) return;
-	UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: quad lost (airframe destroyed)"));
 
-	// 被击落 (非坠毁路径) 时补一个纯特效殉爆; 坠毁路径上面已起爆, 不重复
+	// 殉爆特效 (红蓝对称共用): 被击落 (非坠毁路径) 补纯特效; 坠毁路径上面已起爆, 不重复
 	if (!Quad->IsCrashed())
 	{
 		UFpvDetonationComponent* FX = NewObject<UFpvDetonationComponent>(Quad);
@@ -1004,6 +1010,16 @@ void AFpvWarGameMode::HandleQuadDestroyed(AFpvQuadPawn* Quad)
 			FX->DestroyComponent();
 		}
 	}
+
+	// §72 红机终态: 殉爆照给 (被猎有响), 但不进我方横幅/库存/自动出击链——隔绝语义
+	// 从 §71 "不绑事件" 演进为 "绑了分流": 取证面反而可见 ([RED] 行=红机终态锚)
+	if (Quad->GetFaction() != 0)
+	{
+		UE_LOG(LogTemp, Display, TEXT("[RED] 红机 %s 终态 (不入我方账)"), *Quad->GetName());
+		return;
+	}
+
+	UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: quad lost (airframe destroyed)"));
 
 	// HUD 死亡横幅 (§6)
 	bAirframeLost = true;
@@ -1394,6 +1410,8 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 			if ((*Eo)->TryGetNumberField(TEXT("spawn_azimuth_deg"), D)) AzDeg = static_cast<float>(D);
 			if ((*Eo)->TryGetNumberField(TEXT("spawn_radius_m"), D)) RadM = static_cast<float>(D);
 			if ((*Eo)->TryGetNumberField(TEXT("hover_alt_m"), D)) HoverAltM = static_cast<float>(D);
+			FString Mode = TEXT("hover");   // hover=钉位静态靶 (§71 存量) | attack=自主接敌 ( subsystem 0b 驱动)
+			(*Eo)->TryGetStringField(TEXT("mode"), Mode);
 			for (int32 i = 0; i < Count; ++i)
 			{
 				const float Ang = AzDeg + 3.f * i;   // 多台防重叠 (+3°/台, 钉位口径 §51 同源)
@@ -1406,10 +1424,19 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 				if (!Q) continue;
 				Q->SetFaction(RedFaction);   // 早于 FinishSpawning: BeginPlay 起的感知链即见正确阵营
 				UGameplayStatics::FinishSpawningActor(Q, Xf);
+				// §72 attack 模式: 放行不钉 (0b 驱动认"非钉位"才接敌)——ResetToStart 自带
+				// Sim 复位到放行点, 补钉 SUICIDE 三件 (pos/vel/armed) 防首帧自由落体
+				if (Mode == TEXT("attack"))
+				{
+					Q->ReleaseToStart(Loc, Ang);
+					Q->Sim.pos = fpv::V3(Loc.X * 0.01, -Loc.Y * 0.01, Loc.Z * 0.01);
+					Q->Sim.vel = fpv::V3(0.0, 0.0, 0.0);
+					Q->In.armed = true;
+				}
 				// §71 悬停钉位: 战场图无训练场, 等待态 Tick 早退挡住 TestPin (quadpawn.cpp:1559)
 				// → SUICIDE 同款配方: 先 ReleaseToStart (其 ResetToStart 清 bTestPin, 故先放行后钉),
 				//   钉位=生成点+悬高; 0=不钉 (贴地等待态雕像, 供"零飞行"对照)
-				if (HoverAltM > 0.f)
+				else if (HoverAltM > 0.f)
 				{
 					const FVector Pin(Loc.X, Loc.Y, GroundZAt(Loc) + HoverAltM * 100.f);
 					Q->ReleaseToStart(Pin, Ang);
@@ -1418,8 +1445,8 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 					Q->Sim.vel = fpv::V3(0.0, 0.0, 0.0);
 					Q->In.armed = true;   // 零油门 → QuadSim 自动持平, 状态像真悬停
 				}
-				UE_LOG(LogTemp, Display, TEXT("[RED] 红机入场 faction=%d az=%.0f° r=%.0fm hover=%.0fm name=%s (不占我方生命周期)"),
-					RedFaction, Ang, RadM, HoverAltM, *GetNameSafe(Q));
+				UE_LOG(LogTemp, Display, TEXT("[RED] 红机入场 faction=%d az=%.0f° r=%.0fm mode=%s hover=%.0fm name=%s (不占我方生命周期)"),
+					RedFaction, Ang, RadM, *Mode, HoverAltM, *GetNameSafe(Q));
 			}
 		}
 	}

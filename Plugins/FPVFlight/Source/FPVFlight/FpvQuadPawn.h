@@ -316,6 +316,8 @@ public:
 
 	/** P4§4 测试钩子: 冒烟脚本把本机钉在指定世界坐标"悬停" (nullptr=解除) */
 	void SetTestPin(bool bEnable, const FVector& PinLoc) { bTestPin = bEnable; if (bEnable) TestPinLoc = PinLoc; }
+	/** §72 钉位只读: engagement 红机自主接敌跳过钉位机 (§71 hover 静态靶不被驱动) */
+	bool IsTestPinned() const { return bTestPin; }
 
 	/**
 	 * 数字试验场·脚本航路: 外部(GameMode)设定一条解析航路, 机体在 Tick 顶强制贴合(绕过飞行/场地/坠毁逻辑)。

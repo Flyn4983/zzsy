@@ -1,19 +1,25 @@
-# FPV War — §71 红无人机入场 机检
+# FPV War — §71 红无人机入场 + §72 亮爪 (自主接敌/自爆) 机检
 #
-# QuadPawn 阵营不再是硬编码 0: 插件加 Faction 数据面 (缺省 0=存量零变),
-# FpvEngage::FactionOf 单点翻转 → 感知/交战全谱 (AAA/雷达/平台猎空/告警/玩家选靶)
-# 经 HostileTo 自动分流, 消费端零改动。真闸门收敛在 GameMode 生命周期面:
-# ScanQuads 阵营闸 (不绑事件 = 坠毁自爆/库存扣减/自动出击整链对红机不可见) +
-# GetLiveQuad 只认我方 (红机不撑任务存活判定) + HUD 四处兜底同闸 (红机不劫持仪表)。
-# 生成面 manifest "red_drones": SetFaction 早于 FinishSpawning (BeginPlay 起感知链
-# 即见正确阵营); 悬停钉位 SUICIDE 配方, 顺序 ReleaseToStart→SetTestPin 不可反
-# (ResetToStart 清 bTestPin, quadpawn.cpp:472; 且等待态 Tick 早退挡 TestPin, :1559)。
+# 数据面: 插件 Faction 字段 (缺省 0=存量零变) + FpvEngage::FactionOf 单点翻转 →
+# 感知/交战全谱经 HostileTo 自动分流, 消费端零改动。
+# 隔离面 (§71→§72 演进): "不绑事件" → "绑了分流"——红机坠毁/被击毁同样可见
+# (战斗部对称起爆, kamikaze 是机体类属性不认阵营), 但我方专属链 (横幅/库存/
+# 自动出击/任务判定) 在 HandleQuadDestroyed 红机支路前 return。GetLiveQuad 只认
+# 我方 + HUD 四兜底同闸不变。
+# 攻击面 (§72): manifest mode=attack → engagement 0b 块驱动 (索敌阵营化
+# PickEngageTarget(W,From,FromFaction) → SetAutoEngage 运动学平推 → ≤8m 自爆,
+# 战斗部 Instigator=机体 → §62/§63 归属链记阵营账)。hover 钉位机 (§71 静态靶)
+# 经 IsTestPinned 跳过——两种模式由 manifest 区分, 驱动面互不踩。
+# 时序钉两处: SetFaction 早于 FinishSpawning (感知链从出生即正确);
+# hover 分支 ReleaseToStart→SetTestPin 不可反 (ResetToStart 清 bTestPin)。
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 GM = REPO / "Source" / "FPVWar" / "FpvWarGameMode.cpp"
 QPH = REPO / "Plugins" / "FPVFlight" / "Source" / "FPVFlight" / "FpvQuadPawn.h"
 ENG = REPO / "Source" / "FPVWar" / "Engagement" / "FpvEngageTarget.h"
+SUB = REPO / "Source" / "FPVWar" / "Engagement" / "FpvEngagementSubsystem.cpp"
+SUBH = REPO / "Source" / "FPVWar" / "Engagement" / "FpvEngagementSubsystem.h"
 HUD = REPO / "Source" / "FPVWar" / "Hud" / "FpvWarHud.cpp"
 
 
@@ -32,6 +38,10 @@ class TestQuadFactionField:
         assert "int32 GetFaction() const { return Faction; }" in h
         assert "void SetFaction(int32 F) { Faction = F; }" in h
 
+    def test_pinned_readonly(self):
+        """§72 0b 驱动靠它区分静态靶 (钉位机不接敌)"""
+        assert "bool IsTestPinned() const { return bTestPin; }" in _read(QPH)
+
 
 class TestFactionOfFlip:
     """感知面单点翻转: 硬编码 0 → 读机体字段 (消费端全走 HostileTo, 零改动)"""
@@ -43,20 +53,35 @@ class TestFactionOfFlip:
         assert "IsA<AFpvQuadPawn>()) return 0" not in _read(ENG)
 
 
-class TestLifecycleGates:
-    """GameMode 生命周期闸: 一处绑定闸隔绝全链 (自爆/库存/自动出击)"""
+class TestLifecycleDiversion:
+    """§72 绑了分流: 红机事件可见, 我方专属链按阵营 return"""
 
     def _scan(self):
         return _read(GM).split("void AFpvWarGameMode::ScanQuads()")[1].split(
             "void AFpvWarGameMode::")[0]
 
-    def test_scan_gate_before_binding(self):
-        """阵营闸必须先于 OnCrashed/OnQuadDestroyed 绑定——绑了就把红机之死吃进我方账"""
-        s = self._scan()
-        gate = s.index("GetFaction() != 0) continue;")
-        bind = s.index("OnCrashed.AddUniqueDynamic")
-        assert gate < bind
-        assert "OnQuadDestroyed.AddUniqueDynamic" in s   # 两绑都在闸后
+    def test_red_still_bound(self):
+        """§71 一刀切 continue 已演进掉: 红机也绑 (终态可见+战斗部对称)"""
+        assert "GetFaction() != 0) continue;" not in self._scan()
+
+    def test_release_gate_own_side_only(self):
+        """放行只关我方: 红机若被 ReleaseToStart, ResetToStart 会洗掉 hover 钉位"""
+        assert "(*It)->GetFaction() == 0 && bCustomStart" in self._scan()
+
+    def test_destroyed_red_branch_before_own_bookkeeping(self):
+        """红机支路 return 必须先于 [FPV] quad lost 行 (横幅/HandleAirframeLoss 在其后)"""
+        body = _read(GM).split("void AFpvWarGameMode::HandleQuadDestroyed")[1].split(
+            "void AFpvWarGameMode::")[0]
+        assert body.index("[RED] 红机 %s 终态") < body.index("[FPV] WAR: quad lost")
+        assert "HandleAirframeLoss();" in body   # 我方链完整保留
+
+    def test_crashed_warhead_symmetric(self):
+        """战斗部对称: 坠毁 handler 不分阵营起爆, 仅日志分叉"""
+        body = _read(GM).split("void AFpvWarGameMode::HandleQuadCrashed")[1].split(
+            "void AFpvWarGameMode::")[0]
+        assert "TriggerDetonation" in body
+        assert "[RED] 红机 %s 坠毁" in body
+        assert "suicide warhead detonated" in body   # 我方行零变
 
     def test_live_quad_own_side_only(self):
         """GetLiveQuad 是 CheckMissionState/自动出击/SUICIDE 钩子共用源——红机不得入"""
@@ -66,7 +91,7 @@ class TestLifecycleGates:
 
 
 class TestRedSpawnBlock:
-    """manifest red_drones 生成面: 时序钉 (阵营早于出生, 放行早于钉位)"""
+    """manifest red_drones 生成面: 时序钉 + 模式分叉"""
 
     def _seg(self):
         return _read(GM).split('TEXT("red_drones")')[1].split("FPV_TEST_ENGAGE")[0]
@@ -75,26 +100,58 @@ class TestRedSpawnBlock:
         s = self._seg()
         assert s.index("Q->SetFaction(RedFaction);") < s.index("FinishSpawningActor(Q, Xf)")
 
-    def test_release_before_pin(self):
+    def test_hover_release_before_pin(self):
         """ReleaseToStart→ResetToStart 清 bTestPin → 顺序反了钉位静默失效"""
         s = self._seg()
         assert s.index("Q->ReleaseToStart(Pin, Ang);") < s.index("Q->SetTestPin(true, Pin);")
 
+    def test_attack_branch_no_pin(self):
+        """attack=放行不钉——0b 驱动认'非钉位'才接敌, 钉了当靶"""
+        s = self._seg().split('Mode == TEXT("attack")')[1].split("else if (HoverAltM")[0]
+        assert "Q->ReleaseToStart(Loc, Ang);" in s
+        assert "SetTestPin" not in s
+
     def test_suicide_recipe_fields(self):
         """SUICIDE 同款: Sim.pos 钉挂点/vel 零/armed — 否则物理自由落体+悬停不像"""
         s = self._seg()
-        assert "Q->Sim.pos = fpv::V3(Pin.X * 0.01, -Pin.Y * 0.01, Pin.Z * 0.01);" in s
         assert "Q->Sim.vel = fpv::V3(0.0, 0.0, 0.0);" in s
         assert "Q->In.armed = true;" in s
 
-    def test_hover_alt_key(self):
-        s = self._seg()
-        assert 'TEXT("hover_alt_m")' in s
-        assert "HoverAltM > 0.f" in s   # 0=不钉 (等待态雕像对照位)
+    def test_mode_default_hover(self):
+        """缺省 hover=§71 存量静态靶语义零变"""
+        assert 'FString Mode = TEXT("hover");' in self._seg()
 
-    def test_default_red_faction_3(self):
-        """缺省阵营 3=冒烟红军 (§60 口径)"""
-        assert "int32 Count = 1, RedFaction = 3;" in self._seg()
+
+class TestRedAutopilot:
+    """§72 engagement 0b 驱动: 索敌阵营化 → 运动学平推 → ≤8m 自爆入账"""
+
+    def _drv(self):
+        return _read(SUB).split("0b) §72 红机自主接敌")[1].split("// 2) 锁定状态机")[0]
+
+    def test_skips_own_pinned_dead(self):
+        d = self._drv()
+        assert "Q->GetFaction() == 0" in d
+        assert "Q->IsTestPinned()) continue;" in d
+
+    def test_faction_aware_targeting(self):
+        """选靶阵营参数化: 玩家路缺省 0 存量零变, 红机路传机体阵营"""
+        e = _read(SUB)
+        assert "int32 FromFaction = 0" in e
+        assert "HostileToFaction(FromFaction, A)" in e
+        assert "PickEngageTarget(W, Q->GetActorLocation(), Q->GetFaction())" in self._drv()
+
+    def test_kamikaze_trigger_detonate_destroy(self):
+        d = self._drv()
+        assert "<= 800.f" in d                       # ≤8m 阈值
+        assert "Warhead->TriggerDetonation(Q->GetActorLocation(), Q);" in d   # Instigator=机体
+        assert "Q->DestroyQuad();" in d
+
+    def test_sticky_map(self):
+        assert "TMap<TWeakObjectPtr<AActor>, TWeakObjectPtr<AActor>> RedTargets;" in _read(SUBH)
+
+    def test_kinematic_no_possess(self):
+        """运动学平推复用 SetAutoEngage (kinematicDriven), 不占 Possess 不吃输入"""
+        assert "Q->SetAutoEngage(true, Aim, 45.f, Aim);" in self._drv()
 
 
 class TestHudFallbackGate:

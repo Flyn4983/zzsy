@@ -1,0 +1,18 @@
+{
+  "_comment": "§72 红机亮爪冒烟: red_drones mode=attack → engagement 0b 块自主接敌 (索敌阵营化选靶→SetAutoEngage 运动学平推→距 LockPoint ≤8m 自爆)。配 FPV_HUNT_GUNS=1 把高炮放进候选面 (威胁层 0 与雷达靶同层, 层内取近): 红机生成点 az100/r120, 而 §71 冒烟实证 AAA 布在 az≈100 射线 ~172m 处 → AAA 应为红机层内最近 → 直线咬炮。取证链: ①[RED] 入场 mode=attack; ②[RED-AI] 索敌 → 高炮(阵地) label; ③高炮还手 [AAA] acquire/HIT 红机 (2v1 互猎); ④命中终局二选一——[RED-AI] 咬上 自爆 → HE 600 杀炮 → '[WAR账] 阵营3 击毁 高炮(阵地)(阵营2)' (Instigator=机体→归属链 §62/§63 兑现, 红阵营杀入账+代杀挡玩家分), 或红机半路阵亡 → '[RED] 红机 FP_x 终态 (不入我方账)' (绑了分流新锚); ⑤蓝 apc(faction 0) PLAT-FIRE 补猎; ⑥全程我方零损耗 (无 quad lost/stock 不变, 我方机在起飞点静置)。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "apc-8x8",
+      "spawn_azimuth_deg": 140,
+      "spawn_radius_m": 220,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "faction": 0,
+      "engages": { "range_m": 250, "interval_s": 2.0, "shot_damage": 8, "engage_platforms": true }
+    }
+  ],
+  "red_drones": [
+    { "count": 2, "faction": 3, "spawn_azimuth_deg": 100, "spawn_radius_m": 120, "mode": "attack" }
+  ]
+}

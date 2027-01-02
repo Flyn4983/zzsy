@@ -74,8 +74,11 @@ class TestAcquisitionGates:
         assert '#include "../Engagement/FpvEngageTarget.h"' in g
 
     def test_player_side_skips_allied(self):
-        # 自动索敌 + 锁定锥两个候选面同闸 (玩家=阵营 0 定义域, 无 self actor)
-        assert _read(SUB).count("HostileToFaction(0, A)) return;") == 2
+        # 自动索敌 (SelectBest=玩家锁定锥, 阵营 0 定义域) + 选靶器 (§72 阵营参数化,
+        # 玩家路缺省 FromFaction=0 存量零变, 红机路传机体阵营) 两候选面同闸
+        s = _read(SUB)
+        assert s.count("HostileToFaction(0, A)) return;") == 1
+        assert "HostileToFaction(FromFaction, A)) return;" in s
 
     def test_physics_axis_not_factioned(self):
         # §55 同门豁免是"发射者是谁"的物理判据, 不得被阵营闸替换或叠加

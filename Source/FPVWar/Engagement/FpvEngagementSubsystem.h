@@ -88,6 +88,8 @@ private:
 	bool  bAutoDemoResolved = false;
 	TWeakObjectPtr<UObject> PlayerTrack;   // §39 泛型 (原 AFpvTargetActor)
 	TWeakObjectPtr<AActor> DemoTarget;   // 演示黏性单目标 (候选按构造皆 Actor; §39 泛型=目标∪平台) 每出击一个, 不中途换靶→消除 180° 翻转失控螺旋
+	// §72 红机自主接敌: 键=红机体 (阵营≠0), 值=黏性单目标 (对**它**敌对的最近威胁, 类序同玩家)
+	TMap<TWeakObjectPtr<AActor>, TWeakObjectPtr<AActor>> RedTargets;
 	IConsoleVariable* CVarLockProfile = nullptr;  // FPV.LockProfile (与 GUI 下拉同步)
 
 	TSet<TWeakObjectPtr<AActor>> ThreatHolders;

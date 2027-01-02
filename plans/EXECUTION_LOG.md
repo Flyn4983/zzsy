@@ -1852,3 +1852,31 @@
   飞行/攻击，现仅悬停靶——主动咬人需 AI 控制器或 SetAutoEngage 红机轨（§72 候选）；③HE 溅射
   quad 扫面无阵营闸（FpvAntiAirGun.cpp:172），沿 §54/55 口径未收窄；④玩家手动相机 seam 能否
   锁红机未取证（自动选靶候选池本就不含 quad）
+
+## §72 红机亮爪：自主索敌平推 + 自爆进账（§71 残留②①连闭）
+
+- **驱动面**：engagement 子系统新 0b 块（常开，无红机=no-op 存量零变）——场上阵营≠0 活机体
+  各黏一"对它敌对"最近威胁（`PickEngageTarget` 加 `FromFaction` 参数，玩家路缺省 0 零变），
+  `SetAutoEngage` 运动学平推（kinematicDriven 与 TestPin 同族：不占 Possess 不吃输入），
+  距 LockPoint ≤8m 自爆（战斗部配方与 GameMode 坠毁面同源，Instigator=机体）。manifest
+  `mode:"attack"`（缺省 hover=§71 静态靶零变），驱动面以 `IsTestPinned` 区分两种模式。
+- **隔离演进**：§71"不绑事件"→"绑了分流"——红机坠毁/被击毁同样可见：`HandleQuadCrashed`
+  战斗部对称起爆（kamikaze 是机体类属性不认阵营，仅日志分叉）；`HandleQuadDestroyed` 红机
+  支路先于 `[FPV] quad lost` return（横幅/库存/自动出击/任务判定链不入），`[RED] 红机 X 终态`
+  行成为红机终态取证锚（比"不可见"更强的隔绝证明：看得见但进不了账）。
+- **归属链兑现**（§71 残留①）：`TriggerDetonation(Loc, 机体)` → 阵地/平台 `LastKiller` →
+  `KF=FactionOf(机体)=3` → `[WAR账] 阵营3 击毁 高炮(阵营2) 累计 杀=1 损=1 代杀=1` +
+  `[WAR] 代杀: 高炮 死于 阵营3(FpvQuadPawn_1)→阵营2 交火, 玩家账不计`——"红方打下我方阵地"
+  战果语义首次双向成立（§62 代杀裁账自动挡玩家分，零新裁账代码）。
+- **冒烟**（`red_drone_attack_test.json` + `FPV_HUNT_GUNS=1`，Fatal=0）：`[RED-AI] 索敌 → 高炮`
+  ×2（候选面阵营化+层内取近）；蓝 apc `PLAT-FIRE → 无人机` 距 139→119→129m 变化=红机真在飞；
+  `FP_2 咬上 高炮(≤8m)自爆`（伤而未杀）→ `FP_1 咬上自爆` 杀炮进账 → 双机 `[RED] 终态`；
+  全程 `quad_lost=0` 我方零损（红蓝账本完全隔离）。附带红利：双机接力杀伤=红机是"有战果
+  输出的一方"，不再是纯靶。
+- 机检 净+9（`test_red_drone.py` 22 项：钉位只读/绑了分流顺序钉/attack 分支无钉/驱动五钉/
+  参数化选靶；§71 的"闸先于绑定"断言随语义演进重写）；存量 1 断言更新（`test_faction`
+  两候选面同闸→一硬缺省+一参数化）。全量 **1448 passed**
+- 残留登记：①固定靶无 `LastKiller`——红机炸固定靶（如雷达靶）归属溯不到，落 §62"照旧记账"
+  兜底会**误计玩家分**，需 TargetActor 面补 LastKiller（下批候选）；②红机直线 45m/s 自杀冲，
+  无规避/编队机动；③本跑高炮获靶前即死（飞行 ~1s 太短），对等拦截消耗待低速红机/远距走廊
+  验证；④红机杀损不进记分板/AAR 逐机体明细（现仅 `[WAR账]` 阵地/平台面）

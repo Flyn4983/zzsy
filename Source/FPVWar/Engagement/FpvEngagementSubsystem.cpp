@@ -84,13 +84,14 @@ void UFpvEngagementSubsystem::ReportThreatClear(AActor* Holder)
 // ------------------------------------------------------------------------------------------------ 主 Tick
 // FPV_AUTO_ENGAGE 演示: 选一个交战候选喂机体自动平推 (威胁类序: 雷达(任务既定)>在局作战平台>其它固定目标, 类内取最近)。
 // §39: 候选面扩至在局平台 (AFpvCombatPlatform) —— "主动索敌"接入我方交战 AI 的实装点。
-static AActor* PickEngageTarget(UWorld* W, const FVector& From)
+static AActor* PickEngageTarget(UWorld* W, const FVector& From, int32 FromFaction = 0)
 {
 	AActor* Best = nullptr; int32 BestCls = 100; float BestD = 1e18f;
 	auto Feed = [&](AActor* A)
 	{
 		if (!FpvEngage::Alive(A)) return;
-		if (!FpvEngage::HostileToFaction(0, A)) return;   // §60 玩家=阵营 0: 友军平台不进候选/锁定锥 (与商用游戏"锁不上自己人"同款)
+		// §60 友军不进候选 / §72 阵营参数化: 玩家路传 0 (存量零变), 红机路传机体自身阵营
+		if (!FpvEngage::HostileToFaction(FromFaction, A)) return;
 		const int32 C = FpvEngage::ThreatClass(A);
 		const float D = static_cast<float>((FpvEngage::LockPoint(A) - From).Size());
 		if (C < BestCls || (C == BestCls && D < BestD)) { BestCls = C; BestD = D; Best = A; }
@@ -170,6 +171,48 @@ void UFpvEngagementSubsystem::Tick(float Dt)
 			const FVector CamFwd = Cam->GetCameraRotation().Vector();
 			Best = SelectBest(CamLoc, CamFwd);
 		}
+
+	// 0b) §72 红机自主接敌 (亮爪): 场上阵营≠0 活机体逐帧驱动——各黏一"对它敌对"的最近威胁
+	// (选靶复用玩家候选面, 阵营参数化), SetAutoEngage 运动学平推 (kinematicDriven 与 TestPin
+	// 同族: 不占 Possess 不吃输入, 无 PC 零行为)。钉位悬停机体 (§71 hover 模式) 跳过——
+	// 静态靶与攻击体由 manifest mode 区分。距瞄准点 ≤8m 自爆: 战斗部配方与 GameMode 坠毁面
+	// 同源, Instigator=机体 → 战果经 HandleTargetDestroyed 归属链 (§62/§63) 记阵营账。
+	for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)
+	{
+		AFpvQuadPawn* Q = *It;
+		if (!Q || Q->GetFaction() == 0 || Q->IsQuadDestroyed()
+			|| !Q->IsAliveFPV_Implementation() || Q->IsTestPinned()) continue;
+		TWeakObjectPtr<AActor>& Sticky = RedTargets.FindOrAdd(Q);
+		AActor* T = Sticky.Get();
+		if (!T || !FpvEngage::Alive(T))
+		{
+			T = PickEngageTarget(W, Q->GetActorLocation(), Q->GetFaction());
+			Sticky = T;
+			if (T) UE_LOG(LogTemp, Display, TEXT("[RED-AI] %s (阵营%d) 索敌 → %s"),
+				*Q->GetName(), Q->GetFaction(), *FpvEngage::Label(T));
+		}
+		if (!T) continue;
+		const FVector Aim = FpvEngage::LockPoint(T);
+		if (static_cast<float>((Aim - Q->GetActorLocation()).Size()) <= 800.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("[RED-AI] %s 咬上 %s (≤8m) — 自爆"),
+				*Q->GetName(), *FpvEngage::Label(T));
+			UFpvDetonationComponent* Warhead = NewObject<UFpvDetonationComponent>(Q);
+			if (Warhead)
+			{
+				Warhead->DamageRadiusCm = 1000.f;
+				Warhead->MaxDamage = 600.f;
+				Warhead->RegisterComponent();
+				Warhead->TriggerDetonation(Q->GetActorLocation(), Q);
+				Warhead->DestroyComponent();
+			}
+			Q->SetAutoEngage(false, FVector::ZeroVector);
+			Q->DestroyQuad();   // 终态走 OnQuadDestroyed → GameMode 红机支路 ([RED] 行, 不入我方账)
+			Sticky.Reset();
+			continue;
+		}
+		Q->SetAutoEngage(true, Aim, 45.f, Aim);   // FlyTo=Aim 直飞 (玩家演示的高空走廊为相机 seam 而设, 红机不需要)
+	}
 
 	// 2) 锁定状态机 (None/Acquiring/Locked) — commit 先于 broadcast
 	const UObject* Prev = PlayerTrack.Get();
