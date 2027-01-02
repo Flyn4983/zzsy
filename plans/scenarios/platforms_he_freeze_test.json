@@ -1,0 +1,25 @@
+{
+  "_comment": "§67-② HE 溅射受害者冻结窗补证编成 (§66-② 残留闭环): §66 he_vs 同款几何——双 apc-8x8 同环横队 (count=2 生成器自动扇开, 间隔≈7m, patrol 0 钉死), tank_pivot(阵营3) HE_35MM 咬最近那台 (直射靶豁免自家爆点溅射 §51), 旁观者吃 ≈40×(1−7/8)≈5/发随机落件。唯一变量: interval 1.0→3.0s 慢射 (伤 5 太磨 180s 内归零不了, 实测钉 3.0/8), 把 \"机动归零 → 整体摧毁\" 窗拉宽。预期时序钉: 某台 [PLAT] 毁伤降级 机动=0% → 其后仍有 部件承伤 行 (瘫而未死在场挨打; patrol 0 车 want=0 本就冻结, 承伤行即活体证据) → 整体摧毁 行更晚出现。dog 版弃用教训: 满编任务图里 kamikaze 无人机会随机扑 tank, 自-defense 咬上拖走火力 (语义正确, 确定性差)。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "tank_pivot",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 200,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "faction": 3,
+      "engages": { "range_m": 250, "interval_s": 3.0, "shot_damage": 8, "engage_platforms": true, "ammo_id": "HE_35MM" }
+    },
+    {
+      "platform_id": "apc-8x8",
+      "count": 2,
+      "spawn_azimuth_deg": 100,
+      "spawn_radius_m": 200,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "damage_tree": true
+    }
+  ]
+}

@@ -22,7 +22,15 @@ void UFpvEconomySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 				Stock.Add(FName(*S->StockKeys[i]), S->StockCounts[i]);
 			Credits = S->Credits;
 			SavedMissionIndex = S->MissionIndex;
-			UE_LOG(LogTemp, Display, TEXT("[ECON] loaded save mission=%d credits=%d"), SavedMissionIndex, Credits);
+			// §67 战役账本读档: 键值平行数组 → 缓存 (长度不齐按短边, 沿 Stock 惯例)
+			LedgerKills.Reset();
+			for (int32 i = 0; i < S->FacKillKeys.Num() && i < S->FacKillVals.Num(); ++i)
+				LedgerKills.Add(S->FacKillKeys[i], S->FacKillVals[i]);
+			LedgerLosses.Reset();
+			for (int32 i = 0; i < S->FacLossKeys.Num() && i < S->FacLossVals.Num(); ++i)
+				LedgerLosses.Add(S->FacLossKeys[i], S->FacLossVals[i]);
+			UE_LOG(LogTemp, Display, TEXT("[ECON] loaded save mission=%d credits=%d ledger_k=%d档 ledger_l=%d档"),
+				SavedMissionIndex, Credits, LedgerKills.Num(), LedgerLosses.Num());
 		}
 	}
 	UE_LOG(LogTemp, Display, TEXT("[ECON] economy subsystem ready (slot %s)"), EconSlot);
@@ -99,6 +107,39 @@ void UFpvEconomySubsystem::Save(int32 MissionIndex)
 		S->StockKeys.Add(P.Key.ToString());
 		S->StockCounts.Add(P.Value);
 	}
+	// §67 账本原样写盘 (必须在 SaveGameToSlot 之前挂上——首轮踩坑: 序列化后才填数组,
+	// 盘上永远是空账)。缓存为空=本轮没账, 任务结算不得把战役账洗掉——故必须走缓存
+	S->FacKillKeys.Reset();
+	S->FacKillVals.Reset();
+	for (const TPair<int32, int32>& P : LedgerKills)
+	{
+		S->FacKillKeys.Add(P.Key);
+		S->FacKillVals.Add(P.Value);
+	}
+	S->FacLossKeys.Reset();
+	S->FacLossVals.Reset();
+	for (const TPair<int32, int32>& P : LedgerLosses)
+	{
+		S->FacLossKeys.Add(P.Key);
+		S->FacLossVals.Add(P.Value);
+	}
 	const bool bOk = UGameplayStatics::SaveGameToSlot(S, EconSlot, EconUser);
-	UE_LOG(LogTemp, Display, TEXT("[ECON] save slot=%s mission=%d ok=%d"), EconSlot, MissionIndex, bOk ? 1 : 0);
+	UE_LOG(LogTemp, Display, TEXT("[ECON] save slot=%s mission=%d ok=%d 账本_k=%d档 账本_l=%d档"),
+		EconSlot, MissionIndex, bOk ? 1 : 0, S->FacKillKeys.Num(), S->FacLossKeys.Num());
+}
+
+// ---- §67 战役账本持久化 (§63-① 挂账闭环)
+void UFpvEconomySubsystem::LoadFactionLedger(TMap<int32, int32>& OutKills, TMap<int32, int32>& OutLosses) const
+{
+	OutKills = LedgerKills;
+	OutLosses = LedgerLosses;
+}
+
+void UFpvEconomySubsystem::PersistFactionLedger(int32 MissionIndex, const TMap<int32, int32>& Kills, const TMap<int32, int32>& Losses)
+{
+	// GameMode 每次记账后刷缓存+落盘 (杀频秒级, KB 级同步写, 试验场可接受)。
+	// 落盘复用 Save(): 库存/credits/任务号同盘同写, 一次 IO 不多花钱。
+	LedgerKills = Kills;
+	LedgerLosses = Losses;
+	Save(MissionIndex);
 }

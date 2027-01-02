@@ -41,6 +41,18 @@ namespace
 	const FName StockKeyFpv(TEXT("fpv_kamikaze"));   // 自杀机库存类别
 	const int32 FpvPrice = 200;                      // §5 价格表
 	const int32 MaxSupplyPerMission = 4;             // 单任务补给后库存上限 (防囤)
+
+	// §67 战役账本持久化门控 (§63-① 挂账): env FPV_LEDGER_PERSIST=1/true → 开;
+	// 缺省关——存量行为/冒烟零变 (账本每轮归零)。旧槽位账即便存在, 门关=不消费无害。
+	bool FpvLedgerPersistOn()
+	{
+		static const bool bOn = []
+		{
+			const FString V = FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_LEDGER_PERSIST"));
+			return V == TEXT("1") || V.Equals(TEXT("true"), ESearchCase::IgnoreCase);
+		}();
+		return bOn;
+	}
 }
 
 AFpvWarGameMode::AFpvWarGameMode()
@@ -70,6 +82,17 @@ void AFpvWarGameMode::BeginPlay()
 	}
 
 	EnsureEconomyBound();
+	// §67 战役账本 (§63-①): 门控开时从槽位存档恢复往轮杀/损——[WAR账] 累计行与 §65
+	// 记分板从上轮比分起步, 跨进程是一笔连续账。门关=账从 0 起 (存量冒烟零变)。
+	if (FpvLedgerPersistOn())
+	{
+		if (UFpvEconomySubsystem* EconLedger = GetEconomy())
+		{
+			EconLedger->LoadFactionLedger(FactionKills, FactionLosses);
+			UE_LOG(LogTemp, Display, TEXT("[WAR账] 战役账本持久化 ON 恢复 杀档=%d 损档=%d"),
+				FactionKills.Num(), FactionLosses.Num());
+		}
+	}
 	ScanQuads();   // 无人机在 DefaultPawn 流程里早已生成, 直接绑事件
 	GetWorldTimerManager().SetTimer(ScanTimer, this, &AFpvWarGameMode::ScanQuads, 1.f, true);   // 重生兜底
 
@@ -1038,6 +1061,13 @@ void AFpvWarGameMode::HandleTargetDestroyed(AActor* Target, int32 ScoreValue)
 		int32& LRef = FactionLosses.FindOrAdd(VF); ++LRef;
 		UE_LOG(LogTemp, Display, TEXT("[WAR账] 阵营%d 击毁 %s(阵营%d) 累计 杀=%d 损=%d 代杀=%d"),
 			KF, Target ? *FpvEngage::Label(Target) : TEXT("未知"), VF, KRef, LRef, bProxyKill ? 1 : 0);
+		// §67 门控开: 每笔记账即刷缓存+落盘 (杀频秒级, KB 级同步写)——rc=124 超时杀的
+		// 冒烟进程不落任务结算盘, 靠这里保证账真进了槽位
+		if (FpvLedgerPersistOn())
+		{
+			if (UFpvEconomySubsystem* EconLedger = GetEconomy())
+				EconLedger->PersistFactionLedger(MissionIndex, FactionKills, FactionLosses);
+		}
 	}
 	if (bProxyKill)
 	{

@@ -9,7 +9,8 @@
 #include "GameFramework/SaveGame.h"
 #include "FpvEconomySubsystem.generated.h"
 
-/** P4 存档数据 (槽位 FPVSave): 库存/credits/当前任务号 — 全部引擎支持属性类型 */
+/** P4 存档数据 (槽位 FPVSave): 库存/credits/当前任务号 — 全部引擎支持属性类型
+ *  §67 战役账本 (§63-①): 逐阵营杀/损双边数组 (键值平行, 沿 StockKeys/Counts 惯例) */
 UCLASS()
 class UFpvEconSave : public USaveGame
 {
@@ -20,6 +21,10 @@ public:
 	UPROPERTY() int32 Credits = 0;
 	UPROPERTY() TArray<FString> StockKeys;
 	UPROPERTY() TArray<int32> StockCounts;
+	UPROPERTY() TArray<int32> FacKillKeys;
+	UPROPERTY() TArray<int32> FacKillVals;
+	UPROPERTY() TArray<int32> FacLossKeys;
+	UPROPERTY() TArray<int32> FacLossVals;
 };
 
 /** 经济数据变动事件 (GameMode/HUD 刷新面板; name=变动类别) */
@@ -43,9 +48,17 @@ public:
 	/** 首任务开局种子资金/库存 (已有存档数据则跳过) */
 	void SeedIfEmpty(int32 Stock, int32 Credits);
 
-	/** 结算 → 存盘: 库存/credits/当前任务号 */
+	/** 结算 → 存盘: 库存/credits/当前任务号 + §67 账本缓存 (任务结算存盘不洗战役账) */
 	void Save(int32 MissionIndex);
 	int32 GetSavedMissionIndex() const { return SavedMissionIndex; }
+
+	// ---- §67 战役账本持久化 (§63-① 挂账): 账本本体在 GameMode (§63), 本子系统只当
+	// 存档搬运工——Initialize 读档进缓存, GameMode BeginPlay 取走; GameMode 每次记
+	// 账后 PersistFactionLedger 刷缓存+落盘 (杀频秒级, KB 级同步写, 试验场可接受)。
+	// 门控 (env FPV_LEDGER_PERSIST=1) 在调用方 GameMode——此处不设门, 读到的旧账
+	// 不消费即无害。
+	void LoadFactionLedger(TMap<int32, int32>& OutKills, TMap<int32, int32>& OutLosses) const;
+	void PersistFactionLedger(int32 MissionIndex, const TMap<int32, int32>& Kills, const TMap<int32, int32>& Losses);
 
 	UPROPERTY(BlueprintAssignable, Category = "FPV|Economy") FOnFpvEconomyChanged OnChanged;
 
@@ -53,4 +66,7 @@ private:
 	TMap<FName, int32> Stock;
 	int32 Credits = 0;
 	int32 SavedMissionIndex = 0;
+	// §67 账本缓存: Save() 每次原样写盘 (任务结算存盘不得洗掉战役账), Initialize 读档灌入
+	TMap<int32, int32> LedgerKills;
+	TMap<int32, int32> LedgerLosses;
 };
