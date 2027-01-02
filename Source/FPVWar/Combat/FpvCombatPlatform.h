@@ -44,7 +44,12 @@ public:
 	bool CommsAlive() const;
 
 	// ---- §45 声学传播 (物理波, 不走电台→通信毁仍听得): 枪声 heard_radius 内 → 搜索枪声点
-	void ConfigureHearing(float HearRadiusM) { HearRadiusCm = HearRadiusM * 100.f; }
+	void ConfigureHearing(float HearRadiusM, float AccurateM = 250.f)
+	{
+		HearRadiusCm = HearRadiusM * 100.f;
+		HearAccurateCm = AccurateM * 100.f;
+	}
+	void ConfigureBlindfire(int32 Rounds) { BlindRounds = FMath::Max(0, Rounds); }   // §47
 
 	// ---- IFpvDamageable (桥接 FPlatformAssembly 毁伤树: 逐件结算+父链传递在基类)
 	virtual FFpvDamageResult ApplyFpvDamage_Implementation(const FFpvDamageRequest& Request) override;
@@ -112,11 +117,16 @@ private:
 	void LogCommsSilenceOnce();                  // §43 静默边沿日志 (收发任一路径触发)
 	// ---- §45 声学状态 (枪声=物理波: 不受 §43 通信毁影响, 只按几何距离衰减)
 	float HearRadiusCm = 50000.f;                // manifest hear_radius_m (默认 500m)
+	float HearAccurateCm = 25000.f;              // §47 近距精听半径: 内=枪声点精确, 外=方位+距离低估
 	float GunfireTxCooldown = 0.f;               // 枪声广播节流 (连射不逐发吼; 接收端窗口刷新)
 	float SearchTimer = 0.f;                     // 搜索窗口剩余秒 (期内朝枪声点转向疾行)
 	FVector SearchAnchor = FVector::ZeroVector;  // 最近一次枪声点 (连射时刷新目标)
 	void PropagateGunfire();                     // 开火方广播枪声 (几何, 无通信 gate)
 	void HearGunfire(const FString& FromId, const FVector& SoundLoc, float DistM);
+	// ---- §47 遮蔽盲射延续: 交战中目标被遮 → 末次可见点无提前量盲射 N 发 (压制弹)
+	int32 BlindRounds = 2;                       // manifest engages.blind_rounds (0=关)
+	int32 BlindLeft = 0;                         // 盲射剩余发数 (咬上即清零)
+	FVector LastSeenLoc = FVector::ZeroVector;   // 末次可见目标点 (咬上期逐帧刷新)
 	float ProjSpeedCmS = 9000.f;             // §46: 弹速走弹种行 (内置 UGV_30MM=90m/s, 数值=旧硬编码)
 	FFpvAmmoRow EngAmmoRow;                  // §46: ConfigureEngagement 解析缓存 (曳光存命/判径走行)
 	void  EngagementTick(float Dt);

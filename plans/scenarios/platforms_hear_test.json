@@ -1,0 +1,29 @@
+{
+  "schema_version": "1.0.0",
+  "_comment": "§47 声学分级冒烟专用编成 (FPV_PLATFORMS_JSON 指过来): 狗群 hear_accurate_m=50 压到环带(150m)以内 → 闻声必走'仅辨方位'粗档 (锚点距低估0.7×); 精档日志由 alert_test 轮 (73m@默认250) 覆盖。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "apc-8x8",
+      "count": 1,
+      "ring_min_m": 150,
+      "ring_max_m": 155,
+      "speed_mps": 4.0,
+      "patrol_radius_m": 40,
+      "engages": { "range_m": 150, "interval_s": 1.2, "shot_damage": 6 },
+      "score_value": 200,
+      "alert_radius_m": 400
+    },
+    {
+      "platform_id": "dog-quad",
+      "count": 2,
+      "ring_min_m": 150,
+      "ring_max_m": 155,
+      "speed_mps": 1.8,
+      "patrol_radius_m": 18,
+      "score_value": 80,
+      "alert_radius_m": 400,
+      "hear_accurate_m": 50
+    }
+  ]
+}

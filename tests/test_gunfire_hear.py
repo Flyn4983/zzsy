@@ -39,7 +39,7 @@ class TestReceiver:
         body = _read(PLAT).split("void AFpvCombatPlatform::HearGunfire")[1].split("\n}")[0]
         assert "if (bEngagingNow) return;" in body
         assert "SearchTimer = 5.f" in body
-        assert "SearchAnchor = SoundLoc" in body
+        assert "SearchAnchor = bCoarse" in body   # §47 分级后: 精=SoundLoc 粗=0.7× 低估
         # 仅进入边沿打日志 (连射刷新静默); 进入时压过规避
         assert "if (!bWasSearching)" in body
         assert body.index("if (!bWasSearching)") < body.index("EvadeTimer = 0.f")
@@ -61,8 +61,8 @@ class TestConfigPlane:
         g = _read(GM)
         assert 'TryGetNumberField(TEXT("hear_radius_m")' in g
         assert "float HearRadiusM = 500.f" in g
-        assert "P->ConfigureHearing(HearRadiusM)" in g
-        assert "void ConfigureHearing(float HearRadiusM)" in _read(PLAT_H)
+        assert "P->ConfigureHearing(HearRadiusM" in g   # §47 后带精听第二参
+        assert "void ConfigureHearing(float HearRadiusM" in _read(PLAT_H)
         assert "HearRadiusCm = 50000.f" in _read(PLAT_H)   # 默认 500m > 告警 300m
         # 默认编成不设 → 500m 默认不破现状
         assert "hear_radius_m" not in _read(DEF_M)

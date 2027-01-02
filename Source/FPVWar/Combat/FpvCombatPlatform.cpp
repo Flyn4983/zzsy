@@ -322,10 +322,16 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	}
 
 	// 咬上/脱离边沿 → 威胁注册/解除 (与玩家 THREAT 告警同源; 摧毁路径在 DestroyPlatform 兜底)
+	if (Best) LastSeenLoc = Best->GetActorLocation();   // §47 咬上期逐帧刷新末次可见点
 	if (!!Best != bEngagingNow)
 	{
+		const bool bWasEngaging = bEngagingNow;
 		bEngagingNow = (Best != nullptr);
 		if (bEngagingNow) bLosBlockLogged = false;   // §44 恢复可见 → 遮挡日志重新武装
+		// §47 遮蔽断链播种: 交战中"看不到且有被挡"→ 末见点盲射窗口 (出锥/超距丢靶不播——
+		// 那不是"刚躲进掩体"的信号); 咬上即清零 (不跨重获结转)
+		if (bEngagingNow) BlindLeft = 0;
+		else if (bWasEngaging && LosBlocked > 0) BlindLeft = BlindRounds;
 		if (Eng)
 		{
 			if (bEngagingNow) Eng->ReportThreatLock(this);
@@ -334,15 +340,18 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 		UE_LOG(LogTemp, Display, TEXT("[PLAT] %s %s我方无人机 (威胁%s注册)"),
 			*PlatformId, bEngagingNow ? TEXT("咬上") : TEXT("脱离"), bEngagingNow ? TEXT("") : TEXT("解除"));
 	}
-	if (!Best || FireCooldown > 0.f) return;
+	// §47 闸门: 可视无冷却不打; 被遮断链只吃播种的 N 发盲射 (FireInterval 节拍续射)
+	if (!Best && BlindLeft <= 0) return;
+	if (FireCooldown > 0.f) return;
 	FireCooldown = FireIntervalS;
 
 	// 简易火控: 一阶提前量 (Sim.vel 米/s → 世界 cm/s, y 镜像与高炮取证换算同款) + ½gt²
 	// 抬高 (曳光弹 Tick 自带重力下坠, 不抬必亏)。§44 已补 LOS 遮挡/视野锥 (获靶段)。
-	const FVector TP = Best->GetActorLocation();
-	const FVector TVel(static_cast<float>(Best->Sim.vel.x) * 100.f,
+	// §47 盲射 = 末见点零提前量零实体 (压制弹语义); 可视 = 原火控。
+	const FVector TP = Best ? Best->GetActorLocation() : LastSeenLoc;
+	const FVector TVel = Best ? FVector(static_cast<float>(Best->Sim.vel.x) * 100.f,
 	                   -static_cast<float>(Best->Sim.vel.y) * 100.f,
-	                   static_cast<float>(Best->Sim.vel.z) * 100.f);
+	                   static_cast<float>(Best->Sim.vel.z) * 100.f) : FVector::ZeroVector;
 	const float T = static_cast<float>(FVector::Dist(TP, Muzzle)) / ProjSpeedCmS;
 	const FVector Aim = TP + TVel * T + FVector(0.f, 0.f, 490.5f * T * T);
 	const FVector Dir = (Aim - Muzzle).GetSafeNormal();
@@ -353,10 +362,19 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	SP.Owner = this;
 	AFpvTracerProjectile* Tr = W->SpawnActor<AFpvTracerProjectile>(Muzzle, FRotator::ZeroRotator, SP);
 	if (!Tr) return;
-	Tr->Init(Muzzle, Dir * ProjSpeedCmS, Best, ShotDamage, &EngAmmoRow);   // §46 存命/判径走弹种行
-	UE_LOG(LogTemp, Display, TEXT("[PLAT-FIRE] %s → 无人机 距=%.0fm 单发=%.0f 飞行=%.0fms"),
-		*PlatformId, BestD / 100.f, ShotDamage, T * 1000.f);
-	PropagateGunfire();   // §45 枪声外传 (开火不再静默)
+	Tr->Init(Muzzle, Dir * ProjSpeedCmS, Best, ShotDamage, &EngAmmoRow);   // §46 存命/判径走行; §47 盲射 Target=null 不锁实体
+	if (Best)
+	{
+		UE_LOG(LogTemp, Display, TEXT("[PLAT-FIRE] %s → 无人机 距=%.0fm 单发=%.0f 飞行=%.0fms"),
+			*PlatformId, BestD / 100.f, ShotDamage, T * 1000.f);
+	}
+	else
+	{
+		--BlindLeft;   // 计数只在此处扣 (spawn 失败不白扣)
+		UE_LOG(LogTemp, Display, TEXT("[PLAT-BLIND] %s 盲射末见点 距=%.0fm 剩余=%d"),
+			*PlatformId, FVector::Dist(TP, Muzzle) / 100.f, BlindLeft);
+	}
+	PropagateGunfire();   // §45 枪声外传 (开火不再静默; 盲射照吼)
 }
 
 // ---- §43 通信依赖: registry comms_part_id 指到部件 (狗=Sensor_Mast 人工核定);
@@ -404,13 +422,19 @@ void AFpvCombatPlatform::HearGunfire(const FString& FromId, const FVector& Sound
 	if (bEngagingNow) return;   // 交战中不被枪声牵着走 (口径同 §42 告警)
 	if (bDestroyedPlatform) return;
 	const bool bWasSearching = SearchTimer > 0.f;
+	// §47 距离分级: 精听半径内枪声点精确; 半径外"仅辨方位"——方向保留、距离低估 0.7×
+	// (声学测距误差随距离涨; 逼近后下一发枪声自然精化锚点, 搜索螺旋收敛)
+	const bool bCoarse = DistM * 100.f > HearAccurateCm;
 	SearchTimer = 5.f;          // 连射逐次刷新窗口+锚点 = 搜索随枪声推进
-	SearchAnchor = SoundLoc;
+	SearchAnchor = bCoarse
+		? GetActorLocation() + (SoundLoc - GetActorLocation()) * 0.7f
+		: SoundLoc;
 	if (!bWasSearching)
 	{
 		EvadeTimer = 0.f;       // 搜索压过规避 (主动机动优先于被动游走)
-		UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 闻枪声: %s @%.0fm → 搜索: 朝向枪声点疾行"),
-			*PlatformId, *FromId, DistM);
+		UE_LOG(LogTemp, Display, TEXT("[PLAT] %s %s: %s @%.0fm → 搜索: 朝向枪声点疾行"),
+			*PlatformId, bCoarse ? TEXT("闻远枪声 (仅辨方位, 距低估)") : TEXT("闻枪声"),
+			*FromId, DistM);
 	}
 }
 

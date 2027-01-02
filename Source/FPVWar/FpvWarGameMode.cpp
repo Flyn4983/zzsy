@@ -1062,11 +1062,14 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 		if ((*Eo)->TryGetNumberField(TEXT("alert_radius_m"), D)) AlertRadiusM = static_cast<float>(D);
 		float HearRadiusM = 500.f;   // §45 听觉半径 (枪声外传→未交战友邻搜索; 声学不经通信件)
 		if ((*Eo)->TryGetNumberField(TEXT("hear_radius_m"), D)) HearRadiusM = static_cast<float>(D);
+		float HearAccurateM = 250.f;   // §47 精听半径: 外=仅辨方位 (锚点距低估 0.7×)
+		if ((*Eo)->TryGetNumberField(TEXT("hear_accurate_m"), D)) HearAccurateM = static_cast<float>(D);
 		// §40 火力段 (可选): "engages": {range_m, interval_s, shot_damage, fov_deg} → 缺省=不武装。
 		// 新装备武装与否纯配置, 零 C++ 改动 (tank 直射/apc 速射/狗无武装侦察 同一清单表达)
 		bool bEngEntry = false;
 		float EngRangeM = 150.f, EngIntS = 2.5f, EngDmg = 6.f, EngFovDeg = 360.f;
 		FName EngAmmoId = NAME_None;   // §46 engages.ammo_id → 弹药表行名
+		int32 EngBlindRounds = -1;     // §47 engages.blind_rounds (-1=不设→平台默认 2; 0=关)
 		const TSharedPtr<FJsonObject>* Engo = nullptr;
 		if ((*Eo)->TryGetObjectField(TEXT("engages"), Engo))
 		{
@@ -1079,6 +1082,7 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 			FString EngAmmoStr;   // §46 弹种行名 (空→内置 UGV_30MM; 可填 AP_35MM 等扫火控收益)
 			if ((*Engo)->TryGetStringField(TEXT("ammo_id"), EngAmmoStr) && !EngAmmoStr.IsEmpty())
 				EngAmmoId = FName(*EngAmmoStr);
+			if ((*Engo)->TryGetNumberField(TEXT("blind_rounds"), ED)) EngBlindRounds = FMath::RoundToInt(ED);   // §47
 		}
 
 		for (int32 i = 0; i < Count; ++i)
@@ -1105,10 +1109,11 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 			}
 			UGameplayStatics::FinishSpawningActor(P, Xf);
 			if (bEngEntry) P->ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg, EngFovDeg, EngAmmoId);   // §40 火力入配置面 (置后: BeginPlay 后 PlatformId 已定, 日志带名)
+			if (bEngEntry && EngBlindRounds >= 0) P->ConfigureBlindfire(EngBlindRounds);   // §47 盲射发数 (缺省走类默认 2)
 			P->SetKillScore(ScoreValue);   // §41 战果入账: 击毁走固定靶同款计分/折现/播报管线 (清场判定不含平台)
 			P->OnPlatformDestroyed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleTargetDestroyed);
 			P->ConfigureAlertNetwork(AlertRadiusM);   // §42 邻域告警网 (受击/被毁发报半径)
-			P->ConfigureHearing(HearRadiusM);         // §45 听觉半径 (枪声→搜索)
+			P->ConfigureHearing(HearRadiusM, HearAccurateM);   // §45 听觉半径 / §47 精听分级
 			InFieldPlatforms.Add(P);
 			++Spawned;
 		}
