@@ -112,6 +112,10 @@ FFpvDamageResult AFpvTargetActor::ApplyFpvDamage_Implementation(const FFpvDamage
 	if (Health <= 0.f)
 	{
 		R.bDestroyed = true;
+		// §73 战果归属补齐 (§60 同款, 固定靶面): 死讯广播前登记点火者。原先固定靶无
+		// LastKiller → 红机炸靶归属溯不到, 落 §62"照旧记账"兜底会**误计玩家分**。
+		// 无点火者死法 (ZAP 钩子/脚本 999) 写空, KF 兜底 0 语义零变。
+		LastKiller = Request.Instigator;
 		Kill();
 	}
 	else if (bM9PhysicsFeedback && Request.Amount > 0.f)

@@ -12,6 +12,8 @@
 # 经 IsTestPinned 跳过——两种模式由 manifest 区分, 驱动面互不踩。
 # 时序钉两处: SetFaction 早于 FinishSpawning (感知链从出生即正确);
 # hover 分支 ReleaseToStart→SetTestPin 不可反 (ResetToStart 清 bTestPin)。
+# §73 归属补齐: 固定靶补 LastKiller (平台同款) + GM 归属三分支 + 代杀支路过任务判定
+# (红炸光靶不再卡死)——红杀靶从"误计玩家分"翻正为"代杀留痕不入账"。
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -21,6 +23,8 @@ ENG = REPO / "Source" / "FPVWar" / "Engagement" / "FpvEngageTarget.h"
 SUB = REPO / "Source" / "FPVWar" / "Engagement" / "FpvEngagementSubsystem.cpp"
 SUBH = REPO / "Source" / "FPVWar" / "Engagement" / "FpvEngagementSubsystem.h"
 HUD = REPO / "Source" / "FPVWar" / "Hud" / "FpvWarHud.cpp"
+TA = REPO / "Source" / "FPVWar" / "Combat" / "FpvTargetActor.cpp"
+TAH = REPO / "Source" / "FPVWar" / "Combat" / "FpvTargetActor.h"
 
 
 def _read(p):
@@ -162,3 +166,40 @@ class TestHudFallbackGate:
 
     def test_four_fallbacks_gated(self):
         assert _read(HUD).count("GetFaction() == 0) { Q") == 4
+
+
+class TestTargetAttribution:
+    """§73 固定靶战果归属补齐: 红机 HE 炸靶不再落'照旧记账'兜底误计玩家分"""
+
+    def _ta_cpp(self):
+        return _read(TA).split("FFpvDamageResult AFpvTargetActor::ApplyFpvDamage_Implementation")[1]
+
+    def test_lastkiller_registered_before_kill(self):
+        """死讯广播前登记点火者 (平台/高炮同款时序)——Kill() 内 Broadcast 消费方读得到"""
+        death = self._ta_cpp().split("if (Health <= 0.f)")[1].split("else")[0]
+        assert death.index("LastKiller = Request.Instigator;") < death.index("Kill();")
+
+    def test_accessor_and_member(self):
+        h = _read(TAH)
+        assert "AActor* GetLastKiller() const { return LastKiller.Get(); }" in h
+        assert "TWeakObjectPtr<AActor> LastKiller;" in h
+
+    def test_gm_attribution_third_branch(self):
+        """归属抽取三分支: 平台/高炮之后补固定靶 (含雷达站子类)"""
+        assert ("Cast<AFpvTargetActor>(Target)) Killer = "
+                "FpvEngage::AttributionOf(T->GetLastKiller());") in _read(GM)
+
+    def test_proxy_branch_checks_mission_state(self):
+        """红炸光靶=客观'全目标清除', 代杀 return 前必须过任务判定 (卡死钉)"""
+        proxy = _read(GM).split("if (bProxyKill)")[1].split("\n\t}")[0]
+        assert "CheckMissionState();" in proxy
+        assert proxy.index("CheckMissionState();") < proxy.index("return;")
+
+    def test_null_instigator_fallback_kept(self):
+        """无源死法 (ZAP/脚本 999) LastKiller=null → KF 兜底 0, '照旧记账'语义仍留"""
+        assert "Killer ? FpvEngage::FactionOf(Killer) : 0" in _read(GM)
+
+    def test_detonate_hook_carries_own_quad(self):
+        """阳性对照接线: DETONATE 挂我方活机 → f0 杀必计分 (防'全裁代杀'平凡真)"""
+        body = _read(GM).split("void AFpvWarGameMode::TestDetonate()")[1].split("\n}\n")[0]
+        assert "Req.Instigator = GetLiveQuad();" in body

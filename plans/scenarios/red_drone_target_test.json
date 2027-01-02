@@ -1,0 +1,8 @@
+{
+  "_comment": "§73 固定靶战果归属冒烟: red_drones mode=attack 无 FPV_HUNT_GUNS → 候选面只剩固定靶/雷达(阵营2/1), 红机直线咬最近靶。取证链: ①[RED-AI] 索敌 → 靶 label; ②咬上自爆 HE(Instigator=机体) → 新 LastKiller 面兑现 → '[WAR账] 阵营3 击毁 XX(阵营1|2) … 代杀=1' + '[WAR] 代杀: … 玩家账不计'; ③阴性钉: 全程无 '[FPV] 击毁 … 计分' 行 (旧行为红杀靶会误计玩家分); ④红机半路被 AAA 打落出 '[RED] 终态'。阳性对照另跑 (FPV_AUTO_ENGAGE 我方机撞靶仍计分, 见 EXECUTION_LOG)。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [],
+  "red_drones": [
+    { "count": 2, "faction": 3, "spawn_azimuth_deg": 100, "spawn_radius_m": 90, "mode": "attack" }
+  ]
+}

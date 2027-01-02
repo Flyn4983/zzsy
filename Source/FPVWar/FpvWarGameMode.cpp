@@ -1088,6 +1088,9 @@ void AFpvWarGameMode::HandleTargetDestroyed(AActor* Target, int32 ScoreValue)
 	const AActor* Killer = nullptr;
 	if (const AFpvCombatPlatform* P = Cast<AFpvCombatPlatform>(Target)) Killer = FpvEngage::AttributionOf(P->GetLastKiller());
 	else if (const AFpvAntiAirGun* G = Cast<AFpvAntiAirGun>(Target))   Killer = FpvEngage::AttributionOf(G->GetLastKiller());
+	// §73 固定靶 (含雷达站子类) 入归属面: 红机 HE 炸靶不再落"照旧记账"兜底误计玩家分
+	// (兜底仍留给真无源死法: ZAP 钩子/脚本 999 的 LastKiller=null → KF=0 存量零变)
+	else if (const AFpvTargetActor* T = Cast<AFpvTargetActor>(Target)) Killer = FpvEngage::AttributionOf(T->GetLastKiller());
 	const bool bProxyKill = Killer && FpvEngage::HostileToFaction(0, Killer);
 	// §63 逐阵营战果账本: 与玩家账本 (§62 裁账) 独立——代杀也是战果, 记阵营账
 	// (非玩家侧互殴同样出比分); 归属不可解析记阵营 0 (与"照旧记账"兜底同口径)。
@@ -1112,6 +1115,10 @@ void AFpvWarGameMode::HandleTargetDestroyed(AActor* Target, int32 ScoreValue)
 		UE_LOG(LogTemp, Display, TEXT("[WAR] 代杀: %s 死于 阵营%d(%s)→阵营%d 交火, 玩家账不计"),
 			*FpvEngage::Label(Target), FpvEngage::FactionOf(Killer), *FpvEngage::Label(Killer),
 			FpvEngage::FactionOf(Target));
+		// §73 代杀同样过任务判定: "全目标清除"是客观态, 不分谁扣的扳机——代杀记账面
+		// 一直 return 短路, §62 时无真实"代杀靶杀手"; 红机 (§72) 诞生后首个成立,
+		// 红方炸光靶会卡死任务判定 → 补调用 (平台/高炮代杀路径 CountAliveTargets 不变, 零扰动)
+		CheckMissionState();
 		return;
 	}
 	Score += ScoreValue;
@@ -1543,7 +1550,15 @@ void AFpvWarGameMode::TestDetonate()
 	Req.Amount = 200.f;
 	Req.Type = EFpvDamageType::Explosive;
 	Req.HitLocation = T->GetLockPoint();
-	IFpvDamageable::Execute_ApplyFpvDamage(T, Req);
+	// §73 阳性对照: 挂我方活机体做点火者 (无活机体=null → 照旧记账兜底不变)。
+	// 验"新归属支路不误裁友军杀": f0 杀 → 非代杀 → 计分 + [WAR账] 阵营0
+	// §73 阳性对照: 挂我方活机体做点火者 (无活机体=null → 照旧记账兜底不变)。
+	// 验"新归属支路不误裁友军杀": f0 杀 → 非代杀 → 计分 + [WAR账] 阵营0
+	Req.Instigator = GetLiveQuad();
+	// §73 对照补强: 至多 3 发打死为止 (原单发 200 打不动 armor 300 → 无 kill 证据面;
+	// 尸体面 bDead 挡重复结算, 首杀 Request.Instigator 即定归属)
+	for (int32 i = 0; i < 3 && T->IsAliveFPV_Implementation(); ++i)
+		IFpvDamageable::Execute_ApplyFpvDamage(T, Req);
 }
 
 void AFpvWarGameMode::TestTick()

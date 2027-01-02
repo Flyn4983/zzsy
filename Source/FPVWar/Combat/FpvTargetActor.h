@@ -86,6 +86,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "FPV|Combat")
 	FOnTargetDestroyed OnTargetDestroyed;
 
+	/** §73 战果归属 (固定靶面补 §60 语义): 致死一击 Request.Instigator, 无源死法为 null */
+	AActor* GetLastKiller() const { return LastKiller.Get(); }
+
 	/** 锁定点: 视觉中心 (包围盒中心) 世界坐标 */
 	FVector GetLockPoint() const;
 
@@ -121,6 +124,7 @@ private:
 
 	float Health = 0.f;
 	bool bDead = false;
+	TWeakObjectPtr<AActor> LastKiller;   // §73 战果归属: 整体摧毁瞬间的 Request.Instigator (平台/高炮同款)
 
 	// ---- M9 命中物理反馈状态
 	/** 受击反应: Body/Turret 脱附+开模拟+沿命中方向冲量; EndHitReaction 定时复位回挂 */
