@@ -95,3 +95,33 @@ class TestNoDoubleGate:
     def test_subsystem_gate_free(self):
         c = _read(ECON)
         assert "FPV_LEDGER_PERSIST" not in c
+
+
+class TestLedgerReset:
+    """§70 清零面: FPV_LEDGER_RESET 非空 → 空账起步+即刻落盘洗槽 (随 FPV_TEST_* 非空惯例)"""
+
+    def _on_block(self):
+        # persist 门控块体: 从门到 ScanQuads (BeginPlay 尾)
+        return _read(GM).split("if (FpvLedgerPersistOn())")[1].split("ScanQuads")[0]
+
+    def test_reset_checked_inside_persist_gate(self):
+        """reset 只在持久化门内生效——门关本就不消费, 单开 reset 无盘可洗"""
+        assert "FPV_LEDGER_RESET" in self._on_block()
+
+    def _reset_branch(self):
+        return self._on_block().split('FPV_LEDGER_RESET")).IsEmpty()')[1].split("else")[0]
+
+    def test_reset_wipes_slot_not_just_memory(self):
+        """空账必须即刻 PersistFactionLedger 落盘——只清内存, 下笔记账连带旧档会复活"""
+        assert "PersistFactionLedger(MissionIndex, FactionKills, FactionLosses);" in self._reset_branch()
+
+    def test_reset_does_not_load(self):
+        assert "LoadFactionLedger" not in self._reset_branch()
+
+    def test_reset_log_line(self):
+        assert "战役账本清零重置" in self._reset_branch()
+
+    def test_load_path_still_in_else(self):
+        else_seg = self._on_block().split("else")[1]
+        assert "EconLedger->LoadFactionLedger(FactionKills, FactionLosses);" in else_seg
+        assert "ON 恢复 杀档=%d 损档=%d" in else_seg

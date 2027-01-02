@@ -88,9 +88,19 @@ void AFpvWarGameMode::BeginPlay()
 	{
 		if (UFpvEconomySubsystem* EconLedger = GetEconomy())
 		{
-			EconLedger->LoadFactionLedger(FactionKills, FactionLosses);
-			UE_LOG(LogTemp, Display, TEXT("[WAR账] 战役账本持久化 ON 恢复 杀档=%d 损档=%d"),
-				FactionKills.Num(), FactionLosses.Num());
+			// §70 清零面: FPV_LEDGER_RESET 非空 → 空账起步并**即刻落盘洗槽** (新战役起点;
+			// 只清内存不落盘会被下轮记账连带旧档复活——盘上才是真相源)
+			if (!FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_LEDGER_RESET")).IsEmpty())
+			{
+				EconLedger->PersistFactionLedger(MissionIndex, FactionKills, FactionLosses);   // 此刻双账为空
+				UE_LOG(LogTemp, Display, TEXT("[WAR账] 战役账本清零重置 (FPV_LEDGER_RESET) 旧档已洗"));
+			}
+			else
+			{
+				EconLedger->LoadFactionLedger(FactionKills, FactionLosses);
+				UE_LOG(LogTemp, Display, TEXT("[WAR账] 战役账本持久化 ON 恢复 杀档=%d 损档=%d"),
+					FactionKills.Num(), FactionLosses.Num());
+			}
 		}
 	}
 	ScanQuads();   // 无人机在 DefaultPawn 流程里早已生成, 直接绑事件
