@@ -171,9 +171,13 @@ FFpvDamageResult AFpvCombatPlatform::ApplyFpvDamage_Implementation(const FFpvDam
 		LastKiller = Request.Instigator;   // §60 战果归属: 死讯广播前登记点火者 (高炮拆的=高炮)
 		DestroyPlatform();   // §42 "被毁"告警在其内强发 (不走节流)
 	}
-	else if (R.AppliedAmount > 0.f)
+	else
 	{
-		PropagateAlert(TEXT("被击"));   // §42 首发触发即告警, 2.5s 内连发不再连环报
+		if (bDamageTree) RecomputeDamageTreeScales();   // §64 件毁边沿: 存活件比例 → 功能降级 (残骸不降)
+		if (R.AppliedAmount > 0.f)
+		{
+			PropagateAlert(TEXT("被击"));   // §42 首发触发即告警, 2.5s 内连发不再连环报
+		}
 	}
 	const FPlatformComponent* Dbg = PlatformAssembly.GetComponent(PartId);
 	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 部件承伤 part=%s amount=%.0f destroyed=%d overall=%.0f%% crit=%d fully=%d dmg=%.0f/%.0f"),
@@ -285,6 +289,53 @@ void AFpvCombatPlatform::ConfigureEngagement(bool bEnable, float RangeM, float I
 		*Row.ToString(), ProjSpeedCmS / 100.f, bInEngagePosition ? 1 : 0, bInEngagePlatforms ? 1 : 0);
 }
 
+// §64 毁伤树功能降级开关: 件毁不只是掉外观 (§37 抛件/伤色保留), 而是按角色扣功能。
+// 缺省关=存量零变 (件毁仍只进整体损伤); manifest "damage_tree": true 才开。
+// 角色不在这里配: 由 component_type 推导 (FpvDamageRoleOf), 新装备仍只改配置。
+void AFpvCombatPlatform::ConfigureDamageTree(bool bEnable)
+{
+	bDamageTree = bEnable;
+	RecomputeDamageTreeScales(true);   // 首算=全存活, 顺带把角色件数登记进配置面日志
+}
+
+void AFpvCombatPlatform::RecomputeDamageTreeScales(bool bFirstTime)
+{
+	int32 MobT = 0, MobA = 0, FireT = 0, FireA = 0, SenT = 0, SenA = 0;
+	for (const FPlatformPartConfig& P : PlatformAssetConfig.Parts)
+	{
+		const EPlatformDamageRole R = FpvDamageRoleOf(P.ComponentType);
+		if (R == EPlatformDamageRole::None) continue;
+		const FPlatformComponent* C = PlatformAssembly.GetComponent(P.PartId);
+		const bool bAlive = (C != nullptr) && !C->bIsDestroyed;   // 查无此件=从严视毁
+		if (R == EPlatformDamageRole::Mobility)     { ++MobT;  MobA  += bAlive ? 1 : 0; }
+		else if (R == EPlatformDamageRole::FireControl) { ++FireT; FireA += bAlive ? 1 : 0; }
+		else                                        { ++SenT;  SenA  += bAlive ? 1 : 0; }
+	}
+	// 无该类件 → 1 (无此维度不受此维度惩罚); 机动 <50% 归零: 半数行走件毁即瘫车 (拍定值)
+	const float M = MobT ? static_cast<float>(MobA) / MobT : 1.f;
+	const float NewMob = (M < 0.5f) ? 0.f : M;
+	const float NewFire = FireT ? static_cast<float>(FireA) / FireT : 1.f;
+	const float NewSen  = SenT  ? static_cast<float>(SenA)  / SenT  : 1.f;
+	if (bFirstTime)
+	{
+		MobilityScale = NewMob; FireScale = NewFire; SensorScale = NewSen;
+		UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 毁伤树=开 机动件=%d 火控件=%d 感知件=%d (件毁按角色降级)"),
+			*PlatformId, MobT, FireT, SenT);
+		return;
+	}
+	const bool bChanged = (NewMob != MobilityScale) || (NewFire != FireScale) || (NewSen != SensorScale);
+	MobilityScale = NewMob; FireScale = NewFire; SensorScale = NewSen;
+	if (!bChanged) return;
+	if (MobilityScale <= 0.f)
+	{
+		MotionState.SpeedMps = 0.f;      // 瘫车: 遥测速度同步归零 (敌火控提前量不再按末速估)
+		MotionState.Velocity = FVector::ZeroVector;
+	}
+	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 毁伤降级 机动=%d%% 火力=%d%% 感知=%d%%"),
+		*PlatformId, FMath::RoundToInt(MobilityScale * 100.f), FMath::RoundToInt(FireScale * 100.f),
+		FMath::RoundToInt(SensorScale * 100.f));
+}
+
 // §44 视线通断: 枪口→目标只被 WorldStatic (地形/建筑/遮断物) 挡。两点口径——
 // ① 不 ignore 自身: 平台壳在 GameTraceChannel1 (WorldStatic 查询天然不打穿), 而
 //    冒烟遮断罩挂本平台组件, ignore 会连它滤掉 (实测);
@@ -326,7 +377,7 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	// 视野锥外 (fov_deg, 默认 360 无向) 不进候选; 锥内但 WorldStatic 遮挡 → "暂隐"
 	// (边沿日志一次)。被遮/出锥与丢靶同走"脱离"边沿 → THREAT 横幅解除同源。
 	AFpvQuadPawn* Best = nullptr;
-	float BestD = EngagementRangeCm;
+	float BestD = EngagementRangeCm * SensorScale;   // §64 感知降级: 交战视距 = 射程 × 存活比例 (桅杆/光电全毁=致盲)
 	int32 LosBlocked = 0;
 	const FVector Muzzle = GetActorLocation() + FVector(0.f, 0.f, 110.f);
 	for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)
@@ -374,7 +425,7 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	// (可摧毁+已在 Targets 计分链); 高炮为不可摧毁灰盒, 打炮登记后续。威胁注册**不写**
 	// (THREAT=我方无人机受威胁的空中语义, §50"对地交战不写 State"同款)。
 	AActor* BestGround = nullptr;
-	float BGD = EngagementRangeCm;   // §61 提到块外: 阵地/对装两段共享候选面, "最近者胜"全局一致
+	float BGD = EngagementRangeCm * SensorScale;   // §64 感知降级同口径; §61 提到块外: 阵地/对装两段共享候选面, "最近者胜"全局一致
 	if (!Best && bEngagePosition)
 	{
 		for (TActorIterator<AFpvRadarStation> It(W); It; ++It)
@@ -431,8 +482,9 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	// §47 闸门: 可视无冷却不打; 被遮断链只吃播种的 N 发盲射 (FireInterval 节拍续射)
 	if (!Best && !BestGround && BlindLeft <= 0) return;
 	if (ReloadLeft > 0.f) return;   // §49 换弹中禁火 (咬住不解咬, 与脱离边沿不同层)
+	if (FireScale <= 0.f) return;   // §64 火控件全毁=停机 (咬上/威胁注册保留: 观测件还在, 只是打不出)
 	if (FireCooldown > 0.f) return;
-	FireCooldown = FireIntervalS;
+	FireCooldown = FireIntervalS / FMath::Max(FireScale, 0.01f);   // §64 件损 → 射速同比掉 (1/2 件毁=间隔翻倍)
 
 	// 简易火控: 一阶提前量 (Sim.vel 米/s → 世界 cm/s, y 镜像与高炮取证换算同款) + ½gt²
 	// 抬高 (曳光弹 Tick 自带重力下坠, 不抬必亏)。§44 已补 LOS 遮挡/视野锥 (获靶段)。
@@ -683,9 +735,10 @@ void AFpvCombatPlatform::Tick(float DeltaSeconds)
 
 	// 自持前向积分 (在局机动): 确定性步进 + 前探避障 + 贴地。与 Python 镜像"沿朝向按
 	// m/s 平移"语义一致; sweep 移动在无 MovementComponent 的 Pawn 上不可靠 (实测)。
-	if (PatrolSpeedMps > 0.f)
+	// §64 机动降级: MobilityScale=0 (半数以上行走件毁) → 平移冻结, 只剩被打。
+	if (PatrolSpeedMps > 0.f && MobilityScale > 0.f)
 	{
-		const float EffSpeed = PatrolSpeedMps * ((EvadeTimer > 0.f || SearchTimer > 0.f) ? 1.5f : 1.f);   // §42 规避 / §45 搜索 疾行 1.5×
+		const float EffSpeed = PatrolSpeedMps * MobilityScale * ((EvadeTimer > 0.f || SearchTimer > 0.f) ? 1.5f : 1.f);   // §42 规避 / §45 搜索 疾行 1.5×
 		// 单位换算显式注明: SpeedMps 是 m/s, Actor 坐标是 cm ⇒ ×100 (首版漏乘致 8cm/2s 蠕滞)
 		const FVector NewLoc = GetActorLocation() + GetActorForwardVector() * (EffSpeed * 100.f * DeltaSeconds);
 		SetActorLocation(NewLoc, /*bSweep*/ false, nullptr, ETeleportType::TeleportPhysics);
@@ -715,7 +768,8 @@ void AFpvCombatPlatform::Tick(float DeltaSeconds)
 
 	// 匀速偏航 → 绕出生点的圆巡逻 (半径=speed/yaw_rate); §42 规避期反向 (圆弧掉头游走);
 	// §45 搜索期接管: 限速 90°/s 转向枪声点 (疾行逼近, 窗口刷新则持续跟踪)
-	if (PatrolSpeedMps > 0.f)
+	// §64 瘫车不转向: 差速/步态靠行走机构, 机动归零同时冻结朝向 (只剩被打)
+	if (PatrolSpeedMps > 0.f && MobilityScale > 0.f)
 	{
 		if (SearchTimer > 0.f)
 		{

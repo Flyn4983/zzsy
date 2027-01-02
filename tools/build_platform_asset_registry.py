@@ -412,7 +412,11 @@ class AssetScanner:
             return "Foot"
         elif "hull" in name_lower or "body" in name_lower or "hull" in role_lower or "body" in role_lower:
             return "MainBody"
-        elif "weapon" in name_lower or "weapon" in role_lower:
+        elif ("weapon" in name_lower or "weapon" in role_lower
+              or "turret" in name_lower or "gun" in name_lower
+              or "barrel" in name_lower or "muzzle" in name_lower):
+            # §64 毁伤树口径: 炮塔/炮身/耳轴系骨骼原落 Unknown → 火控降级维度无件可降。
+            # 类型词表本就有 Weapon, 此处把命名推断补齐 (数据在生成器里长, 不进 registry 手改)
             return "Weapon"
         elif "battery" in name_lower or "battery" in role_lower:
             return "Battery"

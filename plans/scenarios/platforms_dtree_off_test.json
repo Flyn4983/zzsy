@@ -1,0 +1,49 @@
+{
+  "_comment": "§64 毁伤树对照编成: 与 platforms_dtree_test.json 几何/阵营/火力全同, 唯一差别=damage_tree 键不设 (缺省关=件毁只掉外观与整体损伤, 机动/火力/感知三维不动) → apc 全程 3m/s 不减速、两台射速不衰减、狗瞎了照样打。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "tank_pivot",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 200,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "faction": 3,
+      "engages": {
+        "range_m": 150,
+        "interval_s": 1.0,
+        "shot_damage": 10,
+        "engage_platforms": true
+      }
+    },
+    {
+      "platform_id": "apc-8x8",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 260,
+      "speed_mps": 3.0,
+      "patrol_radius_m": 15,
+      "engages": {
+        "range_m": 150,
+        "interval_s": 1.2,
+        "shot_damage": 10,
+        "engage_platforms": true
+      }
+    },
+    {
+      "platform_id": "dog-quad",
+      "count": 1,
+      "spawn_azimuth_deg": 96,
+      "spawn_radius_m": 265,
+      "speed_mps": 2.0,
+      "patrol_radius_m": 10,
+      "engages": {
+        "range_m": 150,
+        "interval_s": 1.8,
+        "shot_damage": 8,
+        "engage_platforms": true
+      }
+    }
+  ]
+}

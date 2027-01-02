@@ -363,6 +363,40 @@ enum class EPlatformComponentType : uint8
 	Other         = 99 UMETA(DisplayName = "其他")
 };
 
+// §64 毁伤树功能角色：部件毁 → 装备在哪个维度降级。角色**由 component_type 推导**
+// (不新增数据字段：新装备仍只需把 component_type 填对，零 C++ 改动)，命名推断的缺口
+// 在生成器侧补齐 (炮塔/炮身/耳轴原落 Unknown → 现推 Weapon)。
+enum class EPlatformDamageRole : uint8
+{
+	None        = 0,   // 毁了对功能没影响 (电池等；通信件另走 §43 单点面，不双计)
+	Mobility    = 1,   // 机动：轮/履带/腿/桨等 → 减速至瘫
+	FireControl = 2,   // 火控：武器/炮塔/耳轴 → 射速降直至停机
+	Sensor      = 3,   // 感知：雷达/光电/桅杆 → 交战视距缩短直至致盲
+};
+
+inline EPlatformDamageRole FpvDamageRoleOf(EPlatformComponentType T)
+{
+	switch (T)
+	{
+	// 行走/飞行机构。桨算机动：在局平台按同款积分移动，掉桨即掉机动能力
+	case EPlatformComponentType::Wheel:
+	case EPlatformComponentType::Track:
+	case EPlatformComponentType::TrackLink:
+	case EPlatformComponentType::Suspension:
+	case EPlatformComponentType::Leg:
+	case EPlatformComponentType::Joint:
+	case EPlatformComponentType::Foot:
+	case EPlatformComponentType::Rotor:
+	case EPlatformComponentType::Propeller:
+	case EPlatformComponentType::Motor:      return EPlatformDamageRole::Mobility;
+	case EPlatformComponentType::Weapon:     return EPlatformDamageRole::FireControl;
+	case EPlatformComponentType::Sensor:
+	case EPlatformComponentType::Camera:
+	case EPlatformComponentType::Radar:      return EPlatformDamageRole::Sensor;
+	default:                                 return EPlatformDamageRole::None;
+	}
+}
+
 // 单个平台部件：独立承载损伤、独立运动自由度、可挂载子部件
 USTRUCT(BlueprintType)
 struct FPVWAR_API FPlatformComponent

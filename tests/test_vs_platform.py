@@ -38,7 +38,7 @@ class TestAcquireLoop:
     def test_shared_nearest_bound(self):
         c = _read(PLAT)
         # BGD 提块外 (对装段读的是阵地段筛余的上界 → 全局最近), 且对装段用 D > BGD 剪
-        assert "float BGD = EngagementRangeCm;" in c.split("if (!Best && bEngagePosition)")[0]
+        assert "float BGD = EngagementRangeCm * SensorScale;" in c.split("if (!Best && bEngagePosition)")[0]
         assert "if (D > BGD) continue;" in self._vs()
 
     def test_fire_log_three_way(self):

@@ -78,7 +78,7 @@ class TestMagazine:
         assert body.index("MagLeft = MagSize;") < body.index("换弹完毕 (弹仓")
         # 闸门序: 盲射门 → 换弹禁火 → 冷却 (禁火在 FireCooldown 写入之前, 不白扣节拍)
         assert body.index("BlindLeft <= 0) return;") < body.index("if (ReloadLeft > 0.f) return;")
-        assert body.index("if (ReloadLeft > 0.f) return;") < body.index("FireCooldown = FireIntervalS;")
+        assert body.index("if (ReloadLeft > 0.f) return;") < body.index("FireCooldown = FireIntervalS /")
         # 实弹/盲射同扣 (共用尾段, 在枪声广播前)
         assert body.index("弹仓打空") > body.index("PLAT-BLIND")
         assert body.index("--MagLeft;") < body.index("PropagateGunfire();")

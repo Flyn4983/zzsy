@@ -1,0 +1,25 @@
+{
+  "_comment": "§64 机动冻结专证想定 (主对 platforms_dtree_test 的补证): 狗钉 az90/r230 (距 tank 30m) 无武装 (纯靶), tank 慢射低伤 (interval 1.0s / 3 伤) → 狗腿 (12hp, 4 件) 逐件掉而非一瞬齐掉, 感知件/父链传递 (腿→Body 0.3) 也让 Body 晚死 → 留出\"已瘫未死\"窗口给 FPV_PLATFORM_TRACE 采样 (want=0 且 net 恒定 = 平移与朝向双冻结)。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "tank_pivot",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 200,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "faction": 3,
+      "engages": { "range_m": 150, "interval_s": 1.0, "shot_damage": 3, "engage_platforms": true }
+    },
+    {
+      "platform_id": "dog-quad",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 230,
+      "speed_mps": 2.0,
+      "patrol_radius_m": 10,
+      "damage_tree": true
+    }
+  ]
+}

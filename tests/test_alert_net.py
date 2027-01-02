@@ -26,7 +26,9 @@ class TestEmitter:
         """受击→节流首发; 被毁→强发 (bForce=true)。"""
         c = _read(PLAT)
         apply_body = c.split("ApplyFpvDamage_Implementation")[1].split("\n}")[0]
-        assert 'else if (R.AppliedAmount > 0.f)' in apply_body
+        # §64 后形态: 承伤 else 块内 AppliedAmount>0 才告警 (毁伤树重算插在告警之前)
+        assert 'if (R.AppliedAmount > 0.f)' in apply_body
+        assert apply_body.index("RecomputeDamageTreeScales();") < apply_body.index('PropagateAlert(TEXT("被击"));')
         assert 'PropagateAlert(TEXT("被击"));' in apply_body
         dead_body = c.split("void AFpvCombatPlatform::DestroyPlatform()")[1].split("\n}")[0]
         assert 'PropagateAlert(TEXT("被毁"), true);' in dead_body

@@ -1,0 +1,37 @@
+{
+  "_comment": "§64 毁伤树功能降级冒烟编成 (缺省关的三维度全开一次): tank_pivot(阵营3 蓝) 钉 az90/r200 静态, apc-8x8(缺省阵营1 红) 钉 r260 距 60m 带 3m/s 慢巡 (patrol 15m → 全程 45~75m 不掉 LOS), dog-quad(红) 钉 az96/r265 慢巡。全部挂 damage_tree=true: ①机动 (apc 轮×8 / tank 轮×4+履带×2) → 存活比例, <50% 归零=平移与朝向双冻结 (FPV_PLATFORM_TRACE 的 want 直接可见 600→450→…); ②火控 (apc Turret+Gun / tank TurretRing+BarrelPivot, 现由生成器推为 Weapon) → 射速同比掉直至停机; ③感知 (狗 Head+Sensor_Mast) → 交战视距缩短直至致盲不开火。狗另带 §38 父链传递 (腿→Body 0.3) → 它先死, 机动/火力长证据由 apc/tank 出。对照 platforms_dtree_off_test.json 几何火力阵营全同, 唯一差=damage_tree 键不设 → 件毁只掉外观, 三维度全程 100%。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "tank_pivot",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 200,
+      "speed_mps": 0.0,
+      "patrol_radius_m": 0,
+      "faction": 3,
+      "damage_tree": true,
+      "engages": { "range_m": 150, "interval_s": 1.0, "shot_damage": 10, "engage_platforms": true }
+    },
+    {
+      "platform_id": "apc-8x8",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 260,
+      "speed_mps": 3.0,
+      "patrol_radius_m": 15,
+      "damage_tree": true,
+      "engages": { "range_m": 150, "interval_s": 1.2, "shot_damage": 10, "engage_platforms": true }
+    },
+    {
+      "platform_id": "dog-quad",
+      "count": 1,
+      "spawn_azimuth_deg": 96,
+      "spawn_radius_m": 265,
+      "speed_mps": 2.0,
+      "patrol_radius_m": 10,
+      "damage_tree": true,
+      "engages": { "range_m": 150, "interval_s": 1.8, "shot_damage": 8, "engage_platforms": true }
+    }
+  ]
+}

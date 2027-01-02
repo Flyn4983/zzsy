@@ -21,7 +21,7 @@
       "parts": [
         {
           "component_id": "Turret",
-          "component_type": "Unknown",
+          "component_type": "Weapon",
           "asset_path": "apc-8x8/apc-8x8.fbx",
           "parent_part_id": "",
           "relative_location": [
@@ -246,7 +246,7 @@
         },
         {
           "component_id": "Gun",
-          "component_type": "Unknown",
+          "component_type": "Weapon",
           "asset_path": "apc-8x8/apc-8x8.fbx",
           "parent_part_id": "",
           "relative_location": [
@@ -731,7 +731,7 @@
       "parts": [
         {
           "component_id": "Turret",
-          "component_type": "Unknown",
+          "component_type": "Weapon",
           "asset_path": "mrap-4x4/mrap-4x4.fbx",
           "parent_part_id": "",
           "relative_location": [
@@ -856,7 +856,7 @@
         },
         {
           "component_id": "Gun",
-          "component_type": "Unknown",
+          "component_type": "Weapon",
           "asset_path": "mrap-4x4/mrap-4x4.fbx",
           "parent_part_id": "",
           "relative_location": [
@@ -1111,7 +1111,7 @@
         },
         {
           "component_id": "TurretRing",
-          "component_type": "Unknown",
+          "component_type": "Weapon",
           "asset_path": "tank_pivot/tank_pivot.fbx",
           "parent_part_id": "",
           "relative_location": [
@@ -1236,7 +1236,7 @@
         },
         {
           "component_id": "BarrelPivot",
-          "component_type": "Unknown",
+          "component_type": "Weapon",
           "asset_path": "tank_pivot/tank_pivot.fbx",
           "parent_part_id": "",
           "relative_location": [

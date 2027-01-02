@@ -70,6 +70,13 @@ public:
 		ReloadS = FMath::Max(1.f, ReloadSec);
 	}
 
+	// ---- §64 毁伤树功能降级: 件毁不只是掉血/掉外观, 而是按角色扣功能 (机动/火控/感知)。
+	// 缺省关=存量零变 (件毁仍只走 §37 分体毁伤视觉), manifest "damage_tree": true 才开。
+	void ConfigureDamageTree(bool bEnable);
+	float GetMobilityScale() const { return MobilityScale; }
+	float GetFireScale() const { return FireScale; }
+	float GetSensorScale() const { return SensorScale; }
+
 	// ---- IFpvDamageable (桥接 FPlatformAssembly 毁伤树: 逐件结算+父链传递在基类)
 	virtual FFpvDamageResult ApplyFpvDamage_Implementation(const FFpvDamageRequest& Request) override;
 	virtual float GetHealthFraction_Implementation() const override;
@@ -164,5 +171,15 @@ private:
 	FFpvAmmoRow EngAmmoRow;                  // §46: ConfigureEngagement 解析缓存 (曳光存命/判径走行)
 	bool bEngagePosition = false;            // §54: engages.engage_position — 无空靶时还击阵地雷达站
 	bool bEngagePlatforms = false;           // §61: engages.engage_platforms — 无空靶时猎敌对阵营在局平台 (对装)
+	// ---- §64 毁伤树功能降级 (角色由 component_type 推导, 见 FpvDamageRoleOf):
+	// 三类件数在 ConfigureDamageTree 时清点, 件毁边沿重算比例。比例语义:
+	//   机动 = 存活/总数, <50% 归零 (半数行走机构毁=瘫, 拍定值登记);
+	//   火控 = 存活/总数 → 射击间隔 ÷比例 (0=停机); 感知 = 存活/总数 → 交战视距 ×比例 (0=致盲)。
+	// 无该类件 (总数 0) 恒为 1: 无此维度 = 不受此维度惩罚 (狗无炮 ≠ 狗打不了架被扣光)。
+	bool  bDamageTree = false;
+	float MobilityScale = 1.f;
+	float FireScale = 1.f;
+	float SensorScale = 1.f;
+	void  RecomputeDamageTreeScales(bool bFirstTime = false);   // 件毁边沿重算+降级日志 (仅 bDamageTree; 首算登记件数)
 	void  EngagementTick(float Dt);
 };
