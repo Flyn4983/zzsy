@@ -1,0 +1,9 @@
+{
+  "_comment": "§78 同圈暴露窗 A/B (X 直线): 红机从 AAA 反向 az280 r=420 低直进 (12m/s @15m 高), ~30s 才入 AAA 350m 视圈 (起飞保护 12s 先满); 不挂 HUNT_GUNS (红机猎 radar, AAA 扫描闸 HostileTo 天然吃阵营3)。取证: '[AAA] HIT FpvQuadPawn_N(阵营3)' 计数 = AAA 对直线机战果。对照 Y=red_drone_aaa_wobble.json (唯一变量=蛇形, 反转点加速度≈118m/s² 破坏 Mode0 CV 提前量前提)。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [],
+  "red_drones": [
+    { "count": 8, "faction": 3, "spawn_azimuth_deg": 280, "spawn_radius_m": 420, "mode": "attack",
+      "speed_mps": 12.0, "cruise_alt_m": 15.0 }
+  ]
+}

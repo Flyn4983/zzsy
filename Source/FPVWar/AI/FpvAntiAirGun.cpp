@@ -208,6 +208,34 @@ void AFpvTracerProjectile::BeginPlay()
 	SetLifeSpan(Life + 0.1f);   // 兜底: Tick 逻辑若断, 引擎也必须回收
 }
 
+// §78 两线段最近点 (Ericson RTCD 简化形): 供"弹步线段 × 目标步线段"双动判定, OutA/OutB 返回两线段最近点
+static void ClosestPtsSegSeg(const FVector& P1, const FVector& Q1, const FVector& P2, const FVector& Q2,
+	FVector& OutA, FVector& OutB)
+{
+	const FVector d1 = Q1 - P1, d2 = Q2 - P2, r = P1 - P2;
+	const float a = FVector::DotProduct(d1, d1), e = FVector::DotProduct(d2, d2);
+	const float f = FVector::DotProduct(d2, r);
+	float s = 0.f, t = 0.f;
+	if (a <= KINDA_SMALL_NUMBER && e <= KINDA_SMALL_NUMBER) { OutA = P1; OutB = P2; return; }
+	if (a <= KINDA_SMALL_NUMBER) { s = 0.f; t = FMath::Clamp(f / e, 0.f, 1.f); }
+	else
+	{
+		const float c = FVector::DotProduct(d1, r);
+		if (e <= KINDA_SMALL_NUMBER) { t = 0.f; s = FMath::Clamp(-c / a, 0.f, 1.f); }
+		else
+		{
+			const float b = FVector::DotProduct(d1, d2);
+			const float denom = a * e - b * b;
+			s = (denom > KINDA_SMALL_NUMBER) ? FMath::Clamp((b * f - c * e) / denom, 0.f, 1.f) : 0.f;
+			t = (b * s + f) / e;
+			if (t < 0.f) { t = 0.f; s = FMath::Clamp(-c / a, 0.f, 1.f); }
+			else if (t > 1.f) { t = 1.f; s = FMath::Clamp((b - c) / a, 0.f, 1.f); }
+		}
+	}
+	OutA = P1 + d1 * s;
+	OutB = P2 + d2 * t;
+}
+
 void AFpvTracerProjectile::Tick(float Dt)
 {
 	Super::Tick(Dt);
@@ -241,12 +269,17 @@ void AFpvTracerProjectile::Tick(float Dt)
 		{
 			if (!G->IsAliveFPV_Implementation()) { Destroy(); return; }   // §55 高炮中途被毁 → 同款回收
 		}
+		// §78 移动靶命中判定帧率无关化: 旧口径"目标中心每 tick 采一次样, 对弹步线段静态"——
+		// 无头试验场 tick ~4Hz 下 v靶·Dt≈4.5m ≫ 判径 0.45m, 动靶系统性全脱 (蓝机 hover 才 4/4)。
+		// 改弹步×目标步两线段判定, Dt→0 收敛原语义存量零变; 动速口径: 运动学机体读 Sim 解析速
+		// (SetActorLocation 位移 GetVelocity≈0 不可用), 其余走引擎速度。
 		const FVector T = Target->GetActorLocation();
-		const FVector Seg = To - From;
-		const float Len2 = Seg.SizeSquared();
-		const float S = Len2 > 1e-6f ? FMath::Clamp(FVector::DotProduct(T - From, Seg) / Len2, 0.f, 1.f) : 0.f;
-		const FVector Closest = From + Seg * S;
-		const float ApproachCm = float((Closest - T).Size());
+		const AFpvQuadPawn* QT = Cast<AFpvQuadPawn>(Target);
+		const FVector Tv = QT ? QT->GetWorldVelocityUe() : Target->GetVelocity();
+		FVector TA, TB;
+		ClosestPtsSegSeg(From, To, T, T + Tv * Dt, TA, TB);
+		const FVector Closest = (TA + TB) * 0.5f;
+		const float ApproachCm = float((Closest - TB).Size());
 		if (ApproachCm < BestApproachCm) { BestApproachCm = ApproachCm; }   // A/B 分级: 记录全程最近接近
 		if (ApproachCm <= HitRadiusCm + TargetRadiusCm)
 		{

@@ -58,3 +58,29 @@ class TestScenarios:
         for d in (oos, inr):
             assert d["platforms"][0]["patrol_radius_m"] == 0   # 静态几何确定性
             assert "engages" not in d["platforms"][0]          # 不还击, 因果纯净
+
+
+class TestFrameIndependentHit:
+    """§78 移动靶命中帧率无关化: 弹步×目标步两线段判定 (旧"目标中心每 tick 采样"
+    在 nullrhi ~4Hz 下 v靶·Dt≈4.5m ≫ 判径 0.45m, 动靶系统性全脱)"""
+
+    def _tick(self):
+        return _read(AAA).split("void AFpvTracerProjectile::Tick")[1].split("\n}\n")[0]
+
+    def test_segseg_helper_wired(self):
+        c = _read(AAA)
+        assert "static void ClosestPtsSegSeg(" in c
+        assert "ClosestPtsSegSeg(From, To, T, T + Tv * Dt, TA, TB);" in self._tick()
+
+    def test_old_static_sample_removed(self):
+        """旧口径 (目标中心对弹步线段单点投影) 不得复活"""
+        assert "FVector::DotProduct(T - From, Seg)" not in self._tick()
+
+    def test_velocity_source(self):
+        """机体走 Sim 解析速 (kinematic SetActorLocation 位移 GetVelocity≈0), 其余引擎速度"""
+        t = self._tick()
+        assert "QT ? QT->GetWorldVelocityUe() : Target->GetVelocity()" in t
+
+    def test_miss_grading_preserved(self):
+        """BestApproachCm 取证面语义保持 (resim_fire.py 的实测列依赖它)"""
+        assert "BestApproachCm" in self._tick()

@@ -280,3 +280,32 @@ class TestAttackProfile:
         assert "Cfg.WobbleHz > 0.f && Cfg.WobbleAmpM > 0.f && DistCm > 1500.f" in d
         assert "FMath::Sin(Tsec * Cfg.WobbleHz" in d
         assert "Cfg.PhaseSeed" in d
+
+
+class TestAbaScenario:
+    """§78 A/B 想定对防漂移: 直线/蛇形两文件除 wobble 键外必须逐字段一致,
+    且几何满足'先出保护窗再入视圈' (r/speed > 12s+裕量), 否则对照不成立"""
+
+    def _load(self):
+        import json
+        x = json.loads((REPO / "plans/scenarios/red_drone_aaa_straight.json").read_text(encoding="utf-8"))
+        y = json.loads((REPO / "plans/scenarios/red_drone_aaa_wobble.json").read_text(encoding="utf-8"))
+        return x["red_drones"][0], y["red_drones"][0]
+
+    def test_single_variable(self):
+        x, y = self._load()
+        for k in ("count", "faction", "spawn_azimuth_deg", "spawn_radius_m", "mode", "speed_mps", "cruise_alt_m"):
+            assert x[k] == y[k], k
+        assert "wobble_hz" not in x and "wobble_amp_m" not in x
+        assert y["wobble_hz"] > 0 and y["wobble_amp_m"] > 0
+
+    def test_geometry_clears_spawn_protect(self):
+        """AAA 起飞保护 12s: 首达视圈(350m)须晚于保护窗。距离从 AAA 阵地量非中心
+        (部署实测 @295m 方位110°): 红机反向生成 → 余弦定理。m78x 首轮教训:
+        r=130/25m/s 6s 撞阵, 高炮保护期内全程哑火零战果"""
+        x, _ = self._load()
+        import math
+        aaa_r, aaa_az = 295.0, 110.0
+        d = math.sqrt(x["spawn_radius_m"] ** 2 + aaa_r ** 2
+                      - 2 * x["spawn_radius_m"] * aaa_r * math.cos(math.radians(x["spawn_azimuth_deg"] - aaa_az)))
+        assert (d - 350.0) / x["speed_mps"] > 15.0   # 12s 保护 + 3s 余量

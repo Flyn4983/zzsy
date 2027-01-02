@@ -1,0 +1,9 @@
+{
+  "_comment": "§78 同圈暴露窗 A/B (Y 摆动): 与 red_drone_aaa_straight.json 全参一致, 仅加 wobble 0.5Hz/12m (横向峰速≈38m/s, 反转点加速度≈118m/s²)。假设: Y 组对红 '[AAA] HIT' 计数 < X——蛇形破坏 Mode0 单次提前量的匀速前提 (弹道飞行 0.5s 内目标偏离 CV 预测点 >10m)。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [],
+  "red_drones": [
+    { "count": 8, "faction": 3, "spawn_azimuth_deg": 280, "spawn_radius_m": 420, "mode": "attack",
+      "speed_mps": 12.0, "cruise_alt_m": 15.0, "wobble_hz": 0.5, "wobble_amp_m": 12.0 }
+  ]
+}
