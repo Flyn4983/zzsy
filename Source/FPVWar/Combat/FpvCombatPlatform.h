@@ -36,6 +36,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "FPV") FOnFpvPlatformDestroyed OnPlatformDestroyed;
 	void SetKillScore(int32 V) { KillScore = V; }
 
+	// ---- §42 邻域告警传播 (局部战术网): 半径内友邻受击/被毁 → 告警; 未交战者规避机动
+	void ConfigureAlertNetwork(float RadiusM) { AlertRadiusCm = RadiusM * 100.f; }
+
 	// ---- IFpvDamageable (桥接 FPlatformAssembly 毁伤树: 逐件结算+父链传递在基类)
 	virtual FFpvDamageResult ApplyFpvDamage_Implementation(const FFpvDamageRequest& Request) override;
 	virtual float GetHealthFraction_Implementation() const override;
@@ -88,6 +91,13 @@ private:
 	float FireCooldown = 0.f;
 	bool  bEngagingNow = false;                  // 咬上无人机边沿 → 威胁注册/解除 (THREAT 横幅同源)
 	int32 KillScore = 150;                       // §41 击毁赏金 (manifest score_value 覆写)
+
+	// ---- §42 告警网状态 (ConfigureAlertNetwork 写半径; 传播/接收见 cpp)
+	float AlertRadiusCm = 30000.f;               // manifest alert_radius_m (默认 300m 罩单环带)
+	float AlertTxCooldown = 0.f;                 // 本台发报节流 (逐发受击不连环告警; "被毁"强发)
+	float EvadeTimer = 0.f;                      // 规避剩余秒 (期内: 巡逻反转 + 1.5× 疾行)
+	void ReceiveAlert(const FString& FromId, const FString& Reason, float DistM);
+	void PropagateAlert(const FString& Reason, bool bForce = false);
 	static constexpr float ProjSpeedCmS = 9000.f;  // 弹速 90m/s (高炮同量级; 无弹种表, 弹默认判距)
 	void  EngagementTick(float Dt);
 };

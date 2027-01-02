@@ -102,7 +102,8 @@ class TestCombatPlatform:
         """在局机动: 自持前向积分米→cm(×100 单位钉——首版漏乘致 8cm/2s 蠕滞);
         前探避障带(150~400cm)+掉头冷却; 贴地拒收 >150cm 突变(楼顶误吸附实测)。"""
         s = _read(SRC)
-        assert "PatrolSpeedMps * 100.f * DeltaSeconds" in s
+        assert "EffSpeed * 100.f * DeltaSeconds" in s   # §42 后平移量走有效速度 (米→cm 换算不减)
+        assert "PatrolSpeedMps * (EvadeTimer > 0.f ? 1.5f : 1.f)" in s   # §42 疾行倍率挂 PatrolSpeedMps 口径
         assert "TurnCool" in s
         assert "FMath::Abs(DZ) <= 150.f" in s
         # 基类 PlatformTick 接管: 电源语义保留, 不再走 MoveComponent (无 MovementComponent

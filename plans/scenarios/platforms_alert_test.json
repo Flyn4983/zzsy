@@ -1,0 +1,28 @@
+{
+  "schema_version": "1.0.0",
+  "_comment": "§42 告警网冒烟专用编成 (FPV_PLATFORMS_JSON 指过来): apc 与双狗同环带(150~155m)+400m 告警半径 → 受击/被毁告警必然触达狗群, 狗规避(反向巡逻1.5×疾行)在 [PLAT-TRACE] 里确定性可见。仅测试用, 默认编成见 platforms_infield_default.json。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "apc-8x8",
+      "count": 1,
+      "ring_min_m": 150,
+      "ring_max_m": 155,
+      "speed_mps": 4.0,
+      "patrol_radius_m": 40,
+      "engages": { "range_m": 150, "interval_s": 1.2, "shot_damage": 6 },
+      "score_value": 200,
+      "alert_radius_m": 400
+    },
+    {
+      "platform_id": "dog-quad",
+      "count": 2,
+      "ring_min_m": 150,
+      "ring_max_m": 155,
+      "speed_mps": 1.8,
+      "patrol_radius_m": 18,
+      "score_value": 80,
+      "alert_radius_m": 400
+    }
+  ]
+}

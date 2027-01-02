@@ -1050,6 +1050,8 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 		if ((*Eo)->TryGetNumberField(TEXT("ring_min_m"), D))      RingMinM = static_cast<float>(D);
 		if ((*Eo)->TryGetNumberField(TEXT("ring_max_m"), D))      RingMaxM = static_cast<float>(D);
 		if ((*Eo)->TryGetNumberField(TEXT("score_value"), D))     ScoreValue = FMath::Clamp(static_cast<int32>(D), 0, 10000);
+		float AlertRadiusM = 300.f;   // §42 告警网半径 (受击/被毁向此半径内友邻发报)
+		if ((*Eo)->TryGetNumberField(TEXT("alert_radius_m"), D)) AlertRadiusM = static_cast<float>(D);
 		// §40 火力段 (可选): "engages": {range_m, interval_s, shot_damage} → 缺省=不武装。
 		// 新装备武装与否纯配置, 零 C++ 改动 (tank 直射/apc 速射/狗无武装侦察 同一清单表达)
 		bool bEngEntry = false;
@@ -1090,6 +1092,7 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 			if (bEngEntry) P->ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg);   // §40 火力入配置面 (置后: BeginPlay 后 PlatformId 已定, 日志带名)
 			P->SetKillScore(ScoreValue);   // §41 战果入账: 击毁走固定靶同款计分/折现/播报管线 (清场判定不含平台)
 			P->OnPlatformDestroyed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleTargetDestroyed);
+			P->ConfigureAlertNetwork(AlertRadiusM);   // §42 邻域告警网 (受击/被毁发报半径)
 			InFieldPlatforms.Add(P);
 			++Spawned;
 		}

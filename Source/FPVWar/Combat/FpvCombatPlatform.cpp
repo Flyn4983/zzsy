@@ -162,7 +162,11 @@ FFpvDamageResult AFpvCombatPlatform::ApplyFpvDamage_Implementation(const FFpvDam
 	if (IsPlatformDestroyed())
 	{
 		R.bDestroyed = true;
-		DestroyPlatform();
+		DestroyPlatform();   // §42 "被毁"告警在其内强发 (不走节流)
+	}
+	else if (R.AppliedAmount > 0.f)
+	{
+		PropagateAlert(TEXT("被击"));   // §42 首发触发即告警, 2.5s 内连发不再连环报
 	}
 	const FPlatformComponent* Dbg = PlatformAssembly.GetComponent(PartId);
 	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 部件承伤 part=%s amount=%.0f destroyed=%d overall=%.0f%% crit=%d fully=%d dmg=%.0f/%.0f"),
@@ -220,6 +224,7 @@ void AFpvCombatPlatform::DestroyPlatform()
 	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 整体摧毁 overall=%.0f%% parts_flung=%d 残骸存留 5s"),
 		*PlatformId, GetOverallDamageRatio() * 100.f, FlungParts.Num());
 	OnPlatformDestroyed.Broadcast(this, KillScore);   // §41 战果入账 (计分/折现/播报走固定靶同款管线)
+	PropagateAlert(TEXT("被毁"), true);               // §42 死讯强发 (不走节流)
 	// 残骸期不再开火; 咬上态立即解除威胁注册 (不等 5s 回收的惰性剪枝, THREAT 横幅即刻退)
 	if (bEngagingNow)
 	{
@@ -309,6 +314,41 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 		*PlatformId, BestD / 100.f, ShotDamage, T * 1000.f);
 }
 
+// ---- §42 邻域告警传播 (局部战术网): 受击/被毁向半径内友邻发报。行为分档——
+// 交战中保持攻击姿态不跑 (否则全队被一发弹钓走), 未交战者规避机动 (反向巡逻+疾行)。
+void AFpvCombatPlatform::PropagateAlert(const FString& Reason, bool bForce)
+{
+	if (!bForce && AlertTxCooldown > 0.f) return;   // 逐发受击只报首发; "被毁"强发
+	AlertTxCooldown = 2.5f;
+	UWorld* W = GetWorld();
+	if (!W) return;
+	int32 Notified = 0;
+	for (TActorIterator<AFpvCombatPlatform> It(W); It; ++It)
+	{
+		AFpvCombatPlatform* N = *It;
+		if (!N || N == this || !N->IsAliveFPV_Implementation()) continue;   // 自己/残骸不报
+		const float D = static_cast<float>(FVector::Dist2D(N->GetActorLocation(), GetActorLocation()));
+		if (D > AlertRadiusCm) continue;
+		N->ReceiveAlert(PlatformId, Reason, D / 100.f);
+		++Notified;
+	}
+	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 告警传播(%s) 半径=%.0fm 友邻知会=%d"),
+		*PlatformId, *Reason, AlertRadiusCm / 100.f, Notified);
+}
+
+void AFpvCombatPlatform::ReceiveAlert(const FString& FromId, const FString& Reason, float DistM)
+{
+	if (bEngagingNow)
+	{
+		UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 告警: %s %s (%.0fm) 保持交战"),
+			*PlatformId, *FromId, *Reason, DistM);
+		return;   // 咬上无人机的不跑: 告警只入日志, 攻击姿态不动
+	}
+	EvadeTimer = 6.f;
+	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 告警: %s %s (%.0fm) → 规避: 巡逻反转 1.5×疾行 6s"),
+		*PlatformId, *FromId, *Reason, DistM);
+}
+
 // ════════════════════════ 巡逻 + 贴地 ════════════════════════
 
 void AFpvCombatPlatform::PlatformTick(float DeltaTime)
@@ -323,17 +363,27 @@ void AFpvCombatPlatform::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);   // 基类: MotionState 同步 (PlatformTick 已被本类接管)
 	if (bDestroyedPlatform || !GetWorld()) return;
 
+	// §42 告警网状态衰减: 发报节流 + 规避窗口 (到期边沿打一行恢复日志)
+	AlertTxCooldown = FMath::Max(0.f, AlertTxCooldown - DeltaSeconds);
+	if (EvadeTimer > 0.f)
+	{
+		EvadeTimer = FMath::Max(0.f, EvadeTimer - DeltaSeconds);
+		if (EvadeTimer <= 0.f)
+			UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 规避结束, 恢复常态巡逻"), *PlatformId);
+	}
+
 	// 自持前向积分 (在局机动): 确定性步进 + 前探避障 + 贴地。与 Python 镜像"沿朝向按
 	// m/s 平移"语义一致; sweep 移动在无 MovementComponent 的 Pawn 上不可靠 (实测)。
 	if (PatrolSpeedMps > 0.f)
 	{
+		const float EffSpeed = PatrolSpeedMps * (EvadeTimer > 0.f ? 1.5f : 1.f);   // §42 规避疾行 1.5×
 		// 单位换算显式注明: SpeedMps 是 m/s, Actor 坐标是 cm ⇒ ×100 (首版漏乘致 8cm/2s 蠕滞)
-		const FVector NewLoc = GetActorLocation() + GetActorForwardVector() * (PatrolSpeedMps * 100.f * DeltaSeconds);
+		const FVector NewLoc = GetActorLocation() + GetActorForwardVector() * (EffSpeed * 100.f * DeltaSeconds);
 		SetActorLocation(NewLoc, /*bSweep*/ false, nullptr, ETeleportType::TeleportPhysics);
-		MotionState.Velocity = GetActorForwardVector() * PatrolSpeedMps;
+		MotionState.Velocity = GetActorForwardVector() * EffSpeed;
 		if (bTraceMotion)
 		{
-			WantAccum += PatrolSpeedMps * 100.f * DeltaSeconds;
+			WantAccum += EffSpeed * 100.f * DeltaSeconds;
 			if (FVector::Dist2D(GetActorLocation(), NewLoc) > 1.f) ++MoveFailCount;
 			PrevPost = GetActorLocation();
 			bPrevPostValid = true;
@@ -354,10 +404,12 @@ void AFpvCombatPlatform::Tick(float DeltaSeconds)
 		}
 	}
 
-	// 匀速偏航 → 绕出生点的圆巡逻 (半径=speed/yaw_rate)
+	// 匀速偏航 → 绕出生点的圆巡逻 (半径=speed/yaw_rate); §42 规避期反向 (圆弧掉头游走)
 	if (PatrolSpeedMps > 0.f && PatrolRadiusM > 0.f)
 	{
-		AddActorWorldRotation(FRotator(0.f, FMath::RadiansToDegrees(PatrolSpeedMps / PatrolRadiusM) * DeltaSeconds, 0.f));
+		const float EffSpeed = PatrolSpeedMps * (EvadeTimer > 0.f ? 1.5f : 1.f);
+		const float YawSign = EvadeTimer > 0.f ? -1.f : 1.f;
+		AddActorWorldRotation(FRotator(0.f, YawSign * FMath::RadiansToDegrees(EffSpeed / PatrolRadiusM) * DeltaSeconds, 0.f));
 	}
 
 	// 贴地 + 障碍规避: 向下 WorldStatic 射线 (L_Gen 真实地形/程序地形通用), 半高间隙。
