@@ -717,6 +717,7 @@ FFpvMissionDef AFpvWarGameMode::SpawnTargetsForMission(const FFpvMissionDef& Def
 		AFpvAntiAirGun* Gun = W->SpawnActor<AFpvAntiAirGun>(Loc, Xf.Rotator(), SP);
 		if (Gun) UE_LOG(LogTemp, Display, TEXT("[AAA] gun #%d deployed @ %.0fm bearing %.0f°"), g,
 			295.f, 90.f + 20.f * (g + 1));
+		if (Gun) Gun->OnGunDestroyed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleTargetDestroyed);   // §57 击毁入账 (FcTestGun 靶场架不绑)
 		// §50/§53 三向对抗配置面: 高炮对地搜猎视距 = env FPV_AAA_SURFACE_M > manifest
 		// "position".aaa_surface_m (默认全不设=只打空, 存量零变)
 		{

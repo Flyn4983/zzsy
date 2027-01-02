@@ -96,6 +96,11 @@ static AActor* PickEngageTarget(UWorld* W, const FVector& From)
 	};
 	for (TActorIterator<AFpvTargetActor> It(W); It; ++It) Feed(*It);
 	for (TActorIterator<AFpvCombatPlatform> It(W); It; ++It) Feed(*It);
+	// §57 猎杀任务目标语义: 高炮进候选面 (threat 层 0 与雷达同层, 层内取最近)。
+	// env FPV_HUNT_GUNS 把闸, 默认关=出厂演示"咬最近雷达"存量零变 (高炮会还手,
+	// 自动演示机体撞炮口——开闸是试验场选择, 不是出厂默认)
+	static const bool bHuntGuns = !FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_HUNT_GUNS")).IsEmpty();
+	if (bHuntGuns) for (TActorIterator<AFpvAntiAirGun> It(W); It; ++It) Feed(*It);
 	if (Best) UE_LOG(LogTemp, Display, TEXT("[ENG] ▶ 出击目标 = %s (类=%d 距=%.0fm)"), *FpvEngage::Label(Best), BestCls, BestD / 100.f);
 	return Best;
 }

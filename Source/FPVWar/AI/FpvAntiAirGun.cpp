@@ -492,6 +492,7 @@ void AFpvAntiAirGun::KillGun()
 	SetActorRotation(FRotator(0.f, GetActorRotation().Yaw, 78.f));   // 灰盒顶翻姿态
 	UE_LOG(LogTemp, Display, TEXT("[AAA] 高炮被摧毁 (阵地资产损失) @ (%.0f,%.0f)"),
 		GetActorLocation().X / 100.f, GetActorLocation().Y / 100.f);
+	OnGunDestroyed.Broadcast(this, KillScore);   // §57 战果账 (GameMode 绑 HandleTargetDestroyed; 未绑零副作用)
 }
 
 // §56 电子对抗: 预警**接收端**静默——环内炮拒绝被雷达喂 (§48-③ 敌侧预警网接干扰)。

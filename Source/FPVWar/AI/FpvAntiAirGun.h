@@ -17,6 +17,10 @@ class UStaticMeshComponent;
 class UPointLightComponent;
 class UDataTable;
 
+// §57 战果账: 高炮击毁走固定靶/平台同款计分管线 (HandleTargetDestroyed(AActor*, int32)
+// 签名兼容; 清场判定不含高炮——§41 平台同款边界)
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnFpvGunDestroyed, AActor*, DestroyedGun, int32, ScoreValue);
+
 /** 曳光弹: 小球(3cm)+点光曳光, 直线运动, 球形 Overlap 判定; 命中无人机 → ApplyFpvDamage(25, Kinetic) */
 UCLASS()
 class AFpvTracerProjectile : public AActor
@@ -92,6 +96,9 @@ public:
 	float MaxHealth = 200.f;              // 拍定值登记: ≈平台(AP 60) 4 发 (雷达站 250 同量级)
 	float Health = 200.f;                 // BeginPlay 对齐 MaxHealth
 	bool bGunDestroyed = false;
+	// §57 战果账: 击毁播报+计分 (拍定登记: 高炮 100, 雷达站 150/平台 manifest 同款管线)
+	UPROPERTY(BlueprintAssignable, Category = "FPV") FOnFpvGunDestroyed OnGunDestroyed;
+	int32 KillScore = 100;
 	// ---- IFpvDamageable (最小阵营口径: 阵地资产只吃"平台系"弹, 见曳光弹扫掠面)
 	virtual FFpvDamageResult ApplyFpvDamage_Implementation(const FFpvDamageRequest& Request) override;
 	virtual float GetHealthFraction_Implementation() const override;

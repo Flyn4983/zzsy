@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "Combat/FpvTargetActor.h"     // GetLockPoint() / TargetKind
 #include "Combat/FpvCombatPlatform.h"  // GetPlatformId()
+#include "../AI/FpvAntiAirGun.h"       // §57 高炮=可猎阵地资产 (Label/ThreatClass 分发)
 #include "FpvDamageTypes.h"       // UFpvDamageable / Execute_ 桥 (FPVFlight 插件, PublicIncludePaths)
 
 namespace FpvEngage
@@ -17,6 +18,7 @@ namespace FpvEngage
 	{
 		if (const AFpvTargetActor* T = Cast<AFpvTargetActor>(A))
 			return T->TargetKind == TEXT("radar") ? 0 : 2;
+		if (A->IsA<AFpvAntiAirGun>()) return 0;   // §57 高炮=与雷达同 threat 层 (候选面另由 FPV_HUNT_GUNS 把闸, 默认不进池)
 		if (A->GetClass()->ImplementsInterface(UFpvDamageable::StaticClass()))
 			return 1;   // 在局作战平台等移动作战单元
 		return 3;
@@ -40,6 +42,7 @@ namespace FpvEngage
 	{
 		if (const AFpvTargetActor* T = Cast<AFpvTargetActor>(A)) return T->TargetKind.ToString();
 		if (const AFpvCombatPlatform* P = Cast<AFpvCombatPlatform>(A)) return P->GetPlatformId();
+		if (A->IsA<AFpvAntiAirGun>()) return TEXT("高炮");   // §57 击毁播报/THREAT 横幅/ENG 日志同名 (原兜底 actor 名取证断链)
 		return A->GetName();
 	}
 
