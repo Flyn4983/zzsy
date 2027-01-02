@@ -50,6 +50,13 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "FPV|War") TMap<int32, int32> FactionKills;
 	UPROPERTY(BlueprintReadOnly, Category = "FPV|War") TMap<int32, int32> FactionLosses;
 
+	// §68 AAR 战后报告 (§63-②/§65-②/§66-① 三挂账并闭): 任务终局瞬间成稿——
+	// 战役账本 (§67) **差值 = 单局战果**、分数取单局差、经济取现值快照。
+	// 全量行进 [AAR] 日志 (nullrhi 取证面), HUD 结算面板读 LastAarLines
+	// (BeginMission 清空 = 面板自然收起; COMPLETE 3s 后随下一任务退场)。
+	UPROPERTY(BlueprintReadOnly, Category = "FPV|War") TArray<FString> LastAarLines;
+	UPROPERTY(BlueprintReadOnly, Category = "FPV|War") float AarAtTime = -100.f;   // 成稿锚 (HUD 一次性取证按此键)
+
 	// ---- P4 任务循环状态 (HUD 读取)
 	UPROPERTY(BlueprintReadOnly, Category = "FPV|War") int32 MissionIndex = 0;
 	UPROPERTY(BlueprintReadOnly, Category = "FPV|War") bool bMissionActive = false;
@@ -80,6 +87,11 @@ private:
 	UFUNCTION() void HandleTargetDestroyed(AActor* Target, int32 ScoreValue);
 	UFUNCTION() void HandleEconomyChanged(FName What);
 	void CheckMissionState();
+	/** §68 任务终局成稿 AAR: 单局战果 (战役账本差值) + 经济快照 → [AAR] 日志 + LastAarLines */
+	void EmitAar(bool bComplete);
+	int32 ScoreAtMissionStart = 0;             // §68 任务开局分数 (AAR 取差=单局战果)
+	float MissionStartReal = 0.f;              // §68 任务开局 RealTime (AAR 用时)
+	TMap<int32, int32> LedgerK0, LedgerL0;     // §68 开局战役账本快照 (差值剔掉往轮累计)
 	/** 场上是否还有活机体 (任意未击毁 AFpvQuadPawn) */
 	AFpvQuadPawn* GetLiveQuad() const;
 	/** 机体损失记账: [ECON] quad lost → 判定失败 / 自动派下一架 */

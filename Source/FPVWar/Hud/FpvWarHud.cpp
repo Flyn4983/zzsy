@@ -484,6 +484,28 @@ void AFpvWarHud::DrawMissionPanel(float Sc)
 			UE_LOG(LogTemp, Display, TEXT("[HUD扰] 受扰指示上线 受扰=%d/阵地传感=%d"), JamN, JamTot);
 		}
 	}
+
+	// §68 结算面板: 任务终局 (COMPLETE/FAILED) 且 AAR 已成稿才画——BeginMission 清行
+	// 即整块退场 (COMPLETE 3s 后随下一任务消失, FAILED 挂到进程终)。头行琥珀, 明细白。
+	if ((GM->bMissionComplete || GM->bMissionFailed) && GM->LastAarLines.Num() > 0)
+	{
+		constexpr int32 MaxAarRows = 5;
+		const int32 N = FMath::Min(GM->LastAarLines.Num(), MaxAarRows);
+		for (int32 i = 0; i < N; ++i)
+		{
+			TxtLocal(Canvas, GM->LastAarLines[i], X, RowY,
+				i == 0 ? FLinearColor(1.f, 0.85f, 0.2f, 0.95f) : FLinearColor(0.9f, 0.95f, 1.f, 0.9f), 0.8f, false);
+			RowY += 17.f * Sc;
+		}
+		// 一次性取证 (按成稿锚, §65 同款通道): 证明结算分支在真渲染里被执行过
+		static float sAarLoggedAt = -1.f;
+		if (GM->AarAtTime != sAarLoggedAt)
+		{
+			sAarLoggedAt = GM->AarAtTime;
+			UE_LOG(LogTemp, Display, TEXT("[HUD账] 结算面板上线 行数=%d 结果=%s"),
+				GM->LastAarLines.Num(), GM->bMissionComplete ? TEXT("达成") : TEXT("未竟"));
+		}
+	}
 }
 
 void AFpvWarHud::DrawSignalBar(float Sc)

@@ -501,6 +501,13 @@ void AFpvWarGameMode::BeginMission(int32 Index)
 	MissionIndex = Index;
 	bMissionComplete = false;
 	bMissionFailed = false;
+	// §68 AAR 快照: 分数/时锚/§67 战役账本——结算取差 = 单局战果 (往轮累计不重复入报);
+	// 同时清结算面板行 (上一局 AAR 随新任务退场)
+	ScoreAtMissionStart = Score;
+	MissionStartReal = W->GetRealTimeSeconds();
+	LedgerK0 = FactionKills;
+	LedgerL0 = FactionLosses;
+	LastAarLines.Reset();
 
 	const FFpvMissionDef Def = MissionDef(Index);
 
@@ -1107,6 +1114,7 @@ void AFpvWarGameMode::CheckMissionState()
 	{
 		bMissionActive = false;
 		bMissionComplete = true;
+		EmitAar(true);   // §68 结算报告 (先于 Save: 报告读账本/钱袋现值, Save 不动它们仅顺序直觉)
 		const int32 Credits = GetEconomy() ? GetEconomy()->GetCredits() : 0;
 		UE_LOG(LogTemp, Display, TEXT("[MISSION] #%d COMPLETE  score=%d  credits=%d"), MissionIndex, Score, Credits);
 		if (UFpvEconomySubsystem* Econ = GetEconomy()) Econ->Save(MissionIndex + 1);
@@ -1119,9 +1127,43 @@ void AFpvWarGameMode::CheckMissionState()
 	{
 		bMissionActive = false;
 		bMissionFailed = true;
+		EmitAar(false);   // §68 未竟也成稿 (战果/账本照记, 只是没打到清场)
 		UE_LOG(LogTemp, Display, TEXT("[MISSION] #%d FAILED  库存耗尽且目标未清 (score=%d)"), MissionIndex, Score);
 		if (UFpvEconomySubsystem* Econ = GetEconomy()) Econ->Save(MissionIndex);
 	}
+}
+
+// §68 AAR 战后报告 (§63-②/§65-②/§66-① 三挂账并闭): 任务终局瞬间成稿。
+// 口径: 分数=单局差 (Score 是生涯账); 阵营行=§67 战役账本**差值** (剔掉往轮累计,
+// 双边并集升序, 本局零变阵营不占行); 经济=现值快照。全行 [AAR] 前缀日志
+// (nullrhi 取证面) + LastAarLines (HUD 结算面板消费, BeginMission 清)。
+void AFpvWarGameMode::EmitAar(bool bComplete)
+{
+	UWorld* W = GetWorld();
+	const FFpvMissionDef Def = MissionDef(MissionIndex);
+	const float Elapsed = W ? static_cast<float>(W->GetRealTimeSeconds() - MissionStartReal) : 0.f;
+	LastAarLines.Reset();
+	LastAarLines.Add(FString::Printf(TEXT("══ 任务#%d「%s」%s · 用时 %.0fs ══"),
+		MissionIndex, *Def.Name, bComplete ? TEXT("达成") : TEXT("未竟"), Elapsed));
+	LastAarLines.Add(FString::Printf(TEXT("本局战果 %+d 分 (生涯 %d)"), Score - ScoreAtMissionStart, Score));
+	TSet<int32> Facs;
+	for (const TPair<int32, int32>& K : FactionKills) Facs.Add(K.Key);
+	for (const TPair<int32, int32>& K : FactionLosses) Facs.Add(K.Key);
+	TArray<int32> Sorted = Facs.Array();
+	Sorted.Sort();
+	for (const int32 F : Sorted)
+	{
+		const int32 DK = FactionKills.FindRef(F) - LedgerK0.FindRef(F);
+		const int32 DL = FactionLosses.FindRef(F) - LedgerL0.FindRef(F);
+		if (DK == 0 && DL == 0) continue;
+		LastAarLines.Add(FString::Printf(TEXT("阵营%d  杀 +%d  损 +%d"), F, DK, DL));
+	}
+	if (const UFpvEconomySubsystem* Econ = GetEconomy())
+		LastAarLines.Add(FString::Printf(TEXT("钱袋 %d credits · 库存 ×%d"),
+			Econ->GetCredits(), Econ->GetStock(StockKeyFpv)));
+	AarAtTime = W ? static_cast<float>(W->GetRealTimeSeconds()) : 0.f;
+	for (const FString& Line : LastAarLines)
+		UE_LOG(LogTemp, Display, TEXT("[AAR] %s"), *Line);
 }
 
 FString AFpvWarGameMode::GetCurrentMissionName() const
