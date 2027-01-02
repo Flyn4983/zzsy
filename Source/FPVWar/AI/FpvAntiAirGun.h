@@ -96,6 +96,10 @@ public:
 	float MaxHealth = 200.f;              // 拍定值登记: ≈平台(AP 60) 4 发 (雷达站 250 同量级)
 	float Health = 200.f;                 // BeginPlay 对齐 MaxHealth
 	bool bGunDestroyed = false;
+	// §58 弹道射程门: 雷达看得远≠炮打得着 (§52-③ "物理面裁"转正, 白烧弹药也是损耗口径)
+	float SurfaceBallisticReachCm() const;   // 包络 = 弹速×存命×0.95 安全折 (散布锥/末端失速, 拍定登记)
+	bool bSurfRejectLogged = false;          // 拒接管边沿日志态 (雷达每拍都喂, 防刷屏)
+	bool bSurfFireCutLogged = false;         // 咬住后越界停火边沿态
 	// §57 战果账: 击毁播报+计分 (拍定登记: 高炮 100, 雷达站 150/平台 manifest 同款管线)
 	UPROPERTY(BlueprintAssignable, Category = "FPV") FOnFpvGunDestroyed OnGunDestroyed;
 	int32 KillScore = 100;

@@ -551,6 +551,21 @@ void AFpvAntiAirGun::NotifyRadarSurface_Implementation(AFpvCombatPlatform* Plat)
 	if (JamBlocksRadarFeed()) return;   // §56 干扰致盲: 地面通报同样拒收
 	if (!Plat || !Plat->IsAliveFPV_Implementation()) return;
 	if (Target || SurfaceTarget || SurfaceSightCm <= 0.f) return;
+	// ⑤ §58 弹道射程门: 超包络拒接管 (边沿日志一次防刷屏; 可行边沿复位)。
+	// §52 "接管距离不受自家视距限"保持——弹够不够由包络裁, 从暗裁转明裁。
+	const float FeedDist = float((Plat->GetActorLocation() - FireOrigin()).Size());
+	if (FeedDist > SurfaceBallisticReachCm())
+	{
+		if (!bSurfRejectLogged)
+		{
+			bSurfRejectLogged = true;
+			UE_LOG(LogTemp, Display, TEXT("[AAA] 拒接管(超弹道包络) plat=%s 距=%.0fm > 射程≈%.0fm (存命%.1fs×弹速%.0fm/s)"),
+				*Plat->GetPlatformId(), FeedDist / 100.f, SurfaceBallisticReachCm() / 100.f,
+				Ammo.TracerLifeS, ProjSpeedCmS / 100.f);
+		}
+		return;
+	}
+	bSurfRejectLogged = false;
 	SurfaceTarget = Plat;
 	SurfBurstLeft = BurstRounds;
 	SurfLosTimer = 0.f;
@@ -865,6 +880,14 @@ void AFpvAntiAirGun::FireBurstTick(float Dt)
 // 无我识别: 在局平台一律视为敌 (部署方编成责任, 与 §40 平台"反猎我方无人机"对偶,
 // 三向闭环)。火控走 Mode0 同款单次提前 (平台 ≤~6m/s, 380m/s 弹下提前量 <5m, 不配 Kalman)。
 
+// §58 弹道射程包络: 曳光弹存命期内飞不到的距离不该开火 (§52-③ "物理面裁"转正)。
+// 包络=弹速×存命×0.95 (安全折: 散布锥拉长弹道+末端失速, 拍定登记); 弹种换行
+// (HE 300m/s 短存命 vs AP 380m/s) 射程随动——试验场换弹即换包络, 零新参数。
+float AFpvAntiAirGun::SurfaceBallisticReachCm() const
+{
+	return ProjSpeedCmS * Ammo.TracerLifeS * 0.95f;
+}
+
 void AFpvAntiAirGun::ScanAndAcquireSurface()
 {
 	UWorld* W = GetWorld();
@@ -879,6 +902,7 @@ void AFpvAntiAirGun::ScanAndAcquireSurface()
 		const FVector T = P->GetActorLocation();
 		const float Dist = float((T - Base).Size());
 		if (Dist > BestDist) continue;
+		if (Dist > SurfaceBallisticReachCm()) continue;   // §58 超弹道包络不进候选 (与 LOS 滤同族静默)
 		// LOS: 命中目标自身或完全无阻挡都算通视 (平台 BlockAll 碰撞体天然可挡)
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(FpvAaaSurfLos), false, this);
 		for (TActorIterator<AFpvFlightField> FIt(W); FIt; ++FIt) Params.AddIgnoredActor(*FIt);
@@ -966,6 +990,18 @@ float AFpvAntiAirGun::SurfaceAimErrorDeg() const
 void AFpvAntiAirGun::SurfaceFireTick(float Dt)
 {
 	if (!SurfaceTarget) return;
+
+	// §58 咬住后巡逻越界: 停火不停望 (边沿日志; 转回来自动续射——LOS 断链才脱望)
+	if (float((SurfaceTarget->GetActorLocation() - FireOrigin()).Size()) > SurfaceBallisticReachCm())
+	{
+		if (!bSurfFireCutLogged)
+		{
+			bSurfFireCutLogged = true;
+			UE_LOG(LogTemp, Display, TEXT("[AAA] 超弹道包络停火 (射程≈%.0fm)"), SurfaceBallisticReachCm() / 100.f);
+		}
+		return;
+	}
+	bSurfFireCutLogged = false;
 
 	if (SurfReloadLeft > 0.f)
 	{

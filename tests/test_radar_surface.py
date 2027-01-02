@@ -63,9 +63,13 @@ class TestGunAcceptance:
         assert "src=radar" in f
 
     def test_distance_not_gated_by_own_sight(self):
-        # 接管不复查 SurfaceSightCm 距离上限 (预警网=看得远; 弹道够不到由物理面自然丢)
+        # 接管不复查 SurfaceSightCm 距离上限 (预警网=看得远)。§58 修订: 唯一的距离门
+        # = 弹道射程包络 SurfaceBallisticReachCm (弹够不够), SurfaceSightCm 只留
+        # <=0 主开关一票否决——原"物理面自然丢"转正为明裁 (test_ballistic_gate 详钉)
         f = self._impl()
-        assert "Dist >" not in f and "BestDist" not in f   # 无自家视距门, 只在日志里报距
+        assert "BestDist" not in f                          # 无自扫同款视距候选环
+        assert "SurfaceSightCm >" not in f                  # 视距只作主开关不作距离门
+        assert "FeedDist > SurfaceBallisticReachCm()" in f  # §58 唯一距离门=包络
 
 
 class TestConfigPlane:

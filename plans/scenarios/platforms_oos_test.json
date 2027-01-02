@@ -1,0 +1,15 @@
+{
+  "_comment": "§58 超远喂靶弹道射程门冒烟编成: apc 钉位 az90/r900 → 雷达(0,300)可探(env FPV_RADAR_SURFACE_M=1500, 距600m) 但炮距≈631/700m > AP_35MM 包络≈541m (380m/s×存命1.5s×0.95) → 唯一喂靶路被射程门拒。FPV_AAA_SURFACE_M=50 自家视距给小=自扫零染指, 因果纯净。对照 platforms_inrange_test.json (r200, 炮距127m<包络)。仅测试用。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "apc-8x8",
+      "count": 1,
+      "spawn_azimuth_deg": 90,
+      "spawn_radius_m": 900,
+      "speed_mps": 0.5,
+      "patrol_radius_m": 0,
+      "score_value": 200
+    }
+  ]
+}
