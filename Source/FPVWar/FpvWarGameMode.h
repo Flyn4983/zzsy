@@ -117,6 +117,8 @@ private:
 	float TestElapsed = 0.f;
 	/** §36 冒烟钩子: FPV_TEST_PLATFORM_ZAP 两段打靶 (150 部件伤 → 600 整体摧毁) */
 	void TestPlatformZap();
+	void TestLosBlockSetup();   // §44 冒烟: FPV_TEST_LOS_BLOCK → 武装平台枪口罩 WorldStatic 遮断罩
+	FTimerHandle LosTestTimer;  // §44 独立把手 (TestTimer 与 PLAT_FIRE/ZAP 钩子互斥占用)
 	int32 ZapPhase = 0;
 	bool bSuicideHook = false, bSuicideDone = false;
 	bool bKillAllHook = false, bKillAllDone = false;

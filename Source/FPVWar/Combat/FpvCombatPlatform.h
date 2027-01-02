@@ -29,7 +29,7 @@ public:
 	// ---- §40 地面火力: manifest engages 开关注我对我方无人机的交战 (曳光弹复用
 	//      高炮 AFpvTracerProjectile, 弹道同款简化; 枪文件零改动)。新装备是否武装
 	//      纯配置, 零 C++ 改动。
-	void ConfigureEngagement(bool bEnable, float RangeM = 150.f, float IntervalS = 2.5f, float InShotDamage = 6.f);
+	void ConfigureEngagement(bool bEnable, float RangeM = 150.f, float IntervalS = 2.5f, float InShotDamage = 6.f, float FovDeg = 360.f);
 	bool IsEngagementEnabled() const { return bEngages; }
 
 	// ---- §41 战果入账 (生成器绑定委托+定赏金; 击毁不并入"清场"任务判定, 是额外战果)
@@ -93,6 +93,9 @@ private:
 	float ShotDamage = 6.f;
 	float FireCooldown = 0.f;
 	bool  bEngagingNow = false;                  // 咬上无人机边沿 → 威胁注册/解除 (THREAT 横幅同源)
+	float FovHalfAngleCos = -1.f;                // §44 视野锥 cos(fov/2); -1=360° 无向 (默认)
+	bool  bLosBlockLogged = false;               // §44 "视线被遮"边沿日志只打一次
+	bool  LineOfSightClear(const FVector& From, const FVector& To) const;   // §44 只挡 WorldStatic
 	int32 KillScore = 150;                       // §41 击毁赏金 (manifest score_value 覆写)
 
 	// ---- §42 告警网状态 (ConfigureAlertNetwork 写半径; 传播/接收见 cpp)

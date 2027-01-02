@@ -1033,3 +1033,28 @@
   如需"通信依赖火力协同"另批）；②无中继/组网（静默狗不能经第三台转发）；
   ③无通信干扰（电子战）建模；④apc/坦克等 generated_rig 型号暂无通信件
   （真实模型换装后按件名自动入网）
+
+### 44. 地面火力感知物理：LOS 视线遮挡 + 视野锥扫描（§40 残留②闭环）
+- **缺口**：§40 火力"距离内即打"——山背后照打、背后目标照打，无感知物理
+- **获靶双过滤**：①视野锥 `engages.fov_deg`（manifest 可配，缺省 360°=无向不破
+  存量；cos(fov/2) 哨兵 -1）——锥外"看不到"不进候选**且不算被挡**；②WorldStatic
+  trace（地形/建筑/遮断物；Landscape 天然 WorldStatic，平台壳在 GameTraceChannel1
+  故友军不误挡）——锥内被挡= "暂隐"边沿日志一次，咬上复位重新武装。被遮/出锥与
+  丢靶同走"脱离"边沿 → THREAT 横幅解除同源
+- **两条实测教训（钉死）**：①Chaos 对"起点在体内"的 line trace 不报命中
+  （start_pen 恒 0）→ LineOfSightClear 用 OverlapAny 兜底判"枪口陷入"；②运行时
+  `SpawnActor<AStaticMeshActor>` 遮断罩碰撞在 nullrhi 下不可靠（且 ignore 自身会
+  误滤挂平台组件的罩）→ 冒烟罩改"NewObject SMC 挂平台根 + WorldStatic+BlockAll +
+  RegisterComponent"姿势（仿灰盒注册）
+- **冒烟两式**：A 视野扫描——新编成 `platforms_los_test.json`（仅 apc，fov 120°）
+  + PLAT_FIRE：配置行 `视野=120°` → 巡逻偏航扫进锥咬上开火 4 发 → 扫出锥
+  `脱离(威胁解除)` 停火（fire 全跑=4 后再无）；B 遮断断链——默认编成 + PLAT_FIRE +
+  `FPV_TEST_LOS_BLOCK=1`（8s 布罩，留足先咬上窗口，独立 LosTestTimer 可共跑）：
+  罩落瞬间 apc `视线被遮→脱离→威胁解除`，**罩后开火=0**（对比基线 15 发）；
+  顺带实证地形起伏自然遮挡循环（tank 咬上→被遮→脱离 ×2 轮）。两轮零 Fatal
+- 机检 +7（`tests/test_los_fov.py`：LOS 通道口径/Overlap 兜底/出锥≠被挡序/边沿
+  与复位/cos 哨兵/默认无向不破/fov 贯通与默认编成不设/罩组件姿势/独立把手）。
+  全量 **1233 passed**
+- 残留登记：①"听到枪声告警"等声学传播未做（§42 告警仍是受击/被毁驱动）；
+  ②遮蔽下惯性延续射击（末次可见点盲射数发）未建模；③视野锥以机体朝向代塔炮
+  指向（灰盒无独立炮塔回转，真实模型换装后可细化）；④遮断罩冒烟钩子仅测试路径

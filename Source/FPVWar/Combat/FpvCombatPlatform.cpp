@@ -248,14 +248,33 @@ bool AFpvCombatPlatform::IsAliveFPV_Implementation() const
 // ---- §40 地面火力: manifest engages 开关注我对我方无人机的交战。曳光弹/命中判定
 // 整体复用高炮 AFpvTracerProjectile (线-球解析命中, 无人机无碰撞体口径一致), 枪文件
 // 零改动; 威胁注册走我方告警同一子系统 → 玩家 THREAT 横幅与告警音天然联动。
-void AFpvCombatPlatform::ConfigureEngagement(bool bEnable, float RangeM, float IntervalS, float InShotDamage)
+void AFpvCombatPlatform::ConfigureEngagement(bool bEnable, float RangeM, float IntervalS, float InShotDamage, float FovDeg)
 {
 	bEngages = bEnable;
 	EngagementRangeCm = RangeM * 100.f;   // 清单口径米 → 世界 cm
 	FireIntervalS = FMath::Max(0.2f, IntervalS);
 	ShotDamage = InShotDamage;
-	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 地面火力=%s 射程=%.0fm 射速=%.1fs/发 单发伤=%.0f"),
-		*PlatformId, bEnable ? TEXT("开") : TEXT("关"), RangeM, FireIntervalS, ShotDamage);
+	FovHalfAngleCos = (FovDeg >= 359.f) ? -1.f : FMath::Cos(FMath::DegreesToRadians(FovDeg * 0.5f));   // §44
+	UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 地面火力=%s 射程=%.0fm 射速=%.1fs/发 单发伤=%.0f 视野=%.0f°"),
+		*PlatformId, bEnable ? TEXT("开") : TEXT("关"), RangeM, FireIntervalS, ShotDamage, FovDeg);
+}
+
+// §44 视线通断: 枪口→目标只被 WorldStatic (地形/建筑/遮断物) 挡。两点口径——
+// ① 不 ignore 自身: 平台壳在 GameTraceChannel1 (WorldStatic 查询天然不打穿), 而
+//    冒烟遮断罩挂本平台组件, ignore 会连它滤掉 (实测);
+// ② Chaos 对"起点在体内"的 trace 不报命中 (实测 start_pen 恒 0) → 枪口陷入静态体
+//    (掩体/罩/土) 用 Overlap 兜底判挡。忽略 Pawn 等动态体 (无人机无常规碰撞)。
+bool AFpvCombatPlatform::LineOfSightClear(const FVector& From, const FVector& To) const
+{
+	UWorld* W = GetWorld();
+	if (!W) return true;
+	FCollisionObjectQueryParams OP;
+	OP.AddObjectTypesToQuery(ECC_WorldStatic);
+	FCollisionQueryParams QP(SCENE_QUERY_STAT(PlatLos), false);
+	if (W->OverlapAnyTestByObjectType(From, FQuat::Identity, OP, FCollisionShape::MakeSphere(50.f), QP))
+		return false;   // 枪口陷入静态体
+	FHitResult Hit;
+	return !W->LineTraceSingleByObjectType(Hit, From, To, OP, QP);
 }
 
 void AFpvCombatPlatform::EngagementTick(float Dt)
@@ -266,21 +285,38 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	UFpvEngagementSubsystem* Eng = W->GetSubsystem<UFpvEngagementSubsystem>();
 	FireCooldown -= Dt;
 
-	// 获靶: 视距内存活无人机取最近 (存活口径与高炮 ScanAndAcquire 一致)
+	// 获靶: 视距内存活无人机取最近 (存活口径与高炮 ScanAndAcquire 一致)。§44 双过滤——
+	// 视野锥外 (fov_deg, 默认 360 无向) 不进候选; 锥内但 WorldStatic 遮挡 → "暂隐"
+	// (边沿日志一次)。被遮/出锥与丢靶同走"脱离"边沿 → THREAT 横幅解除同源。
 	AFpvQuadPawn* Best = nullptr;
 	float BestD = EngagementRangeCm;
+	int32 LosBlocked = 0;
+	const FVector Muzzle = GetActorLocation() + FVector(0.f, 0.f, 110.f);
 	for (TActorIterator<AFpvQuadPawn> It(W); It; ++It)
 	{
 		AFpvQuadPawn* Q = *It;
 		if (!Q || Q->IsQuadDestroyed() || !FpvEngage::Alive(Q)) continue;
-		const float D = static_cast<float>(FVector::Dist(Q->GetActorLocation(), GetActorLocation()));
-		if (D <= BestD) { BestD = D; Best = Q; }
+		const FVector ToQ = Q->GetActorLocation() - GetActorLocation();
+		const float D = static_cast<float>(ToQ.Size());
+		if (D > BestD) continue;
+		if (FovHalfAngleCos > -1.f &&
+			FVector::DotProduct(GetActorForwardVector(), ToQ.GetSafeNormal()) < FovHalfAngleCos)
+			continue;   // 视野锥外: 平台"看不到", 不算暂隐 (不算被挡)
+		if (!LineOfSightClear(Muzzle, Q->GetActorLocation())) { ++LosBlocked; continue; }
+		BestD = D; Best = Q;
+	}
+	if (!Best && LosBlocked > 0 && !bLosBlockLogged)
+	{
+		bLosBlockLogged = true;   // 遮挡边沿一次; 恢复可见由咬上分支复位
+		UE_LOG(LogTemp, Display, TEXT("[PLAT] %s 视线被遮 %d 目标 (WorldStatic 挡断, 暂隐)"),
+			*PlatformId, LosBlocked);
 	}
 
 	// 咬上/脱离边沿 → 威胁注册/解除 (与玩家 THREAT 告警同源; 摧毁路径在 DestroyPlatform 兜底)
 	if (!!Best != bEngagingNow)
 	{
 		bEngagingNow = (Best != nullptr);
+		if (bEngagingNow) bLosBlockLogged = false;   // §44 恢复可见 → 遮挡日志重新武装
 		if (Eng)
 		{
 			if (bEngagingNow) Eng->ReportThreatLock(this);
@@ -293,8 +329,7 @@ void AFpvCombatPlatform::EngagementTick(float Dt)
 	FireCooldown = FireIntervalS;
 
 	// 简易火控: 一阶提前量 (Sim.vel 米/s → 世界 cm/s, y 镜像与高炮取证换算同款) + ½gt²
-	// 抬高 (曳光弹 Tick 自带重力下坠, 不抬必亏)。无 LOS 遮挡/视野锥判定 — 灰盒已登记。
-	const FVector Muzzle = GetActorLocation() + FVector(0.f, 0.f, 110.f);
+	// 抬高 (曳光弹 Tick 自带重力下坠, 不抬必亏)。§44 已补 LOS 遮挡/视野锥 (获靶段)。
 	const FVector TP = Best->GetActorLocation();
 	const FVector TVel(static_cast<float>(Best->Sim.vel.x) * 100.f,
 	                   -static_cast<float>(Best->Sim.vel.y) * 100.f,

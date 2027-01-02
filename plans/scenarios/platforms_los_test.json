@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0.0",
+  "_comment": "§44 视野锥冒烟专用编成 (FPV_PLATFORMS_JSON 指过来): 只放 apc 且 engages.fov_deg=120 — 巡逻匀速偏航把无人机扫进/扫出锥面, 咬上→脱离 周期 + 配置行'视野=120°'为证。仅测试用, 默认编成不设 fov(=360 无向)。",
+  "registry": "plans/scenarios/platform_asset_registry.json",
+  "platforms": [
+    {
+      "platform_id": "apc-8x8",
+      "count": 1,
+      "ring_min_m": 150,
+      "ring_max_m": 155,
+      "speed_mps": 4.0,
+      "patrol_radius_m": 40,
+      "engages": { "range_m": 150, "interval_s": 1.2, "shot_damage": 6, "fov_deg": 120 },
+      "score_value": 200
+    }
+  ]
+}

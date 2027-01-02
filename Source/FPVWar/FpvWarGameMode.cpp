@@ -115,6 +115,14 @@ void AFpvWarGameMode::BeginPlay()
 		UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: FPV_TEST_PLATFORM_ZAP on — 3s/4.5s 两段打靶在局平台"));
 		GetWorldTimerManager().SetTimer(TestTimer, this, &AFpvWarGameMode::TestPlatformZap, 3.f, false);
 	}
+
+	// §44 冒烟钩子: FPV_TEST_LOS_BLOCK=1 → 8s 后布遮断罩 (先让火力真咬上开几发,
+	// 再断链拿"咬上→罩落→脱离+停火"完整边沿对比)。可与 PLAT_FIRE 共跑 (独立 LosTestTimer)。
+	if (!FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_LOS_BLOCK")).IsEmpty())
+	{
+		UE_LOG(LogTemp, Display, TEXT("[FPV] WAR: FPV_TEST_LOS_BLOCK on — 8s 后布设枪口遮断罩"));
+		GetWorldTimerManager().SetTimer(LosTestTimer, this, &AFpvWarGameMode::TestLosBlockSetup, 8.f, false);
+	}
 }
 
 void AFpvWarGameMode::ApplyRenderProfile()
@@ -1052,10 +1060,10 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 		if ((*Eo)->TryGetNumberField(TEXT("score_value"), D))     ScoreValue = FMath::Clamp(static_cast<int32>(D), 0, 10000);
 		float AlertRadiusM = 300.f;   // §42 告警网半径 (受击/被毁向此半径内友邻发报)
 		if ((*Eo)->TryGetNumberField(TEXT("alert_radius_m"), D)) AlertRadiusM = static_cast<float>(D);
-		// §40 火力段 (可选): "engages": {range_m, interval_s, shot_damage} → 缺省=不武装。
+		// §40 火力段 (可选): "engages": {range_m, interval_s, shot_damage, fov_deg} → 缺省=不武装。
 		// 新装备武装与否纯配置, 零 C++ 改动 (tank 直射/apc 速射/狗无武装侦察 同一清单表达)
 		bool bEngEntry = false;
-		float EngRangeM = 150.f, EngIntS = 2.5f, EngDmg = 6.f;
+		float EngRangeM = 150.f, EngIntS = 2.5f, EngDmg = 6.f, EngFovDeg = 360.f;
 		const TSharedPtr<FJsonObject>* Engo = nullptr;
 		if ((*Eo)->TryGetObjectField(TEXT("engages"), Engo))
 		{
@@ -1064,6 +1072,7 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 			if ((*Engo)->TryGetNumberField(TEXT("range_m"), ED))     EngRangeM = static_cast<float>(ED);
 			if ((*Engo)->TryGetNumberField(TEXT("interval_s"), ED))  EngIntS = static_cast<float>(ED);
 			if ((*Engo)->TryGetNumberField(TEXT("shot_damage"), ED)) EngDmg = static_cast<float>(ED);
+			if ((*Engo)->TryGetNumberField(TEXT("fov_deg"), ED))     EngFovDeg = static_cast<float>(ED);   // §44
 		}
 
 		for (int32 i = 0; i < Count; ++i)
@@ -1089,7 +1098,7 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 				continue;
 			}
 			UGameplayStatics::FinishSpawningActor(P, Xf);
-			if (bEngEntry) P->ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg);   // §40 火力入配置面 (置后: BeginPlay 后 PlatformId 已定, 日志带名)
+			if (bEngEntry) P->ConfigureEngagement(true, EngRangeM, EngIntS, EngDmg, EngFovDeg);   // §40 火力入配置面 (置后: BeginPlay 后 PlatformId 已定, 日志带名)
 			P->SetKillScore(ScoreValue);   // §41 战果入账: 击毁走固定靶同款计分/折现/播报管线 (清场判定不含平台)
 			P->OnPlatformDestroyed.AddUniqueDynamic(this, &AFpvWarGameMode::HandleTargetDestroyed);
 			P->ConfigureAlertNetwork(AlertRadiusM);   // §42 邻域告警网 (受击/被毁发报半径)
@@ -1104,6 +1113,32 @@ void AFpvWarGameMode::SpawnPlatformsForMission(const FFpvMissionDef& Def)
 	if (!FPlatformMisc::GetEnvironmentVariable(TEXT("FPV_TEST_ENGAGE")).IsEmpty())
 		if (UFpvEngagementSubsystem* Eng = GetWorld()->GetSubsystem<UFpvEngagementSubsystem>())
 			Eng->TestEngageScan();
+}
+
+// §44 冒烟: 给每台在局平台枪口(根+150 心, 3m 立方)挂 WorldStatic 遮断罩组件 (仿灰盒
+// SMC 注册姿势——AStaticMeshActor 运行时 spawn 的碰撞在 nullrhi 下不可靠, 实测) →
+// 枪口在罩内 = trace 起点穿深按被挡算 → 全线 LOS 断: 咬上解除(THREAT 清)+开火停+遮挡边沿日志。
+void AFpvWarGameMode::TestLosBlockSetup()
+{
+	UWorld* W = GetWorld();
+	UStaticMesh* Cube = W ? LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")) : nullptr;
+	if (!Cube) { UE_LOG(LogTemp, Warning, TEXT("[LOS-TEST] Cube 基础网格缺失, 跳过")); return; }
+	int32 Placed = 0;
+	for (AFpvCombatPlatform* P : InFieldPlatforms)
+	{
+		if (!P || !IFpvDamageable::Execute_IsAliveFPV(P) || !P->GetRootComponent()) continue;
+		UStaticMeshComponent* Shroud = NewObject<UStaticMeshComponent>(P);
+		Shroud->SetStaticMesh(Cube);
+		Shroud->SetMobility(EComponentMobility::Movable);
+		Shroud->SetupAttachment(P->GetRootComponent());
+		Shroud->SetRelativeLocation(FVector(0.f, 0.f, 150.f));
+		Shroud->SetRelativeScale3D(FVector(3.f));   // 引擎 Cube 100cm → 3m (枪口 +110 落罩内)
+		Shroud->SetCollisionProfileName(TEXT("BlockAll"));
+		Shroud->SetCollisionObjectType(ECC_WorldStatic);
+		Shroud->RegisterComponent();
+		++Placed;
+	}
+	UE_LOG(LogTemp, Display, TEXT("[LOS-TEST] 遮断罩布设 %d 台 (WorldStatic 3m 罩挂枪口)"), Placed);
 }
 
 void AFpvWarGameMode::TestPlatformZap()
